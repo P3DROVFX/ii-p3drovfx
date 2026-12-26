@@ -4,3 +4,4 @@ singleton VideoQueue 1.0 VideoQueue.qml
 singleton VideoLibrary 1.0 VideoLibrary.qml
 VideoMpris 1.0 VideoMpris.qml
 VideoWindow 1.0 VideoWindow.qml
+VideoAudioOutputs 1.0 VideoAudioOutputs.qml

@@ -9,9 +9,16 @@ const vm = require("vm");
 function loadQmlJs(filename) {
     const full = path.join(__dirname, "..", "logic", filename);
     const src = fs.readFileSync(full, "utf8").replace(/^\s*\.pragma\s+library\s*/m, "");
+    const imports = [];
+    const body = src.replace(/^\s*\.import\s+"([^"]+)"\s+as\s+(\w+)\s*$/gm, (_, file, name) => {
+        imports.push([name, loadQmlJs(file)]);
+        return "";
+    });
     const sandbox = { console, Math, Date, Number, String, Boolean, Array, Object, RegExp, parseInt, parseFloat, isFinite, decodeURIComponent, encodeURIComponent };
     vm.createContext(sandbox);
-    vm.runInContext(src, sandbox, { filename });
+    for (const [name, lib] of imports)
+        sandbox[name] = lib;
+    vm.runInContext(body, sandbox, { filename });
     return sandbox;
 }
 
@@ -21,6 +28,7 @@ const History = loadQmlJs("VideoHistory.js");
 const Playlist = loadQmlJs("VideoPlaylist.js");
 const Shuffle = loadQmlJs("VideoShuffle.js");
 const Folders = loadQmlJs("VideoFolders.js");
+const AudioOutputs = loadQmlJs("AudioOutputs.js");
 
 function eq(a, b) {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
@@ -32,6 +40,43 @@ function test(name, fn) {
     passed++;
     console.log("PASS " + name);
 }
+
+test("titles read release names with spaces and keep versions and dashes", () => {
+    const t = Utils.titleFromPath;
+    eq(t("/v/The.Ramparts.of.Ice.S02E12.WEB-DL.AAC2.0.H.264.MSubs-ToonsHub.mkv"), "The Ramparts of Ice S02E12 WEB-DL AAC2.0 H 264 MSubs-ToonsHub");
+    eq(t("/v/S05E01 - Live Free or Die.mp4"), "S05E01 - Live Free or Die");
+    eq(t("/v/my_holiday-2024.mp4"), "my holiday-2024");
+    eq(t("/v/my-holiday-clip.mp4"), "my holiday clip");
+    eq(t("/v/...mp4").length > 0, true);
+});
+
+test("AudioOutputs: one entry per plugged output, one sound API", () => {
+    const names = ["pipewire", "pipewire/hdmi1", "pipewire/speaker", "pipewire/ii_multi_output", "pipewire/bluez_output.X",
+        "pulse/hdmi1", "pulse/speaker", "alsa", "alsa/hdmi:CARD=NVidia,DEV=0", "jack", "openal", "sdl"];
+    const devices = [{ name: "auto", description: "Autoselect" }].concat(names.map(n => ({ name: n, description: "D " + n })));
+    const sinks = [
+        { name: "hdmi1", label: "HDMI 1", description: "Card HDMI", icon: "tv", plugged: false, isDefault: false },
+        { name: "speaker", label: "Speaker", description: "Card Speaker", icon: "speaker", plugged: true, isDefault: false },
+        { name: "bluez_output.X", label: "Buds", description: "Buds", icon: "headphones", plugged: true, isDefault: true }
+    ];
+    const labels = (s, active) => AudioOutputs.list(devices, s, active).map(d => d.label);
+    eq(labels(sinks, "auto"), ["Speaker", "Buds"]);
+    eq(labels(sinks, "pipewire/hdmi1"), ["HDMI 1", "Speaker", "Buds"]);
+    eq(labels(sinks, "alsa/hdmi:CARD=NVidia,DEV=0"), ["Speaker", "Buds", "D alsa/hdmi:CARD=NVidia,DEV=0"]);
+    eq(AudioOutputs.list(devices, sinks, "auto").map(d => d.detail), ["Card Speaker", ""]);
+    // Without a sound server to ask, still a single API.
+    eq(labels([], "auto"), ["D pipewire/hdmi1", "D pipewire/speaker", "D pipewire/bluez_output.X"]);
+    // QtMultimedia uses the bare sink names.
+    eq(AudioOutputs.list([{ name: "hdmi1" }, { name: "speaker" }], sinks, "auto").map(d => d.name), ["speaker"]);
+    eq(AudioOutputs.labelFor(sinks, "pulse/bluez_output.X"), "Buds");
+    eq(AudioOutputs.defaultLabel(sinks), "Buds");
+});
+
+test("VideoSettings: high quality unless the user asks to save power", () => {
+    eq(Settings.getOpt({}, "quality"), "high");
+    eq(Settings.normalizeValue("quality", "balanced"), "high");
+    eq(Settings.normalizeValue("quality", "fast"), "fast");
+});
 
 test("natural sort orders ep 2 before ep 10", () => {
     const arr = ["ep 10.mp4", "ep 2.mp4", "ep 1.mp4", "ep 20.mp4", "ep 3.mp4"];

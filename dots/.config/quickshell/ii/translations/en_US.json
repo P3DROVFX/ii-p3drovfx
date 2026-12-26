@@ -7210,6 +7210,8 @@
     "File content search": "File content search",
     "File created": "File created",
     "File manager": "File manager",
+    "Damaged or incomplete file": "Damaged or incomplete file",
+    "Formats: %1": "Formats: %1",
     "File not found": "File not found",
     "File operation completed": "File operation completed",
     "File results shown": "File results shown",
@@ -19554,5 +19556,11 @@
     "1 video": "1 video",
     "Showing the first %1 of %2 videos.": "Showing the first %1 of %2 videos.",
     "No videos in this folder.": "No videos in this folder.",
-    "At the end of a video": "At the end of a video"
+    "At the end of a video": "At the end of a video",
+    "Add file": "Add file",
+    "Adjustments": "Adjustments",
+    "Forced": "Forced",
+    "Commentary": "Commentary",
+    "Add folder to library": "Add folder to library",
+    "Battery saver": "Battery saver"
 }

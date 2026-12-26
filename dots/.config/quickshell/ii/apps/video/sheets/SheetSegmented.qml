@@ -61,6 +61,56 @@ RowLayout {
                 color: seg.isCurrent
                     ? (seg.down ? VideoStyle.colSecondaryContainerActive : (seg.hovered ? VideoStyle.colSecondaryContainerHover : VideoStyle.colSecondaryContainer))
                     : (seg.down ? VideoStyle.colFieldHover : (seg.hovered ? VideoStyle.colFieldHover : VideoStyle.colField))
+                scale: VideoStyle.reducedMotion ? 1.0 : (seg.down ? 0.96 : 1.0)
+
+                Behavior on topLeftRadius {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on bottomLeftRadius {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on topRightRadius {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on bottomRightRadius {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on color {
+                    enabled: !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on scale {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
             }
 
             contentItem: StyledText {

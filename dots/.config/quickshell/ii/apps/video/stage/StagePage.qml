@@ -13,6 +13,7 @@ Item {
     id: root
 
     property var window: null
+    readonly property var playback: session // for the window, which receives the chosen files
     property bool pipForceHover: false
 
     readonly property bool isPip: Boolean(VideoStore.pip)
@@ -20,7 +21,11 @@ Item {
     readonly property bool isFullscreen: Boolean(VideoStore.fullscreen)
     readonly property bool floatOverOnly: root.width < 900
     readonly property bool pushSheet: root.sheetOpen && !root.isFullscreen && !root.floatOverOnly
-    readonly property bool narrowSheetChrome: root.sheetOpen && !root.floatOverOnly
+    // The window's own sheet (Open URL) stands in the same place and gets the same room.
+    property bool guestSheetOpen: false
+    property real guestSheetProgress: 0
+    readonly property real sideProgress: Math.max(root.sheetProgress, root.guestSheetProgress)
+    readonly property bool narrowSheetChrome: (root.sheetOpen || root.guestSheetOpen) && !root.floatOverOnly
     readonly property real sheetTargetWidth: Math.max(320, Math.min(380, Math.round(root.width * 0.28)))
     readonly property real edgeMargin: root.width < 720 ? 12 : 16
     readonly property real settledStageWidth: root.narrowSheetChrome ? (root.width - root.sheetTargetWidth - root.edgeMargin) : root.width
@@ -31,7 +36,7 @@ Item {
         enabled: !VideoStyle.reducedMotion
         NumberAnimation {
             duration: VideoStyle.durationDefault
-            easing.type: VideoStyle.motionDefault.type
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: VideoStyle.curveDefault
         }
     }
@@ -66,13 +71,13 @@ Item {
         return it === root;
     }
     readonly property bool chromeWanted: !root.isPip && (root._keepChrome || root._pointerActive)
-    readonly property bool dockShownTarget: !root.isPip && root.chromeWanted && !(root.floatOverOnly && root.sheetOpen)
+    readonly property bool dockShownTarget: !root.isPip && root.chromeWanted && !(root.floatOverOnly && (root.sheetOpen || root.guestSheetOpen))
     property real chrome: root.chromeWanted ? 1.0 : 0.0
     Behavior on chrome {
         enabled: !VideoStyle.reducedMotion
         NumberAnimation {
             duration: VideoStyle.durationFast
-            easing.type: VideoStyle.motionFast.type
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: VideoStyle.curveFast
         }
     }
@@ -181,7 +186,7 @@ Item {
         anchors.left: parent.left
         width: root.isFullscreen || root.isPip || root.floatOverOnly
             ? root.width
-            : (root.width - Math.round(root.sheetProgress * (root.sheetTargetWidth + root.edgeMargin)))
+            : (root.width - Math.round(root.sideProgress * (root.sheetTargetWidth + root.edgeMargin)))
         clip: true
 
         VideoPlayer {
@@ -332,7 +337,7 @@ Item {
         anchors.left: parent.left
         width: root.isPip || root.floatOverOnly
             ? root.width
-            : (root.width - Math.round(root.sheetProgress * (root.sheetTargetWidth + root.edgeMargin)))
+            : (root.width - Math.round(root.sideProgress * (root.sheetTargetWidth + root.edgeMargin)))
         z: 20
 
         // Floating OSD pill (always above video, below menu)
@@ -347,14 +352,17 @@ Item {
         // Top chrome bar (hidden while floating sheet is open below 900 px)
         Item {
             id: topWrap
-            visible: !root.isPip && root.chrome > 0.01 && !(root.floatOverOnly && root.sheetOpen)
+            visible: !root.isPip && root.chrome > 0.01 && !(root.floatOverOnly && (root.sheetOpen || root.guestSheetOpen))
             opacity: root.chrome
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.leftMargin: root.edgeMargin
             anchors.rightMargin: root.edgeMargin
-            anchors.topMargin: root.edgeMargin + Math.round((1 - root.chrome) * -16)
+            anchors.topMargin: root.edgeMargin
+            transform: Translate {
+                y: Math.round((1 - root.chrome) * -16)
+            }
             height: topBar.implicitHeight
             z: 20
 
@@ -380,11 +388,14 @@ Item {
         // Bottom dock (hidden while floating sheet is open below 900 px)
         Item {
             id: dockWrap
-            visible: !root.isPip && root.chrome > 0.01 && !(root.floatOverOnly && root.sheetOpen)
+            visible: !root.isPip && root.chrome > 0.01 && !(root.floatOverOnly && (root.sheetOpen || root.guestSheetOpen))
             opacity: root.chrome
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.edgeMargin + Math.round((1 - root.chrome) * -16)
+            anchors.bottomMargin: root.edgeMargin
+            transform: Translate {
+                y: Math.round((1 - root.chrome) * 16)
+            }
             width: Math.min(1320, chromeArea.width - root.edgeMargin * 2)
             height: dock.implicitHeight
             z: 20
@@ -408,7 +419,7 @@ Item {
             dropEnqueueSide: root._dropEnqueue
             dropIsSubtitle: root._dropSub
             topClearance: root.edgeMargin + 68 + 66
-            bottomClearance: root.chrome > 0.5 && !(root.floatOverOnly && root.sheetOpen) ? (dock.implicitHeight + root.edgeMargin + 14) : 28
+            bottomClearance: root.chrome > 0.5 && !(root.floatOverOnly && (root.sheetOpen || root.guestSheetOpen)) ? (dock.implicitHeight + root.edgeMargin + 14) : 28
             onBackRequested: session.handleAction("back")
         }
     }

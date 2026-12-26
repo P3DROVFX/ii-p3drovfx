@@ -169,7 +169,7 @@ Item {
             });
         }
         root._applyKey("hwdec", String(VideoStore.opt("hwdec") || "auto"), doForce, v => { e.hwdec = v; });
-        root._applyKey("quality", String(VideoStore.opt("quality") || "balanced"), doForce, v => { e.quality = v; });
+        root._applyKey("quality", String(VideoStore.opt("quality") || "high"), doForce, v => { e.quality = v; });
         root._applyKey("fillMode", String(VideoStore.opt("fillMode") || "fit"), doForce, v => { e.fillMode = v; });
         root._applyKey("normalize", Boolean(VideoStore.opt("normalize")), doForce, v => { e.normalize = v; });
         root._applyKey("audioDevice", String(VideoStore.opt("audioDevice") || "auto"), doForce, v => { e.audioDevice = v; });

@@ -31,6 +31,24 @@ AbstractButton {
         color: root.active
             ? (root.down ? VideoStyle.colSecondaryContainerActive : (root.hovered ? VideoStyle.colSecondaryContainerHover : VideoStyle.colSecondaryContainer))
             : (root.hovered ? VideoStyle.colFieldHover : VideoStyle.colField)
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.down ? 0.98 : 1.0)
+
+        Behavior on color {
+            enabled: !VideoStyle.reducedMotion
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
+        }
     }
 
     contentItem: RowLayout {
@@ -45,12 +63,30 @@ AbstractButton {
             shape: root.active ? MaterialShape.Shape.Sunny : root.iconShape
             color: root.active ? VideoStyle.colTertiaryContainer : VideoStyle.colPrimaryContainer
 
+            Behavior on color {
+                enabled: !VideoStyle.reducedMotion
+                ColorAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
+
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: root.iconName
                 iconSize: 18
                 fill: root.active ? 1 : 0
                 color: root.active ? VideoStyle.colOnTertiaryContainer : VideoStyle.colOnPrimaryContainer
+
+                Behavior on fill {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
             }
         }
 
@@ -85,38 +121,22 @@ AbstractButton {
             }
         }
 
-        // M3 switch: 16 px knob off on muted mid-tone track (>= 3.4:1 light & dark), 24 px knob on
-        Item {
+        StyledSwitch {
             id: sw
-            implicitWidth: 52
-            implicitHeight: 30
             Layout.alignment: Qt.AlignVCenter
+            focusPolicy: Qt.NoFocus
+            activeColor: VideoStyle.colPrimary
+            inactiveColor: VideoStyle.mix(VideoStyle.colSubtext, VideoStyle.colField, 0.25)
+            activeThumbColor: VideoStyle.colOnPrimary
+            inactiveThumbColor: VideoStyle.colSubtext
 
-            Rectangle {
-                anchors.fill: parent
-                radius: VideoStyle.pill(height)
-                color: root.active
-                    ? VideoStyle.colOnSecondaryContainer
-                    : VideoStyle.mix(VideoStyle.colSubtext, VideoStyle.colField, 0.25)
-
-                Rectangle {
-                    width: root.active ? 24 : 16
-                    height: width
-                    radius: height / 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: root.active ? (parent.width - width - 3) : 7
-                    color: root.active ? VideoStyle.colSecondaryContainer : VideoStyle.colSubtext
-
-                    Behavior on x {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on width {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
-                    }
-                }
+            Binding {
+                target: sw
+                property: "checked"
+                value: root.active
             }
+
+            onToggled: root.valueToggled(sw.checked)
         }
     }
 }

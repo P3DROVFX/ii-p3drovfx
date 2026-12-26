@@ -19,13 +19,24 @@ FocusScope {
         return s.length > 0 && (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s) || s.indexOf("/") === 0);
     }
 
+    property bool _entered: false
+
     focus: true
-    Component.onCompleted: urlInput.forceActiveFocus()
+    Component.onCompleted: {
+        urlInput.forceActiveFocus();
+        if (VideoStyle.reducedMotion) {
+            root._entered = true;
+        } else {
+            Qt.callLater(function () { root._entered = true; });
+        }
+    }
     Keys.onEscapePressed: root.closeRequested()
 
+    // Same floating card as the player's side sheet.
     Rectangle {
         anchors.fill: parent
-        color: Appearance.m3colors.m3surfaceContainerHigh
+        radius: VideoStyle.radiusVeryLarge
+        color: VideoStyle.colPill
 
         // Keeps the pointer from reaching the page underneath.
         MouseArea {
@@ -39,6 +50,26 @@ FocusScope {
             anchors.fill: parent
             anchors.margins: 20
             spacing: 16
+            opacity: root._entered ? 1.0 : 0.0
+            transform: Translate {
+                y: root._entered ? 0 : VideoStyle.pageShift
+                Behavior on y {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveEnter
+                    }
+                }
+            }
+            Behavior on opacity {
+                enabled: !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationEnter
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveEnter
+                }
+            }
 
             RowLayout {
                 Layout.fillWidth: true

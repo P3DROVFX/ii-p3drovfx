@@ -18,11 +18,25 @@ AbstractButton {
     property int iconSpacing: 8
     // "primary" | "tonal" | "field" | "danger"
     property string kind: "tonal"
+    property bool morphOnPress: false
+    property bool _ready: false
 
     implicitHeight: 38
     implicitWidth: Math.max(implicitHeight, group.implicitWidth + root.sidePad * 2)
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
+    scale: root.down ? 0.95 : (root.hovered ? 1.02 : 1.0)
+
+    Component.onCompleted: Qt.callLater(function () { root._ready = true; })
+
+    Behavior on scale {
+        enabled: root._ready && !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: VideoStyle.durationSmall
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveSmall
+        }
+    }
 
     readonly property color fgColor: {
         if (root.kind === "primary")
@@ -35,7 +49,9 @@ AbstractButton {
     }
 
     background: Rectangle {
-        radius: VideoStyle.pill(height)
+        radius: (root.down || (root.morphOnPress && root.kind === "tonal"))
+            ? VideoStyle.activeSquare(height)
+            : VideoStyle.pill(height)
         color: {
             if (root.kind === "primary") {
                 if (root.down) return VideoStyle.colPrimaryActive;
@@ -52,8 +68,20 @@ AbstractButton {
         }
 
         Behavior on color {
-            enabled: !VideoStyle.reducedMotion
-            ColorAnimation { duration: VideoStyle.durationFast }
+            enabled: root._ready && !VideoStyle.reducedMotion
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on radius {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
         }
     }
 

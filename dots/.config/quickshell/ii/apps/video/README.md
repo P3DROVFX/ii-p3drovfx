@@ -13,7 +13,8 @@ Standalone Material 3 Expressive video player for the ii Quickshell desktop shel
 ## Files
 
 - `apps/video.qml` — Process entry point and `IpcHandler` target `"video"`.
-- `apps/video/VideoWindow.qml` — Window shell, floating size persistence, fullscreen (through Hyprland when it is running), file/folder/subtitle/playlist picker `Process`, URL side sheet loader.
+- `apps/video/VideoAudioOutputs.qml` — Output devices worth offering: one sound API, plugged-in sinks only, named as in the shell's mixer (`library.py audio-outputs`).
+- `apps/video/VideoWindow.qml` — Window shell, floating size persistence, fullscreen (through Hyprland when it is running), file/folder/subtitle/playlist picker `Process` (`library.py pick-*` → `scripts/portal_pick.py`, the FileChooser portal the user configured; never a toolkit dialog), URL side sheet loader.
 - `apps/video/home/` (`qs.video.home`):
   - `HomeShell.qml` — App bar, collapsible navigation rail (bottom bar below 700 px), page slab, toast banner.
   - `HomeTopBar.qml`, `HomeRail.qml`, `HomeBottomBar.qml` — Navigation chrome.
@@ -52,11 +53,11 @@ When `MpvPlayer` is unavailable, fails to initialize, or `backend` is set to `"q
 - History & favourites: `${XDG_STATE_HOME}/quickshell/user/apps/video-history.json`.
 - Playlists: `${XDG_STATE_HOME}/quickshell/user/apps/video-playlists/*.m3u8`.
 - Window size (floating only): `${XDG_STATE_HOME}/quickshell/user/apps/video-window.json`.
-- Thumbnail cache (shared with Gallery): `${XDG_CACHE_HOME}/quickshell/gallery_thumbs/`.
+- Thumbnail cache (same folder as the Gallery, own keys): `${XDG_CACHE_HOME}/quickshell/gallery_thumbs/`.
 
 ## Keyboard Shortcuts
 
-Defined in `modules/common/video/VideoShortcuts.js` and listed in Settings. Global window shortcuts: `Ctrl+O` (open file), `Ctrl+Shift+O` (open folder), `Ctrl+L` (open URL), `Ctrl+,` (settings), `Ctrl+W` (close).
+Defined in `modules/common/video/VideoShortcuts.js` and listed in Settings. Global window shortcuts: `Ctrl+O` (open file), `Ctrl+Shift+O` (add folder to the library), `Ctrl+L` (open URL), `Ctrl+,` (settings), `Ctrl+W` (close).
 
 ## IPC
 
@@ -95,6 +96,9 @@ When the compositor draws on an NVIDIA GPU the figures are higher, because of it
 
 - Keyboard shortcuts list is read-only (remapping is not implemented).
 - Thumbnail generation requires `ffmpeg` / `ffprobe` via `scripts/video/library.py`.
+- Thumbnails come from, in order: a picture named like the video, the cover inside the file, the first of five moments that is not dark or flat. `library.py thumbs` reads paths while stdin stays open and answers each as soon as it is ready, a few at a time in parallel.
+- A folder shows its own `folder`/`cover`/`poster` picture when it has one.
+- Motion: `VideoStyle` holds the tokens. A page or view leaves, is replaced, and the next one arrives; two never exist at once. The library drives all its tiles from one animation (`LibraryPage.entered()`), because grid delegates are reused.
 - `SettingsPage` only displays plugin status when `build-mpv-player-plugin.sh` is reachable.
 - After a video is closed, the memory of the libraries and pools the player loaded stays with the process until the app closes. It does not grow with further videos.
 - On hybrid laptops `launch.sh` picks the integrated GPU (`"gpu": "system"` in `video.json` turns this off). The variables it sets are inherited by programs that the app opens.

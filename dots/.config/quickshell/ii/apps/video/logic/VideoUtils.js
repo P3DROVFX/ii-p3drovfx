@@ -1,5 +1,9 @@
 .pragma library
 
+// What the file picker offers; scripts/video/library.py keeps the same lists.
+var SUBTITLE_FORMATS = ["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"];
+var AUDIO_FORMATS = ["mka", "mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "ac3", "dts", "eac3"];
+
 var URL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 var SENSITIVE_QUERY_KEYS = /^(token|auth|sig|signature|key|api_key|apikey|access_token|id_token|expires|policy|credential|x-amz-signature|x-amz-security-token|x-amz-credential|x-goog-signature|x-goog-credential|pwd|password|pass|secret|session|sid)$/i;
 var VIDEO_EXT_RE = /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i;
@@ -129,7 +133,19 @@ function titleFromPath(raw) {
     var name = slash >= 0 ? s.slice(slash + 1) : s;
     var dot = name.lastIndexOf(".");
     var stem = dot > 0 ? name.slice(0, dot) : name;
-    return stem.replace(/[_-]+/g, " ").trim() || name;
+    return titleFromStem(stem) || name;
+}
+
+// Release names use dots for spaces ("Show.S01E02.AAC2.0"): spaces read and wrap better, versions keep their dot.
+function titleFromStem(stem) {
+    var text = String(stem || "").replace(/_/g, " ");
+    if (text.trim().indexOf(" ") < 0) {
+        if (text.indexOf(".") >= 0)
+            text = text.replace(/(\D|^)\./g, "$1 ").replace(/\.(?!\d)/g, " ");
+        else
+            text = text.replace(/-/g, " ");
+    }
+    return text.replace(/\s+/g, " ").trim();
 }
 
 function folderFromPath(raw) {

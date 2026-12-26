@@ -43,8 +43,7 @@ StyledFlickable {
         { id: "no", label: Translation.tr("Software") }
     ]
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
+    contentHeight: bodyCol.implicitHeight + 8
 
     ColumnLayout {
         id: bodyCol
@@ -62,12 +61,8 @@ StyledFlickable {
         }
 
         // Fill mode
-        StyledText {
+        SheetLabel {
             text: Translation.tr("Fill mode")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
         SheetSegmented {
             Layout.fillWidth: true
@@ -80,13 +75,9 @@ StyledFlickable {
         }
 
         // Aspect ratio
-        StyledText {
+        SheetLabel {
             visible: root.hasPictureCap
             text: Translation.tr("Aspect ratio")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
         SheetSegmented {
             visible: root.hasPictureCap
@@ -97,13 +88,9 @@ StyledFlickable {
         }
 
         // Rotation
-        StyledText {
+        SheetLabel {
             visible: root.hasPictureCap
             text: Translation.tr("Rotation")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
         SheetSegmented {
             visible: root.hasPictureCap
@@ -211,13 +198,9 @@ StyledFlickable {
         }
 
         // Hardware decoding
-        StyledText {
+        SheetLabel {
             visible: root.hasHwdecCap
             text: Translation.tr("Hardware decoding")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
         SheetSegmented {
             visible: root.hasHwdecCap

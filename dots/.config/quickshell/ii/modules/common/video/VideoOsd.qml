@@ -15,11 +15,24 @@ Item {
     implicitWidth: pill.implicitWidth
     implicitHeight: pill.implicitHeight
     opacity: root.showing ? 1.0 : 0.0
+    scale: VideoStyle.reducedMotion ? 1.0 : (root.showing ? 1.0 : 0.9)
     visible: opacity > 0.01
 
     Behavior on opacity {
         enabled: !VideoStyle.reducedMotion
-        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: VideoStyle.durationFast
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.showing ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+    Behavior on scale {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: VideoStyle.durationSmall
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.showing ? VideoStyle.curveSmall : VideoStyle.curveExit
+        }
     }
 
     function show(icon: string, label: string, lvl: real): void {

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common.widgets
 import qs.services
@@ -19,26 +20,23 @@ Item {
     signal volumeEdited(real volume)
     signal mutedEdited(bool muted)
 
-    readonly property bool expanded: !root.compact && (root.forceExpanded || hoverHandler.hovered || muteBtn.activeFocus || sliderFocus.activeFocus || sliderArea.pressed)
+    readonly property bool expanded: !root.compact && (root.forceExpanded || hoverHandler.hovered || muteBtn.activeFocus || volSlider.activeFocus || volSlider.pressed)
     property real unfold: root.expanded ? 1.0 : 0.0
     Behavior on unfold {
         enabled: !VideoStyle.reducedMotion
         NumberAnimation {
-            duration: VideoStyle.durationFast
-            easing.type: VideoStyle.motionFast.type
-            easing.bezierCurve: VideoStyle.curveFast
+            duration: VideoStyle.durationDefault
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveDefault
         }
     }
 
     readonly property real effectiveVolume: root.muted ? 0 : Math.max(0, Math.min(root.volumeMax, root.volume))
     readonly property bool boosted: !root.muted && root.effectiveVolume > 100
-    readonly property real baseFrac: Math.min(1.0, root.effectiveVolume / 100.0)
-    readonly property real totalFrac: root.volumeMax > 0 ? Math.min(1.0, root.effectiveVolume / root.volumeMax) : 0
-    readonly property real hundredFrac: root.volumeMax > 100 ? (100.0 / root.volumeMax) : 1.0
     readonly property real maxSlotWidth: root.sliderWidth + (root.boosted ? 36 : 8)
 
     implicitWidth: root.buttonSize + (root.compact ? 0 : Math.round(root.unfold * root.maxSlotWidth))
-    implicitHeight: root.buttonSize
+    implicitHeight: Math.max(root.buttonSize, 36)
 
     HoverHandler {
         id: hoverHandler
@@ -77,79 +75,43 @@ Item {
             visible: !root.compact
             Layout.preferredWidth: Math.round(root.unfold * root.maxSlotWidth)
             Layout.fillHeight: true
-            clip: true
+            clip: root.unfold < 0.999
             opacity: root.unfold
 
-            Item {
-                id: sliderFocus
+            StyledSlider {
+                id: volSlider
                 anchors.left: parent.left
                 anchors.leftMargin: 4
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.sliderWidth
-                height: 28
-                activeFocusOnTab: !root.compact
+                height: Math.max(34, parent.height)
+                configuration: StyledSlider.Configuration.XS
+                from: 0
+                to: Math.max(1, root.volumeMax)
+                stepSize: 1
+                stopIndicatorValues: []
+                dividerValues: root.volumeMax > 100 ? [100] : []
+                highlightColor: root.boosted ? VideoStyle.colTertiary : VideoStyle.colPrimary
+                trackColor: VideoStyle.colTrack
+                handleColor: root.boosted ? VideoStyle.colTertiary : VideoStyle.colPrimary
+                usePercentTooltip: false
+                tooltipContent: Math.round(volSlider.value) + "%"
 
                 Accessible.role: Accessible.Slider
                 Accessible.name: Translation.tr("Volume")
 
-                Rectangle {
-                    id: track
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 6
-                    radius: 3
-                    color: VideoStyle.colTrack
-
-                    // 0..100% fill (primary)
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(0, parent.width * Math.min(root.totalFrac, root.hundredFrac))
-                        height: parent.height
-                        radius: 3
-                        color: VideoStyle.colPrimary
-                    }
-
-                    // >100% boost fill (tertiary)
-                    Rectangle {
-                        visible: root.boosted
-                        x: parent.width * root.hundredFrac
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(0, parent.width * (root.totalFrac - root.hundredFrac))
-                        height: parent.height
-                        radius: 3
-                        color: VideoStyle.colTertiary
-                    }
+                Binding {
+                    target: volSlider
+                    property: "value"
+                    value: root.effectiveVolume
+                    when: !volSlider.pressed
                 }
 
-                Rectangle {
-                    x: Math.round(track.width * root.totalFrac - width / 2)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: sliderArea.pressed ? 6 : 4
-                    height: sliderArea.pressed ? 20 : 16
-                    radius: width / 2
-                    color: root.boosted ? VideoStyle.colTertiary : VideoStyle.colPrimary
-                }
-
-                MouseArea {
-                    id: sliderArea
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    function setAt(mx) {
-                        if (sliderFocus.width <= 0)
-                            return;
-                        const frac = Math.max(0, Math.min(1, mx / sliderFocus.width));
-                        const next = Math.round(frac * root.volumeMax);
-                        if (root.muted && next > 0)
-                            root.mutedEdited(false);
-                        root.volumeEdited(next);
-                    }
-                    onPressed: mouse => setAt(mouse.x)
-                    onPositionChanged: mouse => {
-                        if (pressed)
-                            setAt(mouse.x);
-                    }
+                onMoved: {
+                    const next = Math.round(volSlider.value);
+                    if (root.muted && next > 0)
+                        root.mutedEdited(false);
+                    root.volumeEdited(next);
                 }
 
                 Keys.onLeftPressed: event => {
@@ -165,8 +127,10 @@ Item {
             }
 
             StyledText {
-                visible: root.boosted
-                anchors.left: sliderFocus.right
+                visible: opacity > 0.01
+                opacity: root.boosted ? 1.0 : 0.0
+                scale: VideoStyle.reducedMotion ? 1.0 : (root.boosted ? 1.0 : 0.85)
+                anchors.left: volSlider.right
                 anchors.leftMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
                 text: String(Math.round(root.effectiveVolume))
@@ -174,6 +138,23 @@ Item {
                 font.pixelSize: 13
                 font.variableAxes: VideoStyle.axesDigits
                 color: VideoStyle.colTertiary
+
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on scale {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
             }
         }
     }

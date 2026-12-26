@@ -471,7 +471,7 @@ ShellRoot {
     property var calls: []
     property var stubWindow: QtObject {
         function pickFile() { testRoot.calls.push("pickFile"); }
-        function pickFolder(addToLib) { testRoot.calls.push("pickFolder:" + Boolean(addToLib)); }
+        function pickFolder() { testRoot.calls.push("pickFolder"); }
         function openUrlSheet() { testRoot.calls.push("openUrlSheet"); }
         function pickPlaylistFile() { testRoot.calls.push("pickPlaylistFile"); }
         function close() { testRoot.calls.push("close"); }
@@ -492,7 +492,7 @@ ShellRoot {
     function findTopBar(item) {
         if (!item)
             return null;
-        if (item.openFileRequested && item.openFolderRequested && item.openUrlRequested && item.closeRequested)
+        if (item.openFileRequested && item.addFolderRequested && item.openUrlRequested && item.closeRequested)
             return item;
         const kids = item.children || [];
         for (let i = 0; i < kids.length; i++) {
@@ -529,21 +529,20 @@ ShellRoot {
                 if (!b.visible)
                     continue;
                 if (b.iconName === "video_file") { b.clicked(); clickedOpen = true; }
-                else if (b.iconName === "folder_open") { b.clicked(); clickedFolder = true; }
+                else if (b.iconName === "create_new_folder") { b.clicked(); clickedFolder = true; }
                 else if (b.iconName === "link") { b.clicked(); clickedUrl = true; }
                 else if (b.iconName === undefined && b.clicked) { b.clicked(); clickedClose = true; }
             }
             // Also verify HomeShell forwarding for add-folder and importPlaylist
-            shell.openFolder(true);
+            shell.addFolder();
             shell.importPlaylist();
 
             const c = testRoot.calls;
             const ok = clickedOpen && clickedFolder && clickedUrl && clickedClose
                 && c.indexOf("pickFile") >= 0
-                && c.indexOf("pickFolder:false") >= 0
+                && c.filter(x => x === "pickFolder").length === 2
                 && c.indexOf("openUrlSheet") >= 0
                 && c.indexOf("close") >= 0
-                && c.indexOf("pickFolder:true") >= 0
                 && c.indexOf("pickPlaylistFile") >= 0;
             if (ok)
                 console.log("PASS HomeShell top buttons wired: " + c.join(","));

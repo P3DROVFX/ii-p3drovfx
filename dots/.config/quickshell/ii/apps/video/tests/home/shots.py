@@ -49,7 +49,7 @@ def make_fixtures(base_home: Path) -> tuple[list[dict], list[str]]:
         d.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        (trips / "Mountain_Sunrise_4K.mp4", "testsrc2", "1280x720", 3, 3600),
+        (trips / "The.Ramparts.of.Ice.S02E12.Existence.1080p.NF.WEB-DL.DUAL.AAC2.0.H264.mkv.mp4", "testsrc2", "1280x720", 3, 3600),
         (trips / "Coastal_Drive.mp4", "smptebars", "1280x720", 2, 2400),
         (trips / "City_Walk_Night.mp4", "mandelbrot", "854x480", 2, 1800),
         (trips / "Rainy_Kyoto.mp4", "rgbtestsrc", "1280x720", 2, 1500),
@@ -64,6 +64,10 @@ def make_fixtures(base_home: Path) -> tuple[list[dict], list[str]]:
         (videos / "Family_Dinner.mp4", "testsrc", "1280x720", 2, 2100),
         (videos / "Concert_Encore.mp4", "smptehdbars", "1280x720", 2, 900),
     ]
+    # Add a folder cover image so folderCover() is visually exercised.
+    cover_file = trips / "folder.jpg"
+    if not cover_file.exists():
+        Image.new("RGB", (640, 360), (28, 92, 156)).save(cover_file, quality=85)
 
     entries = []
     for path, pattern, size, clip_sec, logical_dur in specs:
@@ -375,7 +379,7 @@ def _run_group(name: str, dark: bool, lang: str, shots: list[dict], entries: lis
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("out_dir")
-    ap.add_argument("--suite", choices=("review", "single"), default="review")
+    ap.add_argument("--suite", choices=("review", "single", "motion"), default="review")
     ap.add_argument("--dark", action="store_true")
     ap.add_argument("--lang", default="en_US")
     ap.add_argument("--pages", default="home,library,playlists,settings")
@@ -465,6 +469,39 @@ def main() -> int:
                 ("engine-light-offline", False, "en_US", False, "mpv_missing", [
                     {"out": str(out / "engine-light-offline-1320.png"), "page": "settings", "scrollRatio": 0.9, "width": 1320, "height": 800, "railOpen": True, "wait": 1200},
                     {"out": str(out / "engine-light-offline-520.png"), "page": "settings", "scrollRatio": 0.74, "width": 520, "height": 700, "wait": 1200},
+                ]),
+            ]
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                futs = [
+                    ex.submit(_run_group, g[0], g[1], g[2], g[5], entries, folders, display, g[3], g[4])
+                    for g in groups
+                ]
+                for fut in as_completed(futs):
+                    res = fut.result()
+                    total_shots += res["count"]
+                    all_warnings.extend([f"[{res['group']}] {w}" for w in res["warnings"]])
+                    all_errors.extend([f"[{res['group']}] {e}" for e in res["errors"]])
+        elif args.suite == "motion":
+            groups = [
+                ("motion-a", True, "en_US", False, "installed", [
+                    {"out": str(out / "motion-long-tile-1320.png"), "page": "library", "grid": True, "width": 1320, "height": 800, "railOpen": True, "wait": 1200},
+                    {"out": str(out / "motion-long-list-1320.png"), "page": "library", "grid": False, "width": 1320, "height": 800, "railOpen": True, "wait": 1000},
+                    {"out": str(out / "motion-long-shelf-1320.png"), "page": "home", "width": 1320, "height": 800, "railOpen": True, "wait": 1200},
+                    {"out": str(out / "motion-long-tile-760.png"), "page": "library", "grid": True, "width": 760, "height": 700, "railOpen": False, "wait": 1000},
+                    {"out": str(out / "motion-long-list-760.png"), "page": "library", "grid": False, "width": 760, "height": 700, "railOpen": False, "wait": 1000},
+                    {"out": str(out / "motion-long-tile-520.png"), "page": "library", "grid": True, "width": 520, "height": 700, "wait": 1000},
+                    {"out": str(out / "motion-long-list-520.png"), "page": "library", "grid": False, "width": 520, "height": 700, "wait": 1000},
+                    {"out": str(out / "motion-long-shelf-520.png"), "page": "home", "width": 520, "height": 700, "wait": 1000},
+                ]),
+                ("motion-b", True, "en_US", False, "installed", [
+                    {"out": str(out / "motion-tile-hover-1320.png"), "page": "library", "grid": True, "hoverTile": True, "width": 1320, "height": 800, "railOpen": True, "wait": 1100},
+                    {"out": str(out / "motion-menu-open-1320.png"), "page": "library", "grid": True, "openTileMenu": True, "width": 1320, "height": 800, "railOpen": True, "wait": 1100},
+                    {"out": str(out / "motion-mid-page-1320.png"), "page": "home", "midPageChange": True, "width": 1320, "height": 800, "railOpen": True, "wait": 580},
+                ]),
+                ("motion-c", True, "en_US", False, "installed", [
+                    {"out": str(out / "motion-folder-cover-1320.png"), "page": "library", "grid": True, "openFolderPath": folders[0], "width": 1320, "height": 800, "railOpen": True, "wait": 1000},
+                    {"out": str(out / "motion-mid-folder-1320.png"), "page": "library", "grid": True, "midFolderChange": folders[0], "width": 1320, "height": 800, "railOpen": True, "wait": 580},
+                    {"out": str(out / "motion-mid-menu-1320.png"), "page": "library", "grid": True, "midMenuOpen": True, "width": 1320, "height": 800, "railOpen": True, "wait": 580},
                 ]),
             ]
             with ThreadPoolExecutor(max_workers=3) as ex:

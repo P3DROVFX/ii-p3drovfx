@@ -21,6 +21,42 @@ Item {
     readonly property bool compact: root.layoutWidth < 720
     readonly property var current: VideoStore.current
     readonly property string titleText: root.current ? String(root.current.title || "") : ""
+    property bool _titleReady: false
+    property string _shownTitle: titleText
+    property real _titleOpacity: 1.0
+    Component.onCompleted: Qt.callLater(() => { root._titleReady = true; })
+    onTitleTextChanged: {
+        if (!root._titleReady || VideoStyle.reducedMotion) {
+            titleFadeAnim.stop();
+            root._shownTitle = root.titleText;
+            root._titleOpacity = 1.0;
+            return;
+        }
+        titleFadeAnim.restart();
+    }
+
+    SequentialAnimation {
+        id: titleFadeAnim
+        NumberAnimation {
+            target: root
+            property: "_titleOpacity"
+            to: 0.0
+            duration: Math.max(0, Math.round(VideoStyle.durationExit / 2))
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveExit
+        }
+        ScriptAction {
+            script: root._shownTitle = root.titleText
+        }
+        NumberAnimation {
+            target: root
+            property: "_titleOpacity"
+            to: 1.0
+            duration: VideoStyle.durationFast
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+    }
     readonly property real _leftOverhead: 4 + 44 + 6 + 16
     readonly property real _maxLeftWidth: Math.max(120, root.width - rightPill.width - 16)
     readonly property real _availTextWidth: Math.max(40, root._maxLeftWidth - root._leftOverhead)
@@ -148,7 +184,8 @@ Item {
                 StyledText {
                     id: titleTextItem
                     Layout.fillWidth: true
-                    text: root.titleText || Translation.tr("Video")
+                    text: root._shownTitle || Translation.tr("Video")
+                    opacity: root._titleOpacity
                     elide: Text.ElideRight
                     font.family: VideoStyle.family
                     font.pixelSize: 17
@@ -161,6 +198,7 @@ Item {
                     visible: root.metaText.length > 0
                     Layout.fillWidth: true
                     text: root.metaText
+                    opacity: root._titleOpacity
                     elide: Text.ElideRight
                     font.family: VideoStyle.family
                     font.pixelSize: 12

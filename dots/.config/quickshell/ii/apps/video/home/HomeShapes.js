@@ -77,6 +77,14 @@ function folderBaseName(folderPath) {
     return idx >= 0 ? s.slice(idx + 1) : s;
 }
 
+function fileBaseName(filePath) {
+    var s = String(filePath || "").replace(/\/+$/, "");
+    if (!s)
+        return "";
+    var idx = s.lastIndexOf("/");
+    return idx >= 0 ? s.slice(idx + 1) : s;
+}
+
 function wavyPath(width, midY, amplitude, wavelength) {
     var w = Math.max(0, Number(width || 0));
     if (w <= 1)
@@ -92,4 +100,9 @@ function wavyPath(width, midY, amplitude, wavelength) {
     var endY = midY + Math.sin((w / wl) * Math.PI * 2) * a;
     parts.push("L" + w.toFixed(1) + "," + endY.toFixed(1));
     return parts.join(" ");
+}
+
+// Decode size for a side of `px` pixels: in steps, so that a page changing width does not reload its pictures.
+function decodeSize(px) {
+    return Math.max(1, Math.ceil(px / 64) * 64);
 }

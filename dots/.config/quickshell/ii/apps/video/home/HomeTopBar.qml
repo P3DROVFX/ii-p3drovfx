@@ -16,13 +16,15 @@ Item {
     property bool compact: false
     property bool railOpen: false
     property bool searchExpanded: false
+    property bool _ready: false
     signal toggleRailRequested()
     signal openFileRequested()
-    signal openFolderRequested()
+    signal addFolderRequested()
     signal openUrlRequested()
     signal closeRequested()
 
     implicitHeight: 64
+    Component.onCompleted: Qt.callLater(function () { root._ready = true; })
 
     RowLayout {
         id: barRow
@@ -30,7 +32,17 @@ Item {
         anchors.leftMargin: root.compact ? 10 : 12
         anchors.rightMargin: root.compact ? 10 : 12
         spacing: root.compact ? 6 : 10
-        visible: !(root.compact && root.searchExpanded)
+        opacity: (root.compact && root.searchExpanded) ? 0.0 : 1.0
+        enabled: !(root.compact && root.searchExpanded)
+
+        Behavior on opacity {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
 
         VideoIconButton {
             visible: !root.compact
@@ -50,96 +62,15 @@ Item {
             color: VideoStyle.colText
         }
 
+        // The search field floats over this gap, centred on the whole header.
         Item {
-            visible: root.compact
-            Layout.fillWidth: true
-        }
-
-        // Inline search field on regular/wide windows
-        Rectangle {
-            visible: !root.compact
-            Layout.fillWidth: true
-            Layout.maximumWidth: 460
-            Layout.alignment: Qt.AlignVCenter
-            Layout.leftMargin: 12
-            Layout.rightMargin: 8
-            implicitHeight: 42
-            radius: VideoStyle.pill(height)
-            color: searchInput.activeFocus ? VideoStyle.colFieldHover : VideoStyle.colField
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 8
-                spacing: 8
-
-                MaterialSymbol {
-                    text: "search"
-                    iconSize: 20
-                    color: VideoStyle.colSubtext
-                }
-
-                TextInput {
-                    id: searchInput
-                    Layout.fillWidth: true
-                    color: VideoStyle.colText
-                    selectionColor: VideoStyle.colPrimaryContainer
-                    selectedTextColor: VideoStyle.colOnPrimaryContainer
-                    font.family: VideoStyle.family
-                    font.pixelSize: 14
-                    font.variableAxes: VideoStyle.axesText
-                    clip: true
-                    text: VideoLibrary.query
-                    onTextEdited: {
-                        VideoLibrary.query = text;
-                        if (VideoStore.page !== "library")
-                            VideoStore.page = "library";
-                    }
-                    onAccepted: {
-                        VideoLibrary.query = text;
-                        VideoStore.page = "library";
-                    }
-                    Keys.onEscapePressed: {
-                        if (text.length > 0) {
-                            text = "";
-                            VideoLibrary.query = "";
-                        } else {
-                            searchInput.focus = false;
-                        }
-                    }
-
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: !searchInput.text
-                        text: Translation.tr("Search videos")
-                        font.family: VideoStyle.family
-                        font.pixelSize: 14
-                        font.variableAxes: VideoStyle.axesText
-                        color: VideoStyle.colSubtext
-                    }
-                }
-
-                VideoIconButton {
-                    visible: searchInput.text.length > 0
-                    size: 30
-                    iconName: "close"
-                    iconSize: 18
-                    tooltipText: Translation.tr("Clear")
-                    onClicked: {
-                        searchInput.text = "";
-                        VideoLibrary.query = "";
-                    }
-                }
-            }
-        }
-
-        Item {
-            visible: !root.compact
+            id: gap
             Layout.fillWidth: true
         }
 
         // Compact search icon
         VideoIconButton {
+            id: compactSearchBtn
             visible: root.compact
             iconName: "search"
             size: 40
@@ -163,11 +94,11 @@ Item {
         }
 
         VideoIconButton {
-            iconName: "folder_open"
+            iconName: "create_new_folder"
             size: root.compact ? 38 : 42
             kind: "tonal"
-            tooltipText: Translation.tr("Open folder")
-            onClicked: root.openFolderRequested()
+            tooltipText: Translation.tr("Add folder to library")
+            onClicked: root.addFolderRequested()
         }
 
         VideoIconButton {
@@ -195,19 +126,31 @@ Item {
                 color: closeBtn.hovered || closeBtn.down
                     ? Appearance.m3colors.m3errorContainer
                     : VideoStyle.colSecondaryContainer
-                scale: VideoStyle.reducedMotion ? 1.0 : (closeBtn.down ? 0.94 : 1.0)
+                scale: closeBtn.down ? 0.95 : (closeBtn.hovered ? 1.02 : 1.0)
 
                 Behavior on radius {
-                    enabled: !VideoStyle.reducedMotion
-                    NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
                 }
                 Behavior on color {
-                    enabled: !VideoStyle.reducedMotion
-                    ColorAnimation { duration: VideoStyle.durationFast }
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
                 }
                 Behavior on scale {
-                    enabled: !VideoStyle.reducedMotion
-                    NumberAnimation { duration: 100; easing.type: Easing.OutQuad }
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
                 }
             }
 
@@ -237,10 +180,140 @@ Item {
         }
     }
 
-    // Full-width search overlay for compact windows (< 700 px)
+    // Inline search field on regular/wide windows
+    Rectangle {
+        id: searchPill
+        readonly property real leftLimit: barRow.x + gap.x + 12
+        readonly property real rightLimit: barRow.x + gap.x + gap.width - 12
+        readonly property real centredRoom: 2 * Math.min(root.width / 2 - leftLimit, rightLimit - root.width / 2)
+        readonly property real baseWidth: Math.max(0, Math.min(460, rightLimit - leftLimit, Math.max(240, centredRoom)))
+        readonly property real growRoom: Math.max(0, Math.min(40, (rightLimit - leftLimit) - baseWidth))
+
+        visible: !root.compact
+        anchors.verticalCenter: parent.verticalCenter
+        // Grows slightly when focused while staying centred.
+        width: baseWidth + (searchInput.activeFocus ? growRoom : 0)
+        x: Math.round(Math.max(leftLimit, Math.min(rightLimit - width, (root.width - width) / 2)))
+        height: 42
+        radius: VideoStyle.pill(height)
+        color: searchInput.activeFocus ? VideoStyle.colFieldHover : VideoStyle.colField
+
+        Behavior on width {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationDefault
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveDefault
+            }
+        }
+        Behavior on color {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 8
+            spacing: 8
+
+            MaterialSymbol {
+                text: "search"
+                iconSize: 20
+                color: searchInput.activeFocus ? VideoStyle.colPrimary : VideoStyle.colSubtext
+
+                Behavior on color {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+            }
+
+            TextInput {
+                id: searchInput
+                Layout.fillWidth: true
+                color: VideoStyle.colText
+                selectionColor: VideoStyle.colPrimaryContainer
+                selectedTextColor: VideoStyle.colOnPrimaryContainer
+                font.family: VideoStyle.family
+                font.pixelSize: 14
+                font.variableAxes: VideoStyle.axesText
+                clip: true
+                text: VideoLibrary.query
+                onTextEdited: {
+                    VideoLibrary.query = text;
+                    if (VideoStore.page !== "library")
+                        VideoStore.page = "library";
+                }
+                onAccepted: {
+                    VideoLibrary.query = text;
+                    VideoStore.page = "library";
+                }
+                Keys.onEscapePressed: {
+                    if (text.length > 0) {
+                        text = "";
+                        VideoLibrary.query = "";
+                    } else {
+                        searchInput.focus = false;
+                    }
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !searchInput.text
+                    text: Translation.tr("Search videos")
+                    font.family: VideoStyle.family
+                    font.pixelSize: 14
+                    font.variableAxes: VideoStyle.axesText
+                    color: VideoStyle.colSubtext
+                }
+            }
+
+            VideoIconButton {
+                size: 30
+                iconName: "close"
+                iconSize: 18
+                tooltipText: Translation.tr("Clear")
+                opacity: searchInput.text.length > 0 ? 1.0 : 0.0
+                scale: searchInput.text.length > 0 ? 1.0 : 0.7
+                visible: opacity > 0.01
+                enabled: searchInput.text.length > 0
+                Behavior on opacity {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on scale {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
+                onClicked: {
+                    searchInput.text = "";
+                    VideoLibrary.query = "";
+                }
+            }
+        }
+    }
+
+    // Full-width search overlay for compact windows (< 700 px), expands from icon.
     Rectangle {
         id: compactSearchOverlay
-        visible: root.compact && root.searchExpanded
+        readonly property bool shown: root.compact && root.searchExpanded
+        visible: root.compact && (shown || opacity > 0.01)
         anchors.fill: parent
         anchors.leftMargin: 10
         anchors.rightMargin: 10
@@ -248,6 +321,26 @@ Item {
         anchors.bottomMargin: 10
         radius: VideoStyle.pill(height)
         color: VideoStyle.colFieldHover
+        opacity: shown ? 1.0 : 0.0
+        scale: shown ? 1.0 : 0.35
+        transformOrigin: Item.Right
+
+        Behavior on opacity {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: shown ? VideoStyle.durationEnter : VideoStyle.durationExit
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: shown ? VideoStyle.curveEnter : VideoStyle.curveExit
+            }
+        }
+        Behavior on scale {
+            enabled: root._ready && !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: shown ? VideoStyle.durationEnter : VideoStyle.durationExit
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: shown ? VideoStyle.curveEnter : VideoStyle.curveExit
+            }
+        }
 
         RowLayout {
             anchors.fill: parent

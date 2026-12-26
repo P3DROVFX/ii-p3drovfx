@@ -21,10 +21,36 @@ AbstractButton {
     }
 
     background: Rectangle {
-        radius: VideoStyle.pill(height)
+        radius: root.selected ? VideoStyle.activeSquare(height) : VideoStyle.pill(height)
         color: root.selected
             ? (root.down ? VideoStyle.colSecondaryContainerActive : (root.hovered ? VideoStyle.colSecondaryContainerHover : VideoStyle.colSecondaryContainer))
             : (root.down ? VideoStyle.colFieldHover : (root.hovered ? VideoStyle.colFieldHover : VideoStyle.colField))
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.down ? 0.95 : 1.0)
+
+        Behavior on radius {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationDefault
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveDefault
+            }
+        }
+        Behavior on color {
+            enabled: !VideoStyle.reducedMotion
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
+        }
     }
 
     contentItem: StyledText {

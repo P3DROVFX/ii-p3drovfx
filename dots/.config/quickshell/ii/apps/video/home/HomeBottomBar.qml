@@ -12,6 +12,7 @@ Rectangle {
     id: root
 
     property string currentPage: "home"
+    property bool _ready: false
     signal pageSelected(string id)
 
     readonly property var items: [
@@ -24,6 +25,7 @@ Rectangle {
     implicitHeight: 68
     radius: VideoStyle.radiusLarge
     color: Appearance.colors.colLayer1
+    Component.onCompleted: Qt.callLater(function () { root._ready = true; })
 
     RowLayout {
         anchors.fill: parent
@@ -45,6 +47,16 @@ Rectangle {
                 hoverEnabled: true
                 focusPolicy: Qt.TabFocus
                 onClicked: root.pageSelected(tabBtn.entry.id)
+                scale: tabBtn.down ? 0.95 : 1.0
+
+                Behavior on scale {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
 
                 contentItem: ColumnLayout {
                     anchors.centerIn: parent
@@ -52,16 +64,28 @@ Rectangle {
 
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 52
+                        Layout.preferredWidth: tabBtn.selected ? 60 : 38
                         Layout.preferredHeight: 30
                         radius: VideoStyle.pill(height)
                         color: tabBtn.selected
                             ? VideoStyle.colSecondaryContainer
                             : (tabBtn.hovered ? Appearance.colors.colLayer2Hover : "transparent")
 
+                        Behavior on Layout.preferredWidth {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationDefault
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveDefault
+                            }
+                        }
                         Behavior on color {
-                            enabled: !VideoStyle.reducedMotion
-                            ColorAnimation { duration: VideoStyle.durationFast }
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            ColorAnimation {
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
                         }
 
                         MaterialSymbol {

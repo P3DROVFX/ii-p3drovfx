@@ -216,9 +216,39 @@ def run_behaviour(display: str, media: Path, mode: str, qml_import: str):
         return p.returncode == 0
 
 
+def run_motion_test(display: str, media: Path, qml_import: str, reduced: bool = False):
+    with tempfile.TemporaryDirectory(prefix="ii-video-smot-") as tmp:
+        root = Path(tmp)
+        env = make_sandbox(root, dark=True, lang="en_US")
+        if reduced:
+            cfg_path = root / "config/illogical-impulse/config.json"
+            cfg = json.loads(cfg_path.read_text())
+            cfg.setdefault("appearance", {})["animationMultiplier"] = 0
+            cfg_path.write_text(json.dumps(cfg))
+        env["WAYLAND_DISPLAY"] = display
+        env["VIDEO_TEST_FILE"] = str(media)
+        env["II_VIDEO_PLUGIN_SCRIPT"] = str(_write_fake_plugin_script(root / "fake-plugin.sh", "ok" if qml_import else "offline"))
+        if qml_import:
+            env["QML_IMPORT_PATH"] = qml_import
+        else:
+            env.pop("QML_IMPORT_PATH", None)
+        shutil.copyfile(HERE / "motion_test.qml", root / "motion_test.qml")
+        p = subprocess.run(
+            ["qs", "-p", str(root / "motion_test.qml")],
+            env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50
+        )
+        print(f"[motion_test reduced={reduced}] rc={p.returncode}")
+        for line in p.stdout.splitlines():
+            if any(k in line for k in ("PASS ", "FAIL ", "IDLE ", "PLAY ", "ERROR", "WARN", "TypeError", "ReferenceError")):
+                if "portal" not in line.lower():
+                    print(" ", line)
+        return p.returncode == 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(Path.home() / ".cache/ii-video-work/shots-stage"))
+    ap.add_argument("--suite", default="all", choices=["all", "sheets-a", "sheets-b", "sheets-light", "core", "motion", "motion-beh"])
     args = ap.parse_args()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -301,18 +331,85 @@ def main():
             {"out": str(out_dir / "stage-preparing-1280.png"), "width": 1280, "height": 760, "wait": 900, "noWaitEngine": True},
         ]
 
-        jobs = [
-            lambda: run_shots(display, media, dark_main, dark=True, lang="en_US", qml_import=qml_import),
-            lambda: run_shots(display, media, dark_sheets, dark=True, lang="en_US", qml_import=qml_import),
-            lambda: run_shots(display, media, dark_sizes, dark=True, lang="en_US", qml_import=qml_import),
-            lambda: run_shots(display, media, light_shots, dark=False, lang="en_US", qml_import=qml_import),
-            lambda: run_shots(display, media, pt_shots, dark=True, lang="pt_BR", qml_import=qml_import),
-            lambda: run_shots(display, media, de_shots, dark=True, lang="de_DE", qml_import=qml_import),
-            lambda: run_shots(display, media, sub_and_overlays, dark=True, lang="en_US", qml_import=qml_import),
-            lambda: run_shots(display, media, preparing_shots, dark=True, lang="en_US", qml_import="", plugin_mode="installing"),
-            lambda: run_behaviour(display, media, "stage", qml_import=qml_import),
-            lambda: run_behaviour(display, media, "fallback", qml_import=""),
+        sub_4_tracks = [
+            {"id": 1, "lang": "por", "title": "Português (Brasil)", "codec": "ass", "default": True},
+            {"id": 2, "lang": "eng", "title": "English Full", "codec": "subrip", "hearingImpaired": True},
+            {"id": 3, "lang": "eng", "title": "Signs & Songs (Forced)", "codec": "ass", "forced": True},
+            {"id": 4, "lang": "jpn", "title": "External fan translation", "codec": "srt", "external": True},
         ]
+        audio_2_tracks = [
+            {"id": 1, "lang": "jpn", "title": "Original Japanese", "codec": "flac", "channels": 2, "default": True},
+            {"id": 2, "lang": "eng", "title": "Director Commentary", "codec": "eac3", "channels": 6},
+        ]
+        tracks_14 = [
+            {"id": i + 1, "lang": lang, "title": title, "codec": codec, "channels": 2 if i % 2 == 0 else 6, "default": i == 0}
+            for i, (lang, title, codec) in enumerate([
+                ("jpn", "Original", "flac"), ("eng", "English Dub", "ac3"), ("por", "Dublagem BR", "aac"),
+                ("spa", "Español Latino", "aac"), ("fra", "Français", "eac3"), ("deu", "Deutsch", "aac"),
+                ("ita", "Italiano", "aac"), ("kor", "Korean", "opus"), ("zho", "Mandarin", "aac"),
+                ("rus", "Russian", "ac3"), ("ara", "Arabic", "aac"), ("hin", "Hindi", "aac"),
+                ("pol", "Polish", "aac"), ("tur", "Turkish Commentary", "aac"),
+            ])
+        ]
+        dark_sheets_a = [
+            {"out": str(out_dir / "sheet-sub-4.png"), "width": 1280, "height": 760, "sheet": "subtitles", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": sub_4_tracks, "fakeActiveTrack": 1, "fakeOffSelected": False},
+            {"out": str(out_dir / "sheet-sub-mid.png"), "width": 1280, "height": 760, "sheet": "subtitles", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": sub_4_tracks, "fakeActiveTrack": 1, "fakeOffSelected": False, "scrollFrac": 0.5},
+            {"out": str(out_dir / "sheet-sub-end.png"), "width": 1280, "height": 760, "sheet": "subtitles", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": sub_4_tracks, "fakeActiveTrack": 1, "fakeOffSelected": False, "scrollFrac": 1.0},
+            {"out": str(out_dir / "sheet-audio-2.png"), "width": 1280, "height": 760, "sheet": "audio", "wait": 450, "queueExtra": extra, "startAt": 40, "fakeTracks": audio_2_tracks, "fakeActiveTrack": 2},
+            {"out": str(out_dir / "sheet-audio-end.png"), "width": 1280, "height": 760, "sheet": "audio", "wait": 450, "queueExtra": extra, "startAt": 40, "fakeTracks": audio_2_tracks, "fakeActiveTrack": 2, "scrollFrac": 1.0},
+        ]
+        dark_sheets_b = [
+            {"out": str(out_dir / "sheet-14-collapsed.png"), "width": 1280, "height": 760, "sheet": "audio", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": tracks_14, "fakeActiveTrack": 10, "expandTracks": False},
+            {"out": str(out_dir / "sheet-14-expanded.png"), "width": 1280, "height": 760, "sheet": "audio", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": tracks_14, "fakeActiveTrack": 10, "expandTracks": True},
+            {"out": str(out_dir / "sheet-picture-moved.png"), "width": 1280, "height": 760, "sheet": "picture", "wait": 350, "queueExtra": extra, "startAt": 40, "fakePicture": {"brightness": 35, "contrast": -20, "zoom": 0.4}},
+            {"out": str(out_dir / "sheet-vol-normal.png"), "width": 1280, "height": 760, "wait": 350, "queueExtra": extra, "startAt": 40, "volumeUnfold": {"volume": 72, "boost": False}},
+            {"out": str(out_dir / "sheet-vol-boost.png"), "width": 1280, "height": 760, "wait": 350, "queueExtra": extra, "startAt": 40, "volumeUnfold": {"volume": 135, "boost": True}},
+        ]
+        light_sheets = [
+            {"out": str(out_dir / "light-sub-4.png"), "width": 1280, "height": 760, "sheet": "subtitles", "wait": 350, "queueExtra": extra, "startAt": 40, "fakeTracks": sub_4_tracks, "fakeActiveTrack": 2, "fakeOffSelected": False},
+            {"out": str(out_dir / "light-audio-2.png"), "width": 1280, "height": 760, "sheet": "audio", "wait": 450, "queueExtra": extra, "startAt": 40, "fakeTracks": audio_2_tracks, "fakeActiveTrack": 1},
+            {"out": str(out_dir / "light-picture-moved.png"), "width": 1280, "height": 760, "sheet": "picture", "wait": 350, "queueExtra": extra, "startAt": 40, "fakePicture": {"brightness": -30, "contrast": 25}},
+            {"out": str(out_dir / "light-vol-boost.png"), "width": 1280, "height": 760, "wait": 350, "queueExtra": extra, "startAt": 40, "volumeUnfold": {"volume": 135, "boost": True}},
+        ]
+
+        motion_shots = [
+            {"out": str(out_dir / "motion-tab-mid.png"), "width": 1280, "height": 760, "sheet": "subtitles", "motionCase": "tab", "captureDelay": 80, "wait": 250, "queueExtra": extra, "startAt": 40},
+            {"out": str(out_dir / "motion-tab-settled.png"), "width": 1280, "height": 760, "sheet": "subtitles", "motionCase": "tab", "captureDelay": 600, "wait": 250, "queueExtra": extra, "startAt": 40},
+            {"out": str(out_dir / "motion-menu-mid.png"), "width": 1280, "height": 760, "motionCase": "menu", "captureDelay": 80, "wait": 250, "queueExtra": extra, "startAt": 40},
+            {"out": str(out_dir / "motion-menu-settled.png"), "width": 1280, "height": 760, "motionCase": "menu", "captureDelay": 600, "wait": 250, "queueExtra": extra, "startAt": 40},
+            {"out": str(out_dir / "motion-chrome-mid.png"), "width": 1280, "height": 760, "motionCase": "chrome", "captureDelay": 80, "wait": 250, "queueExtra": extra, "startAt": 40},
+            {"out": str(out_dir / "motion-chrome-settled.png"), "width": 1280, "height": 760, "motionCase": "chrome", "captureDelay": 600, "wait": 250, "queueExtra": extra, "startAt": 40},
+        ]
+
+        if args.suite == "sheets-a":
+            jobs = [lambda: run_shots(display, media, dark_sheets_a, dark=True, lang="en_US", qml_import=qml_import)]
+        elif args.suite == "sheets-b":
+            jobs = [lambda: run_shots(display, media, dark_sheets_b, dark=True, lang="en_US", qml_import=qml_import)]
+        elif args.suite == "sheets-light":
+            jobs = [lambda: run_shots(display, media, light_sheets, dark=False, lang="en_US", qml_import=qml_import)]
+        elif args.suite == "motion":
+            jobs = [
+                lambda: run_shots(display, media, motion_shots, dark=True, lang="en_US", qml_import=qml_import),
+                lambda: run_motion_test(display, media, qml_import=qml_import),
+            ]
+        elif args.suite == "motion-beh":
+            jobs = [
+                lambda: run_motion_test(display, media, qml_import=qml_import, reduced=False),
+                lambda: run_motion_test(display, media, qml_import=qml_import, reduced=True),
+            ]
+        else:
+            jobs = [
+                lambda: run_shots(display, media, dark_main, dark=True, lang="en_US", qml_import=qml_import),
+                lambda: run_shots(display, media, dark_sheets, dark=True, lang="en_US", qml_import=qml_import),
+                lambda: run_shots(display, media, dark_sizes, dark=True, lang="en_US", qml_import=qml_import),
+                lambda: run_shots(display, media, light_shots, dark=False, lang="en_US", qml_import=qml_import),
+                lambda: run_shots(display, media, pt_shots, dark=True, lang="pt_BR", qml_import=qml_import),
+                lambda: run_shots(display, media, de_shots, dark=True, lang="de_DE", qml_import=qml_import),
+                lambda: run_shots(display, media, sub_and_overlays, dark=True, lang="en_US", qml_import=qml_import),
+                lambda: run_shots(display, media, preparing_shots, dark=True, lang="en_US", qml_import="", plugin_mode="installing"),
+                lambda: run_behaviour(display, media, "stage", qml_import=qml_import),
+                lambda: run_behaviour(display, media, "fallback", qml_import=""),
+            ]
         with ThreadPoolExecutor(max_workers=4) as ex:
             futs = [ex.submit(j) for j in jobs]
             for f in as_completed(futs):

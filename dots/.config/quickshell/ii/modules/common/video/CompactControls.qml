@@ -199,6 +199,42 @@ Rectangle {
                 padding: 10
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 onClosed: root.volumePopupOpen = false
+                enter: Transition {
+                    ParallelAnimation {
+                        NumberAnimation {
+                            property: "opacity"
+                            from: 0; to: 1
+                            duration: VideoStyle.durationEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                        NumberAnimation {
+                            property: "scale"
+                            from: 0.9; to: 1
+                            duration: VideoStyle.durationSmall
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveSmall
+                        }
+                    }
+                }
+                exit: Transition {
+                    ParallelAnimation {
+                        NumberAnimation {
+                            property: "opacity"
+                            to: 0
+                            duration: VideoStyle.durationExit
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveExit
+                        }
+                        NumberAnimation {
+                            property: "scale"
+                            to: 0.92
+                            duration: VideoStyle.durationExit
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveExit
+                        }
+                    }
+                }
 
                 background: Rectangle {
                     radius: VideoStyle.pill(height)
@@ -256,9 +292,30 @@ Rectangle {
                     : (speedBtn.hovered || speedBtn.activeFocus
                         ? VideoStyle.colSecondaryContainerHover
                         : VideoStyle.colSecondaryContainer)
+                scale: VideoStyle.reducedMotion ? 1.0 : (speedBtn.down ? 0.95 : 1.0)
                 Behavior on radius {
                     enabled: !VideoStyle.reducedMotion
-                    NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on color {
+                    enabled: !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on scale {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
                 }
             }
             contentItem: StyledText {

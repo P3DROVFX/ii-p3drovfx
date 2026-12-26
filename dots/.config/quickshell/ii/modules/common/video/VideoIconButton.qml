@@ -73,36 +73,92 @@ AbstractButton {
         ? VideoStyle.activeSquare(height)
         : VideoStyle.pill(height)
 
+    // Cross-fade icon when iconName changes after initial creation.
+    property string _shownIcon: iconName
+    property real _iconOpacity: 1.0
+    property bool _iconReady: false
+    Component.onCompleted: Qt.callLater(() => { root._iconReady = true; })
+    onIconNameChanged: {
+        if (!root._iconReady || VideoStyle.reducedMotion) {
+            iconSwapAnim.stop();
+            root._shownIcon = root.iconName;
+            root._iconOpacity = 1.0;
+            return;
+        }
+        iconSwapAnim.restart();
+    }
+
+    SequentialAnimation {
+        id: iconSwapAnim
+        NumberAnimation {
+            target: root
+            property: "_iconOpacity"
+            to: 0.0
+            duration: Math.max(0, Math.round(VideoStyle.durationFast * 0.45))
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveExit
+        }
+        ScriptAction {
+            script: root._shownIcon = root.iconName
+        }
+        NumberAnimation {
+            target: root
+            property: "_iconOpacity"
+            to: 1.0
+            duration: Math.max(0, Math.round(VideoStyle.durationFast * 0.65))
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+    }
+
     background: Rectangle {
         radius: root.targetRadius
         color: root.bgColor
-        scale: VideoStyle.reducedMotion ? 1.0 : (root.down ? 0.94 : 1.0)
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.down ? 0.95 : 1.0)
 
         Behavior on radius {
             enabled: !VideoStyle.reducedMotion
             NumberAnimation {
-                duration: VideoStyle.durationFast
-                easing.type: VideoStyle.motionFast.type
-                easing.bezierCurve: VideoStyle.curveFast
+                duration: VideoStyle.durationDefault
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveDefault
             }
         }
         Behavior on color {
             enabled: !VideoStyle.reducedMotion
-            ColorAnimation { duration: VideoStyle.durationFast }
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
         }
         Behavior on scale {
             enabled: !VideoStyle.reducedMotion
-            NumberAnimation { duration: 100; easing.type: Easing.OutQuad }
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
         }
     }
 
     contentItem: Item {
         MaterialSymbol {
             anchors.centerIn: parent
-            text: root.iconName
+            text: root._shownIcon
             iconSize: root.iconSize
             fill: root.iconFill
             color: root.fgColor
+            opacity: root._iconOpacity
+
+            Behavior on color {
+                enabled: !VideoStyle.reducedMotion
+                ColorAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
         }
 
         Loader {

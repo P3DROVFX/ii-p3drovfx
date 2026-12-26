@@ -53,9 +53,21 @@ Item {
     }
 
     // Delayed loading indicator (loaded only after 300 ms of loading/buffering)
+    property real _loadingProgress: root.showLoading ? 1.0 : 0.0
+    Behavior on _loadingProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root.showLoading ? VideoStyle.durationEnter : VideoStyle.durationExit
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.showLoading ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+
     Loader {
-        active: root.showLoading
+        active: root.showLoading || root._loadingProgress > 0.01
         anchors.centerIn: parent
+        opacity: root._loadingProgress
+        scale: VideoStyle.reducedMotion ? 1.0 : (0.9 + 0.1 * root._loadingProgress)
         sourceComponent: Rectangle {
             width: 72
             height: 72
@@ -72,12 +84,31 @@ Item {
 
     // Error state
     Rectangle {
-        visible: root.isError
+        visible: opacity > 0.01
+        opacity: root.isError ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.isError ? 1.0 : 0.94)
         anchors.centerIn: parent
         width: Math.min(420, root.width - 32)
         height: errorCol.implicitHeight + 48
         radius: VideoStyle.radiusVeryLarge
         color: VideoStyle.colPill
+
+        Behavior on opacity {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: root.isError ? VideoStyle.durationEnter : VideoStyle.durationExit
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.isError ? VideoStyle.curveEnter : VideoStyle.curveExit
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: root.isError ? VideoStyle.durationEnter : VideoStyle.durationExit
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.isError ? VideoStyle.curveEnter : VideoStyle.curveExit
+            }
+        }
 
         ColumnLayout {
             id: errorCol
@@ -226,8 +257,22 @@ Item {
     }
 
     // Resume prompt pill (when resume === "ask"), placed below the OSD so it never overlaps dock or subtitles
+    property real _resumeProgress: root.showResume ? 1.0 : 0.0
+    Behavior on _resumeProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root.showResume ? VideoStyle.durationEnter : VideoStyle.durationExit
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.showResume ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+
     Rectangle {
-        visible: root.showResume
+        visible: root._resumeProgress > 0.01
+        opacity: root._resumeProgress
+        transform: Translate {
+            x: Math.round((1 - root._resumeProgress) * -28)
+        }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: root.topClearance
@@ -308,8 +353,22 @@ Item {
     }
 
     // Up next countdown pill (5 s)
+    property real _upNextProgress: root.showUpNext ? 1.0 : 0.0
+    Behavior on _upNextProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root.showUpNext ? VideoStyle.durationEnter : VideoStyle.durationExit
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.showUpNext ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+
     Rectangle {
-        visible: root.showUpNext
+        visible: root._upNextProgress > 0.01
+        opacity: root._upNextProgress
+        transform: Translate {
+            x: Math.round((1 - root._upNextProgress) * 32)
+        }
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.bottom: parent.bottom
@@ -390,12 +449,32 @@ Item {
 
     // Drag-and-drop indicator pills (no full-screen scrim over video)
     Rectangle {
-        visible: root.dropActive && !root.dropIsSubtitle
+        readonly property bool shown: root.dropActive && !root.dropIsSubtitle
+        visible: opacity > 0.01
+        opacity: shown ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (shown ? 1.0 : 0.92)
         anchors.centerIn: parent
         height: 52
         width: dropRow.implicitWidth + 32
         radius: VideoStyle.pill(height)
         color: VideoStyle.colPill
+
+        Behavior on opacity {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
+        }
 
         Row {
             id: dropRow
@@ -419,12 +498,32 @@ Item {
     }
 
     Rectangle {
-        visible: root.dropActive && root.dropIsSubtitle
+        readonly property bool shown: root.dropActive && root.dropIsSubtitle
+        visible: opacity > 0.01
+        opacity: shown ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (shown ? 1.0 : 0.92)
         anchors.centerIn: parent
         height: 52
         width: subDropRow.implicitWidth + 32
         radius: VideoStyle.pill(height)
         color: VideoStyle.colPill
+
+        Behavior on opacity {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
+        }
 
         Row {
             id: subDropRow

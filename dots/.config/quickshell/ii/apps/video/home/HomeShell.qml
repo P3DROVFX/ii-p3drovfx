@@ -21,14 +21,202 @@ FocusScope {
         return (p === "library" || p === "playlists" || p === "settings") ? p : "home";
     }
     readonly property real pageGap: 12
+    // Room a side sheet takes beside the page, and where it may stand.
+    property real sheetInset: 0
+    readonly property real sheetTop: topBar.height
+    readonly property real sheetBottom: root.pageGap + (root.compact ? bottomBar.height + root.pageGap : 0)
+
+    // The page in memory. Never bound to activePage: it changes only when the old one has faded out.
+    property string _shownPage: ""
+    property real _pageDir: 1
+    property real _pageOpacity: 1.0
+    property real _pageShiftY: 0.0
+    property bool _transitioning: false
+
+    // Toast keeps last payload alive while fading/sliding out.
+    property var _toastData: null
+    property bool _toastVisible: false
+    property bool _toastAlive: false
+
+    function _pageOrder(p: string): int {
+        if (p === "library") return 1;
+        if (p === "playlists") return 2;
+        if (p === "settings") return 3;
+        return 0;
+    }
+
+    function _pageUrl(p: string): string {
+        if (p === "library") return Qt.resolvedUrl("LibraryPage.qml");
+        if (p === "playlists") return Qt.resolvedUrl("PlaylistsPage.qml");
+        if (p === "settings") return Qt.resolvedUrl("SettingsPage.qml");
+        return Qt.resolvedUrl("HomePage.qml");
+    }
+
+    function _focusCurrentPage(): void {
+        if (pageLoader.item && typeof pageLoader.item.forceActiveFocus === "function")
+            pageLoader.item.forceActiveFocus();
+        else
+            pageLoader.forceActiveFocus();
+    }
+
+    function _startPageTransition(nextPage: string): void {
+        if (nextPage === root._shownPage && !root._transitioning) {
+            return;
+        }
+        if (!root._shownPage)
+            return;
+        const dir = root._pageOrder(nextPage) >= root._pageOrder(root._shownPage) ? 1 : -1;
+        root._pageDir = dir;
+
+        if (VideoStyle.reducedMotion) {
+            pageTransition.stop();
+            pageEnterAnim.stop();
+            root._transitioning = false;
+            root._shownPage = nextPage;
+            root._pageOpacity = 1.0;
+            root._pageShiftY = 0.0;
+            Qt.callLater(root._focusCurrentPage);
+            return;
+        }
+
+        // If already exiting/entering, redirect to the latest chosen page without jumping.
+        if (root._transitioning) {
+            if (pageEnterAnim.running) {
+                pageEnterAnim.stop();
+                pageTransition.restart();
+            }
+            return;
+        }
+
+        root._transitioning = true;
+        pageEnterAnim.stop();
+        pageTransition.restart();
+    }
+
+    onActivePageChanged: root._startPageTransition(root.activePage)
+
+    SequentialAnimation {
+        id: pageTransition
+
+        ParallelAnimation {
+            NumberAnimation {
+                target: root
+                property: "_pageOpacity"
+                to: 0.0
+                duration: Math.max(1, Math.round(VideoStyle.durationExit / 2))
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveExit
+            }
+            NumberAnimation {
+                target: root
+                property: "_pageShiftY"
+                to: -root._pageDir * Math.round(VideoStyle.pageShift * 0.5)
+                duration: Math.max(1, Math.round(VideoStyle.durationExit / 2))
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveExit
+            }
+        }
+
+        ScriptAction {
+            script: {
+                root._shownPage = root.activePage;
+                root._pageShiftY = root._pageDir * VideoStyle.pageShift;
+                root._pageOpacity = 0.0;
+                Qt.callLater(function () {
+                    root._focusCurrentPage();
+                    pageEnterAnim.restart();
+                });
+            }
+        }
+    }
+
+    ParallelAnimation {
+        id: pageEnterAnim
+
+        NumberAnimation {
+            target: root
+            property: "_pageOpacity"
+            to: 1.0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+        NumberAnimation {
+            target: root
+            property: "_pageShiftY"
+            to: 0.0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+        onFinished: {
+            root._transitioning = false;
+            if (root._shownPage !== root.activePage)
+                root._startPageTransition(root.activePage);
+            else
+                root._focusCurrentPage();
+        }
+    }
+
+    Connections {
+        target: VideoStore
+        function onCurrentToastChanged() {
+            const t = VideoStore.currentToast;
+            if (t !== null) {
+                toastExitTimer.stop();
+                root._toastData = t;
+                if (!root._toastAlive) {
+                    root._toastAlive = true;
+                    if (VideoStyle.reducedMotion) {
+                        root._toastVisible = true;
+                    } else {
+                        root._toastVisible = false;
+                        Qt.callLater(function () { root._toastVisible = true; });
+                    }
+                } else {
+                    root._toastVisible = true;
+                }
+            } else {
+                root._toastVisible = false;
+                if (VideoStyle.reducedMotion) {
+                    toastExitTimer.stop();
+                    root._toastAlive = false;
+                    root._toastData = null;
+                } else if (root._toastAlive) {
+                    toastExitTimer.restart();
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: toastExitTimer
+        interval: Math.max(1, VideoStyle.durationExit)
+        repeat: false
+        onTriggered: {
+            if (VideoStore.currentToast === null) {
+                root._toastAlive = false;
+                root._toastData = null;
+            }
+        }
+    }
 
     focus: true
 
     Component.onCompleted: {
+        root._shownPage = root.activePage;
         VideoLibrary.enter();
+        if (VideoStore.currentToast !== null) {
+            root._toastData = VideoStore.currentToast;
+            root._toastAlive = true;
+            root._toastVisible = true;
+        }
     }
 
     Component.onDestruction: {
+        pageTransition.stop();
+        pageEnterAnim.stop();
+        toastExitTimer.stop();
         VideoLibrary.leave();
     }
 
@@ -37,9 +225,9 @@ FocusScope {
             root.hostWindow.pickFile();
     }
 
-    function openFolder(addToLibrary: bool): void {
+    function addFolder(): void {
         if (root.hostWindow && typeof root.hostWindow.pickFolder === "function")
-            root.hostWindow.pickFolder(Boolean(addToLibrary));
+            root.hostWindow.pickFolder();
     }
 
     function openUrl(): void {
@@ -72,7 +260,7 @@ FocusScope {
         railOpen: root.railExpanded
         onToggleRailRequested: VideoStore.set("railOpen", !VideoStore.opt("railOpen"))
         onOpenFileRequested: root.openFile()
-        onOpenFolderRequested: root.openFolder(false)
+        onAddFolderRequested: root.addFolder()
         onOpenUrlRequested: root.openUrl()
         onCloseRequested: root.closeWindow()
     }
@@ -98,7 +286,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: root.compact ? bottomBar.top : parent.bottom
         anchors.leftMargin: root.pageGap
-        anchors.rightMargin: root.pageGap
+        anchors.rightMargin: root.pageGap + root.sheetInset
         anchors.bottomMargin: root.pageGap
         radius: Appearance.rounding.windowRounding ?? VideoStyle.radiusVeryLarge
         color: Appearance.colors.colLayer1
@@ -109,15 +297,15 @@ FocusScope {
             anchors.fill: parent
             focus: true
             asynchronous: false
-            source: {
-                if (root.activePage === "library") return Qt.resolvedUrl("LibraryPage.qml");
-                if (root.activePage === "playlists") return Qt.resolvedUrl("PlaylistsPage.qml");
-                if (root.activePage === "settings") return Qt.resolvedUrl("SettingsPage.qml");
-                return Qt.resolvedUrl("HomePage.qml");
+            source: root._shownPage ? root._pageUrl(root._shownPage) : ""
+            opacity: root._pageOpacity
+            transform: Translate {
+                y: root._pageShiftY
             }
             onLoaded: {
                 if (item && "shell" in item)
                     item.shell = root;
+                Qt.callLater(root._focusCurrentPage);
             }
         }
     }
@@ -138,17 +326,37 @@ FocusScope {
 
     // Transient toast banner at the bottom center.
     Loader {
-        active: VideoStore.currentToast !== null
+        active: root._toastAlive
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: root.compact ? bottomBar.top : parent.bottom
         anchors.bottomMargin: 20
         z: 20
         sourceComponent: Rectangle {
-            readonly property var toast: VideoStore.currentToast
+            readonly property var toast: root._toastData
             height: 44
             width: Math.min(root.width - 48, toastRow.implicitWidth + 28)
             radius: VideoStyle.pill(height)
             color: VideoStyle.colPill
+            opacity: root._toastVisible ? 1.0 : 0.0
+            transform: Translate {
+                y: root._toastVisible ? 0 : 18
+                Behavior on y {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: root._toastVisible ? VideoStyle.durationEnter : VideoStyle.durationExit
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: root._toastVisible ? VideoStyle.curveEnter : VideoStyle.curveExit
+                    }
+                }
+            }
+            Behavior on opacity {
+                enabled: !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: root._toastVisible ? VideoStyle.durationFast : VideoStyle.durationExit
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root._toastVisible ? VideoStyle.curveFast : VideoStyle.curveExit
+                }
+            }
 
             RowLayout {
                 id: toastRow

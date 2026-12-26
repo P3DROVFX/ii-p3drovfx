@@ -857,8 +857,9 @@ void MpvVideo::applySubtitleAssOverride()
 {
     if (!m_core->mpv)
         return;
+    // "scale" keeps the file's look, but size and position still answer.
     setMpvPropertyString("sub-ass-override",
-                         m_subtitleKeepAss ? QStringLiteral("no") : QStringLiteral("force"));
+                         m_subtitleKeepAss ? QStringLiteral("scale") : QStringLiteral("force"));
 }
 
 void MpvVideo::updateBufferedObservation()
@@ -1199,8 +1200,13 @@ void MpvVideo::setSubtitleBackground(const QString &background)
     if (m_subtitleBackground == background)
         return;
     m_subtitleBackground = background;
-    setMpvPropertyString("sub-back-color",
-                         background.isEmpty() ? QStringLiteral("#00000000") : toMpvColor(background));
+    const QColor color(background);
+    const bool box = color.isValid() && color.alpha() > 0;
+    setMpvPropertyString("sub-back-color", box ? toMpvColor(background) : QStringLiteral("#00000000"));
+    // In the default style the back colour is only that of the shadow; in the box style the shadow offset pads the box.
+    setMpvPropertyString("sub-border-style",
+                         box ? QStringLiteral("background-box") : QStringLiteral("outline-and-shadow"));
+    setMpvPropertyDouble("sub-shadow-offset", box ? 6.0 : 0.0);
     emit subtitleBackgroundChanged();
 }
 

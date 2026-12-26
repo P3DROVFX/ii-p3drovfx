@@ -25,20 +25,34 @@ Rectangle {
     property bool missing: false
     property string _requestedPath: ""
     property real innerPadding: 8
+    property bool tooltipAllowed: true
+    property bool forceHovered: false
+
+    property bool _ready: false
+    property bool _hadThumbAtStart: false
+    property bool _thumbAnimateIn: false
+    property bool _overlayAlive: false
+    property bool _overlayShown: false
 
     signal activated()
     signal menuRequested(real gx, real gy)
     signal forgetRequested()
 
     readonly property real dpr: Screen.devicePixelRatio || 1
+    readonly property bool isHovered: hover.hovered || root.forceHovered
+    readonly property bool isEngaged: root.isHovered || root.activeFocus
     readonly property string thumbPath: {
         const _ = VideoLibrary.metaRev;
         return root.videoPath ? VideoLibrary.thumb(root.videoPath) : "";
     }
+    readonly property string fullTipText: Shapes.fileBaseName(root.videoPath) || root.title
+    readonly property bool unreadable: VideoLibrary.unreadable(root.videoPath)
     readonly property string durText: Shapes.formatDuration(root.duration)
     readonly property string subText: {
         if (root.missing)
             return Translation.tr("File not found");
+        if (root.unreadable)
+            return Translation.tr("Damaged or incomplete file");
         if (root.progressValue > 0 && root.progressValue < 1 && root.duration > 0) {
             const left = Shapes.formatRemainingMinutes(root.duration * (1 - root.progressValue));
             if (left > 0)
@@ -66,19 +80,90 @@ Rectangle {
         }
     }
 
-    onVideoPathChanged: root._syncThumbRequest()
-    Component.onCompleted: root._syncThumbRequest()
+    function _syncOverlay(): void {
+        if (root.isEngaged) {
+            overlayExitTimer.stop();
+            if (!root._overlayAlive) {
+                root._overlayAlive = true;
+                if (VideoStyle.reducedMotion) {
+                    root._overlayShown = true;
+                } else {
+                    root._overlayShown = false;
+                    Qt.callLater(function () {
+                        if (root.isEngaged)
+                            root._overlayShown = true;
+                    });
+                }
+            } else {
+                root._overlayShown = true;
+            }
+        } else {
+            root._overlayShown = false;
+            if (VideoStyle.reducedMotion) {
+                overlayExitTimer.stop();
+                root._overlayAlive = false;
+            } else if (root._overlayAlive) {
+                overlayExitTimer.restart();
+            }
+        }
+    }
+
+    onIsEngagedChanged: root._syncOverlay()
+    onVideoPathChanged: {
+        root._hadThumbAtStart = Boolean(root.videoPath && VideoLibrary.thumb(root.videoPath));
+        root._thumbAnimateIn = !root._hadThumbAtStart;
+        root._syncThumbRequest();
+    }
+    Component.onCompleted: {
+        root._hadThumbAtStart = Boolean(root.videoPath && VideoLibrary.thumb(root.videoPath));
+        root._thumbAnimateIn = !root._hadThumbAtStart;
+        root._syncThumbRequest();
+        if (root.isEngaged) {
+            root._overlayAlive = true;
+            root._overlayShown = true;
+        }
+        Qt.callLater(function () { root._ready = true; });
+    }
     Component.onDestruction: {
+        overlayExitTimer.stop();
         if (root._requestedPath)
             VideoLibrary.cancelThumb(root._requestedPath);
+    }
+
+    Timer {
+        id: overlayExitTimer
+        interval: Math.max(1, VideoStyle.durationDefault)
+        repeat: false
+        onTriggered: {
+            if (!root.isEngaged)
+                root._overlayAlive = false;
+        }
     }
 
     activeFocusOnTab: true
     radius: VideoStyle.radiusLarge
     color: root.activeFocus ? VideoStyle.colFocusFill
-        : hover.hovered ? Appearance.colors.colLayer1Hover
+        : root.isHovered ? Appearance.colors.colLayer1Hover
         : "transparent"
     opacity: root.missing ? 0.62 : 1.0
+    scale: leftTap.pressed && !root.missing ? 0.98 : 1.0
+
+    Behavior on color {
+        enabled: root._ready && !VideoStyle.reducedMotion
+        ColorAnimation {
+            duration: VideoStyle.durationFast
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveFast
+        }
+    }
+    Behavior on scale {
+        enabled: root._ready && !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: VideoStyle.durationSmall
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveSmall
+        }
+    }
 
     Keys.onReturnPressed: event => {
         if (!root.missing)
@@ -105,13 +190,22 @@ Rectangle {
             id: thumbFrame
             width: parent.width
             height: Math.round(width * 9 / 16)
-            radius: VideoStyle.radiusLarge
+            radius: root.isHovered ? VideoStyle.radiusSmall : VideoStyle.radiusLarge
             color: VideoStyle.colField
+
+            Behavior on radius {
+                enabled: root._ready && !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationDefault
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveDefault
+                }
+            }
 
             MaterialSymbol {
                 anchors.centerIn: parent
-                visible: thumbImg.status !== Image.Ready
-                text: root.missing ? "broken_image" : "movie"
+                visible: thumbImg.status !== Image.Ready || thumbImg.opacity < 0.99
+                text: root.missing || root.unreadable ? "broken_image" : "movie"
                 iconSize: 32
                 color: VideoStyle.colSubtext
             }
@@ -123,22 +217,57 @@ Rectangle {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: false
+                retainWhileLoading: true
                 sourceSize: Qt.size(
-                    Math.max(1, Math.round(thumbFrame.width * root.dpr)),
-                    Math.max(1, Math.round(thumbFrame.height * root.dpr))
+                    Shapes.decodeSize(thumbFrame.width * root.dpr),
+                    Shapes.decodeSize(thumbFrame.height * root.dpr)
                 )
-                visible: status === Image.Ready
+                scale: (root.isHovered && !root.missing) ? 1.05 : 1.0
+                opacity: status === Image.Ready ? 1.0 : 0.0
+                onStatusChanged: {
+                    if (status === Image.Ready && root._hadThumbAtStart)
+                        root._thumbAnimateIn = false;
+                }
+
+                Behavior on scale {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on opacity {
+                    enabled: root._ready && root._thumbAnimateIn && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
             }
 
-            // Lazy hover-only scrim, play shape and more button to minimize objects per idle tile.
+            // Lazy hover-only scrim, play shape and more button; kept alive until exit finishes.
             Loader {
                 anchors.fill: parent
-                active: hover.hovered || root.activeFocus
+                active: root._overlayAlive
                 sourceComponent: Item {
+                    readonly property bool shown: root._overlayShown
+
                     Rectangle {
                         anchors.fill: parent
-                        visible: !root.missing && hover.hovered
+                        visible: !root.missing
                         color: VideoStyle.alpha(VideoStyle.colLetterbox, 0.32)
+                        opacity: (shown && root.isHovered) ? 1.0 : 0.0
+
+                        Behavior on opacity {
+                            enabled: !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
+                        }
 
                         Rectangle {
                             anchors.centerIn: parent
@@ -146,6 +275,25 @@ Rectangle {
                             height: 48
                             radius: VideoStyle.activeSquare(height)
                             color: VideoStyle.colPrimary
+                            scale: (shown && root.isHovered) ? 1.0 : 0.6
+                            opacity: (shown && root.isHovered) ? 1.0 : 0.0
+
+                            Behavior on scale {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationSmall
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveSmall
+                                }
+                            }
+                            Behavior on opacity {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationFast
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveFast
+                                }
+                            }
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
@@ -166,6 +314,36 @@ Rectangle {
                         iconSize: 18
                         kind: "tonal"
                         tooltipText: Translation.tr("More")
+                        opacity: shown ? 1.0 : 0.0
+                        transform: Translate {
+                            x: shown ? 0 : 10
+                            y: shown ? 0 : -10
+
+                            Behavior on x {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationSmall
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveSmall
+                                }
+                            }
+                            Behavior on y {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationSmall
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveSmall
+                                }
+                            }
+                        }
+                        Behavior on opacity {
+                            enabled: !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
+                        }
                         onClicked: {
                             const pt = mapToItem(null, 0, height);
                             root.menuRequested(pt.x, pt.y);
@@ -245,6 +423,7 @@ Rectangle {
             spacing: 2
 
             StyledText {
+                id: titleTxt
                 width: parent.width
                 text: root.title || root.videoPath
                 font.family: VideoStyle.family
@@ -252,8 +431,9 @@ Rectangle {
                 font.variableAxes: VideoStyle.axesStrong
                 color: VideoStyle.colText
                 maximumLineCount: 2
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 elide: Text.ElideRight
+                verticalAlignment: Text.AlignTop
             }
 
             RowLayout {
@@ -298,12 +478,25 @@ Rectangle {
         }
     }
 
+    Loader {
+        active: root.isHovered && root.tooltipAllowed && VideoStore.view !== "player" && root.fullTipText.length > 0
+        sourceComponent: VideoToolTip {
+            target: titleTxt
+            active: root.isHovered && root.tooltipAllowed && VideoStore.view !== "player" && root.fullTipText.length > 0
+            text: root.fullTipText
+            side: "below"
+            delay: 500
+            maxTextWidth: 420
+        }
+    }
+
     HoverHandler {
         id: hover
         cursorShape: root.missing ? Qt.ArrowCursor : Qt.PointingHandCursor
     }
 
     TapHandler {
+        id: leftTap
         acceptedButtons: Qt.LeftButton
         onTapped: {
             if (!root.missing)
