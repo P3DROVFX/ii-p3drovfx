@@ -94,11 +94,18 @@ Singleton {
         onTriggered: root.scanDesktop()
     }
 
+    // Never assign new files to a guessed output while Wayland is starting.
+    readonly property bool scanReady: Persistent.ready && Config.ready && !!root.desktopFolder
+        && Quickshell.screens.length > 0 && Quickshell.screens.every(screen => !!screen.name)
+    onScanReadyChanged: if (scanReady) scanDebounce.restart()
+
     function scanDesktop() {
-        if (!Persistent.ready)
+        if (!scanReady)
             return;
-        if (scanner.running)
+        if (scanner.running) {
+            scanner.rescan = true;
             return;
+        }
         scanner.command = ["python3", Directories.scriptPath + "/desktop_shortcuts.py",
             "scan", root.desktopFolder];
         scanner.running = true;
@@ -106,11 +113,12 @@ Singleton {
 
     Process {
         id: scanner
+        property bool rescan: false
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(text);
-                    if (Array.isArray(result.items))
+                    if (root.scanReady && Array.isArray(result.items))
                         root.syncFromDisk(result.items);
                 } catch (error) {
                     console.warn("[DesktopShortcuts] Scan parse error:", error);
@@ -119,6 +127,10 @@ Singleton {
         }
         onExited: (exitCode, exitStatus) => {
             scanner.command = [];
+            if (scanner.rescan) {
+                scanner.rescan = false;
+                scanDebounce.restart();
+            }
         }
     }
 
@@ -732,8 +744,8 @@ Singleton {
             root.lastCellWidth = root.cellWidth;
             root.lastCellHeight = root.cellHeight;
         }
-        if (Persistent.ready)
-            Qt.callLater(root.scanDesktop);
+        if (root.scanReady)
+            scanDebounce.restart();
     }
     Connections {
         target: Config
@@ -742,13 +754,7 @@ Singleton {
             Qt.callLater(root.reflow);
         }
     }
-    Connections {
-        target: Persistent
-        function onReadyChanged() {
-            if (Persistent.ready)
-                Qt.callLater(root.scanDesktop);
-        }
-    }
+
     function reflow() {
         if (!Config.ready || !Persistent.ready)
             return;
@@ -823,9 +829,7 @@ Singleton {
         const matchedDiskPaths = new Set();
         const nextScreens = {};
 
-        const activeScreenNames = Quickshell.screens.length > 0
-            ? Quickshell.screens.map(s => s.name)
-            : (Object.keys(currentScreens).length > 0 ? Object.keys(currentScreens) : ["eDP-1"]);
+        const activeScreenNames = Quickshell.screens.map(s => s.name);
 
         const allScreenNames = Array.from(new Set(activeScreenNames.concat(Object.keys(currentScreens))));
 
@@ -890,9 +894,7 @@ Singleton {
         if (newItems.length > 0) {
             changed = true;
             const primaryScreen = (Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name)?.name)
-                || Quickshell.screens[0]?.name
-                || allScreenNames[0]
-                || "eDP-1";
+                || activeScreenNames[0];
 
             for (const newItem of newItems) {
                 let px = -1, py = -1;

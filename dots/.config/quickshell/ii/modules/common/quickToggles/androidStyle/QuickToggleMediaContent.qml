@@ -247,10 +247,11 @@ ClippingRectangle {
             buttonRadiusPressed: Appearance.rounding.small
             radiusBehaviorEnabled: !playButton.down
             colBackground: ColorUtils.mix(Appearance.colors.colPrimary, root.largeControlColor, 1 - root.wideFace)
-            colBackgroundHover: ColorUtils.mix(Appearance.colors.colLayer1Hover,
+            colBackgroundHover: ColorUtils.mix(Appearance.colors.colPrimaryHover,
                 root.useDynamicColors ? blendedColors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainerHover, 1 - root.wideFace)
-            colRipple: ColorUtils.mix(Appearance.colors.colPrimaryActive,
+            colBackgroundActive: ColorUtils.mix(Appearance.colors.colPrimaryActive,
                 root.useDynamicColors ? blendedColors.colPrimaryContainerActive : Appearance.colors.colPrimaryContainerActive, 1 - root.wideFace)
+            colRipple: colBackgroundActive
             contentItem: MaterialSymbol {
                 text: root.playing ? "pause" : "play_arrow"
                 color: ColorUtils.mix(Appearance.colors.colOnPrimary, root.largeControlText, 1 - root.wideFace)
@@ -359,7 +360,8 @@ ClippingRectangle {
                     buttonRadius: Appearance.rounding.full
                     colBackground: Appearance.colors.colSecondaryContainer
                     colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                    colRipple: Appearance.colors.colSecondaryContainerActive
+                    colBackgroundActive: Appearance.colors.colSecondaryContainerActive
+                    colRipple: colBackgroundActive
                     contentItem: MaterialSymbol {
                         text: skip.index === 0 ? "skip_previous" : "skip_next"
                         color: Appearance.colors.colOnSecondaryContainer
@@ -462,7 +464,8 @@ ClippingRectangle {
                 buttonRadius: Appearance.rounding.full
                 colBackground: root.largeControlColor
                 colBackgroundHover: root.useDynamicColors ? blendedColors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainerHover
-                colRipple: root.largeControlText
+                colBackgroundActive: root.useDynamicColors ? blendedColors.colPrimaryContainerActive : Appearance.colors.colPrimaryContainerActive
+                colRipple: colBackgroundActive
                 contentItem: StyledText {
                     text: Audio.sink?.description || Translation.tr("Audio")
                     color: root.largeControlText
@@ -668,7 +671,8 @@ ClippingRectangle {
                     buttonRadius: Appearance.rounding.full
                     colBackground: Appearance.colors.colSecondaryContainer
                     colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                    colRipple: Appearance.colors.colSecondaryContainerActive
+                    colBackgroundActive: Appearance.colors.colSecondaryContainerActive
+                    colRipple: colBackgroundActive
                     contentItem: MaterialSymbol {
                         text: "skip_next"
                         color: Appearance.colors.colOnSecondaryContainer

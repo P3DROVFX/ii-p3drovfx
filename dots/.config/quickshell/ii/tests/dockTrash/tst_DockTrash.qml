@@ -48,6 +48,15 @@ Item {
             Config.options = {dock: {squareWidgetBackgrounds: false}};
             compare(button.width, dock.buttonSlotSize * 1.4, "the pill does not follow the square widgets' switch");
         }
+        function test_click_feedback() {
+            Config.options = {dock: {launchAnimation: "bounce"}};
+            mousePress(button, 24, 24, Qt.LeftButton);
+            compare(button.pressProgress, 1);
+            mouseRelease(button, 24, 24, Qt.LeftButton);
+            compare(button.pressProgress, 0);
+            compare(TrashService.calls.join(), "open");
+            tryVerify(() => button.transform[0].y < 0);
+        }
         function test_level_follows_the_trash() {
             compare(button.level, 0);
             TrashService.count = 1;

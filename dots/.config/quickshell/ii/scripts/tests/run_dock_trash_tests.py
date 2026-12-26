@@ -60,7 +60,7 @@ function refresh() {}''')})
         (dock / 'widgets').mkdir(parents=True)
         shutil.copytree(source / 'utilities', dock / 'utilities')
         shutil.copy(source / 'DockTrashButton.qml', dock)
-        for name in ('DockTrashIcon', 'DockTrashContextMenu'):
+        for name in ('DockTrashIcon', 'DockTrashContextMenu', 'DockAttentionAnimation'):
             shutil.copy(source / f'widgets/{name}.qml', dock / 'widgets')
         (dock / 'widgets/DockContextMenuBase.qml').write_text('''import QtQuick
 Item {

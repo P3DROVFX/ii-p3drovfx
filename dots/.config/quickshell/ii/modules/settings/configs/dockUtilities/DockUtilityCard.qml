@@ -28,9 +28,17 @@ Rectangle {
     signal configureRequested()
 
     function setAdded(value) {
-        Config.options.dock.utilityWidgets = value
-            ? DockUtilityCatalog.withKind(Config.options.dock.utilityWidgets ?? [], root.info.kind, root.wide)
-            : DockUtilityCatalog.withoutKind(Config.options.dock.utilityWidgets ?? [], root.info.kind);
+        const dock = Config.options.dock;
+        const kind = root.info.kind;
+        dock.utilityWidgets = value
+            ? DockUtilityCatalog.withKind(dock.utilityWidgets ?? [], kind, root.wide)
+            : DockUtilityCatalog.withoutKind(dock.utilityWidgets ?? [], kind);
+        if (!value) {
+            const order = Array.from(dock.order ?? []);
+            const next = order.filter(key => DockUtilityCatalog.kindFromOrderKey(key) !== kind);
+            if (next.length !== order.length)
+                dock.order = next;
+        }
     }
     function choose(wide) {
         Config.options.dock.utilityWidgets = DockUtilityCatalog.withKind(Config.options.dock.utilityWidgets ?? [], root.info.kind, wide);

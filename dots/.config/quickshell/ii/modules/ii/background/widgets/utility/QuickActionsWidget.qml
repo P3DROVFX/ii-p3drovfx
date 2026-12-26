@@ -154,7 +154,8 @@ AbstractBackgroundWidget {
                     buttonRadius: Appearance.rounding.full
                     colBackground: root.accentColor
                     colBackgroundHover: Qt.darker(root.accentColor, 1.08)
-                    colRipple: root.onAccentColor
+                    colBackgroundActive: Qt.darker(root.accentColor, 1.16)
+                    colRipple: colBackgroundActive
 
                     RowLayout {
                         anchors.centerIn: parent

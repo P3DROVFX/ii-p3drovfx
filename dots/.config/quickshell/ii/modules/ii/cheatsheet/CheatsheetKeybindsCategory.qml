@@ -107,9 +107,12 @@ Rectangle {
             id: chipLabel
             anchors.centerIn: parent
             text: chipRoot.chipText
-            font.family: Appearance.font.family.monospace
+            readonly property bool hasSuperGlyph: !!Config.options.cheatsheet.superKey
+                && chipRoot.chipText.includes(Config.options.cheatsheet.superKey)
+            font.family: hasSuperGlyph ? Appearance.font.family.iconNerd : Appearance.font.family.monospace
             font.pixelSize: Config.options.cheatsheet.fontSize.key
-            font.weight: Font.Bold
+            font.weight: hasSuperGlyph ? Font.Normal : Font.Bold
+            renderType: hasSuperGlyph ? Text.CurveRendering : Text.QtRendering
             color: chipRoot.textColor
         }
     }

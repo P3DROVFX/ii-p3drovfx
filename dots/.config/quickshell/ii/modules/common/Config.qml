@@ -617,7 +617,7 @@ Singleton {
         root.syncAppLaunchAnimation();
         if (Persistent.ready)
             Persistent.tryMigrateAndSyncUserData();
-        LocalPreferences.reconcile();
+        LocalPreferences.reconcile(raw);
         root.externalApplySerial++;
     }
 

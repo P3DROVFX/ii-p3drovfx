@@ -145,7 +145,8 @@ Rectangle {
                 text: modelData.display
                 font.family: modelData.icon ? Appearance.font.family.iconNerd : Appearance.font.family.monospace
                 font.pixelSize: Config.options.cheatsheet.fontSize.key
-                font.weight: Font.Bold
+                font.weight: modelData.icon ? Font.Normal : Font.Bold
+                renderType: modelData.icon ? Text.CurveRendering : Text.QtRendering
                 color: root.textColor
             }
         }

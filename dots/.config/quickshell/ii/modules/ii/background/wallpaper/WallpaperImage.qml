@@ -450,6 +450,7 @@ Item {
     // these items instead of recomputing it. Numbers only; nothing is
     // reparented across the two windows.
     readonly property alias depthContentItem: wallpaperContent
+    readonly property alias depthMenuZoom: menuZoom
     readonly property alias depthParallaxTranslate: parallaxTranslate
     readonly property alias depthFramedItem: framedContent
 
@@ -1093,6 +1094,7 @@ Item {
                         }
                     },
                     DesktopMenuZoom {
+                        id: menuZoom
                         progress: wallpaperImageRoot.desktopZoomProgress
                         viewportWidth: wallpaperImageRoot.screen.width
                         viewportHeight: wallpaperImageRoot.screen.height

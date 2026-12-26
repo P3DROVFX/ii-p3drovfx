@@ -335,12 +335,17 @@ Singleton {
     // is still a pristine default: that is what a deleted (or freshly
     // seeded) config.json looks like, and the no-op for any file that still
     // carries real settings.
-    function restoreIntoConfig() {
+    function restoreIntoConfig(incoming) {
         if (!root.ready || !Config.ready || Config.defaultOptions === null)
             return;
         let restored = 0;
         for (const dotted in root.saved) {
             const keys = dotted.split(".");
+            // A running peer can remove the last widget and restore the default
+            // order. Its config and mirror notifications may arrive in either order.
+            if ((dotted === "dock.utilityWidgets" || dotted === "dock.order")
+                    && Array.isArray(root.getIn(incoming, keys)))
+                continue;
             const value = root.getIn(Config.options, keys);
             if (value === undefined)
                 continue;
@@ -358,8 +363,8 @@ Singleton {
     // The full dance on a config.json load: take the protected values back
     // before handing the (possibly defaulted) state to the mirror, so a
     // deletion can never pull its own defaults into local-preferences.json.
-    function reconcile() {
-        root.restoreIntoConfig();
+    function reconcile(incoming) {
+        root.restoreIntoConfig(incoming);
         root.syncFromConfig();
     }
 
@@ -411,6 +416,10 @@ Singleton {
         onFileChanged: localPreferencesFileView.reload()
         onLoaded: {
             root.loadSaved();
+            // A mirror update alone must never push our old adapter back to
+            // disk. Config calls reconcile when the matching config arrives.
+            if (root.ready)
+                return;
             root.ready = true;
             if (Config.ready)
                 Qt.callLater(root.reconcile);
