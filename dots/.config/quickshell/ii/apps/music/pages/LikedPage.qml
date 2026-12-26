@@ -38,7 +38,7 @@ MusicPage {
     function playFromPlayableIndex(playIdx: int): void {
         if (playIdx < 0) return;
         if (root.mixEnabled)
-            MusicPlayer.playMixedCollection(root.mixPlaylistId, root.playableTracks, playIdx, Translation.tr("Liked songs"), "liked");
+            MusicPlayer.playMixedCollection(root.mixPlaylistId, root.playableTracks, playIdx, Translation.tr("Liked songs"), "liked", root.playContinuation());
         else
             MusicPlayer.playCollection(root.playableTracks, playIdx, Translation.tr("Liked songs"), "liked", "LM", root.playContinuation());
     }

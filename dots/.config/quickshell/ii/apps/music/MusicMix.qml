@@ -18,6 +18,8 @@ Singleton {
     id: root
 
     // ── Live Playback & Transition Telemetry ─────────────────────────────────
+    property int playbackSession: 0
+    property bool loadingTrack: false
     property bool active: false
     property string activePlaylistId: ""
     property bool inTransition: false
@@ -219,6 +221,7 @@ Singleton {
 
     function _handleEvent(msg): void {
         const ev = String(msg.event || "");
+        if (msg.session != null && msg.session !== root.playbackSession) return;
         if (ev === "ready") {
             if (msg.dependencies || msg.available !== undefined)
                 root._applyDependencies(msg.dependencies, msg.available);
@@ -251,6 +254,9 @@ Singleton {
                 root.progressVersion++;
             }
         } else if (ev === "status") {
+            if (!root.active || msg.index < 0 || msg.index >= MusicPlayer.queue.count) return;
+            const row = MusicPlayer.queue.get(msg.index);
+            if ((msg.uid && row.uid !== msg.uid) || (msg.videoId && row.videoId !== msg.videoId)) return;
             const posMs = Number(msg.position || 0) * 1000;
             const durMs = Number(msg.duration || 0) * 1000;
             const idx = typeof msg.index === "number" ? msg.index : -1;
@@ -290,7 +296,6 @@ Singleton {
             root.nextMixBypass = false;
             root.vuA = root.vuB = root.vuL = root.vuR = 0;
             root.playbackEnded();
-            root.active = false;
         } else if (ev === "error") {
             root.playbackError(String(msg.detail || msg.error || "mix_error"));
         } else if (ev === "previewStatus") {
@@ -485,7 +490,7 @@ Singleton {
             root.analyzePlaylist(playlistId, tracks);
         }
         if (!enabled && root.active && root.activePlaylistId === playlistId) {
-            root.stopPlayback();
+            MusicPlayer.leaveMix();
         }
     }
 
@@ -536,8 +541,7 @@ Singleton {
             return false;
         }
         const curTracks = root.orderedTracks(playlistId, rawTracks);
-        const probe = MixLogic.smartReorder(curTracks, root.analysisMap, { multiStart: true });
-        if (probe.analyzedCount < 3) {
+        if (curTracks.filter(t => Number(root.analysisMap[t.videoId]?.bpm) > 0).length < 3) {
             MusicStore.toast(Translation.tr("Analizando pistas… esperá unos segundos a que terminen los BPM"), "hourglass_top", "info", "", null);
             root.analyzePlaylist(playlistId, rawTracks);
             return false;
@@ -553,6 +557,7 @@ Singleton {
     }
 
     function closeReorderPreview(): void {
+        if (root.reorderPreviewOpen) root.request({ op: "cancelReorder" }, null);
         root.reorderPreviewOpen = false;
         root.reorderPreviewRequest = null;
     }
@@ -573,20 +578,7 @@ Singleton {
         cur.mixEnabled = true;
         cur.customOrder = plan.videoIds.slice();
 
-        // Preserve consecutive custom/none transitions & recompute ONLY new/auto pairs via daemon!
-        const existingTrs = Array.isArray(cur.transitions) ? cur.transitions : [];
-        root.request({
-            op: "recomputeAutoMix",
-            playlistId: playlistId,
-            videoIds: cur.customOrder,
-            existingTransitions: existingTrs
-        }, res => {
-            const nextState = Object.assign({}, root.stateOf(playlistId), cur);
-            if (res.ok && res.data && Array.isArray(res.data.transitions)) {
-                nextState.transitions = res.data.transitions;
-            }
-            root._commitState(playlistId, nextState, null);
-        });
+        cur.transitions = plan.transitions;
         root._commitState(playlistId, cur, null);
 
         const st = plan.stats || {};
@@ -597,79 +589,32 @@ Singleton {
         MusicStore.toast(summary, "auto_awesome", "success", Translation.tr("Deshacer"), () => root.undoReorder(playlistId));
     }
 
-    function smartReorder(playlistId: string, rawTracks): var {
-        if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 3) {
-            MusicStore.toast(Translation.tr("Se necesitan al menos 3 canciones para Smart Reorder"), "auto_awesome", "info", "", null);
-            return null;
-        }
-        const curTracks = root.orderedTracks(playlistId, rawTracks);
-        const curState = root.stateOf(playlistId);
-        const result = MixLogic.smartReorder(curTracks, root.analysisMap, {
-            multiStart: true,
-            existingTransitions: curState.transitions || []
+    function requestOrder(playlistId, tracks, anchor, multiStart, cb): void {
+        const state = root.playlistStates[playlistId];
+        root.request({
+            op: "previewSmartReorder", playlistId: playlistId,
+            tracks: tracks.map(t => ({ videoId: t.videoId })),
+            existingTransitions: state?.transitions || [],
+            anchorVideoId: anchor, multiStart: multiStart
+        }, res => {
+            if (res.error === "superseded" || state !== root.playlistStates[playlistId]) return;
+            if (!res.ok || !res.data?.videoIds) {
+                MusicStore.toast(Translation.tr("Could not reorder playlist"), "error", "error", "", null);
+                return;
+            }
+            cb(res.data);
         });
-        if (result.analyzedCount < 3) {
-            MusicStore.toast(Translation.tr("Analizando pistas… esperá unos segundos a que terminen los BPM"), "hourglass_top", "info", "", null);
-            root.analyzePlaylist(playlistId, rawTracks);
-            return null;
-        }
-        root.commitSmartReorder(playlistId, rawTracks, result);
-        return result;
     }
 
-    function autoRemix(playlistId: string, rawTracks, arcMode: string): var {
-        if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 2) {
-            MusicStore.toast(Translation.tr("Se necesitan al menos 2 canciones para Auto-Remix"), "auto_awesome", "info", "", null);
-            return null;
-        }
-        const cur = Object.assign({}, root.stateOf(playlistId));
-        const existingTrs = Array.isArray(cur.transitions) ? cur.transitions : [];
-        const plan = MixLogic.autoRemixPlan(rawTracks, root.analysisMap, arcMode || "club", existingTrs);
-        if (plan.analyzedCount < 2) {
-            MusicStore.toast(Translation.tr("Analizando canciones… en cuanto estén los BPM podés armar el Auto-Remix"), "hourglass_top", "info", "", null);
-            root.analyzePlaylist(playlistId, rawTracks);
-            return null;
-        }
-
-        const snaps = Object.assign({}, root._undoSnapshots);
-        snaps[playlistId] = {
-            prevCustomOrder: Array.isArray(cur.customOrder) ? cur.customOrder.slice() : [],
-            prevTransitions: existingTrs.slice()
-        };
-        root._undoSnapshots = snaps;
-
-        if (!Array.isArray(cur.originalOrder) || cur.originalOrder.length === 0) {
-            cur.originalOrder = rawTracks.map(t => String(t?.videoId || "")).filter(Boolean);
-        }
-        cur.mixEnabled = true;
-        cur.customOrder = plan.videoIds;
-        cur.transitions = plan.transitions;
-        root._commitState(playlistId, cur, null);
-
-        // Also refine new/auto pairs via daemon's full v5 phrase & vocal-clash analyzer (still preserving custom!)
-        root.request({
-            op: "recomputeAutoMix",
-            playlistId: playlistId,
-            videoIds: plan.videoIds,
-            existingTransitions: existingTrs
-        }, res => {
-            if (res.ok && res.data && Array.isArray(res.data.transitions)) {
-                const updated = Object.assign({}, root.stateOf(playlistId), { transitions: res.data.transitions });
-                root._commitState(playlistId, updated, null);
+    function autoRemix(playlistId: string, rawTracks, arcMode: string): void {
+        if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 2) return;
+        root.requestOrder(playlistId, rawTracks, "", true, plan => {
+            if (plan.analyzedCount < 2) {
+                root.analyzePlaylist(playlistId, rawTracks);
+                return;
             }
+            root.commitSmartReorder(playlistId, rawTracks, plan);
         });
-
-        const st = plan.stats;
-        MusicStore.toast(
-            Translation.tr("Auto-Remix creado · %1 transiciones (%2 Custom intactas)")
-                .arg(plan.transitions.length)
-                .arg(st.preservedCustomCount || 0),
-            "electric_bolt",
-            "success",
-            Translation.tr("Deshacer"),
-            () => root.undoReorder(playlistId)
-        );
-        return plan;
     }
 
     function undoReorder(playlistId: string): void {
@@ -1001,7 +946,7 @@ Singleton {
 
     // ── Dual-Deck Playback Bridge ────────────────────────────────────────────
 
-    function playMixedCollection(playlistId: string, tracks, startIndex: int, cb): void {
+    function playMixedCollection(playlistId: string, tracks, startIndex: int, startMs: real, paused: bool, cb): void {
         if (!root.available) {
             root.notifyUnavailable();
             if (cb) cb({ ok: false, error: "mixer_dependencies_missing" });
@@ -1013,12 +958,16 @@ Singleton {
         }
         const st = root.stateOf(playlistId);
         const payloadTracks = tracks.map(t => ({
+            uid: String(t?.uid || ""),
             videoId: String(t?.videoId || ""),
             title: String(t?.title || ""),
             duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
             localPath: t?.localPath || t?.path || ""
         })).filter(t => t.videoId.length > 0);
 
+        if (root.active) root.request({ op: "stop" }, null);
+        const session = ++root.playbackSession;
+        root.loadingTrack = true;
         root.active = true;
         root.activePlaylistId = playlistId;
         root.inTransition = false;
@@ -1034,12 +983,16 @@ Singleton {
             filter: root.liveFilter, fxPad: root.liveFxPad, tempoScale: root.liveTempoScale
         }, null);
         root.request({
-            op: "playQueue",
+            op: "playQueue", session: session,
+            startSec: Math.max(0, startMs / 1000), paused: paused,
+            repeatOne: MusicPlayer.repeatMode === "one" || MusicStore.sleepAtTrackEnd,
             playlistId: playlistId,
             tracks: payloadTracks,
             startIndex: Math.max(0, Math.min(payloadTracks.length - 1, startIndex)),
             transitions: st.transitions || []
         }, res => {
+            if (session !== root.playbackSession) return;
+            root.loadingTrack = false;
             if (!res.ok) {
                 root.active = false;
                 if (String(res.error || "").indexOf("mixer_dependencies_missing") === 0) {
@@ -1060,7 +1013,11 @@ Singleton {
     }
 
     function stopPlayback(): void {
+        const playing = root.active;
+        ++root.playbackSession;
+        root.loadingTrack = false;
         root.active = false;
+        root.activePlaylistId = "";
         root.inTransition = false;
         root.activeTransitionPreset = "";
         root.nextMixStartMs = -1;
@@ -1069,7 +1026,7 @@ Singleton {
         root.previewPlaying = false;
         root.playbackRate = 1.0;
         root.vuA = root.vuB = root.vuL = root.vuR = 0;
-        if (root.daemonReady) root.request({ op: "stop" }, null);
+        if (root.daemonReady || (playing && daemonProc.running)) root.request({ op: "stop" }, null);
     }
 
     function seekPlayback(ms: real, cb): void {
@@ -1078,8 +1035,9 @@ Singleton {
     }
 
     function syncQueue(tracks, currentIndex: int): void {
-        if (!root.active || !Array.isArray(tracks) || tracks.length === 0) return;
+        if (!root.active || root.loadingTrack || !Array.isArray(tracks) || tracks.length === 0) return;
         const payloadTracks = tracks.map(t => ({
+            uid: String(t?.uid || ""),
             videoId: String(t?.videoId || ""),
             title: String(t?.title || ""),
             duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
@@ -1093,14 +1051,6 @@ Singleton {
             currentIndex: Math.max(0, Math.min(payloadTracks.length - 1, currentIndex)),
             transitions: st?.transitions || []
         }, null);
-    }
-
-    function nextTrack(cb): void {
-        if (root.active) root.request({ op: "next" }, cb || null);
-    }
-
-    function previousTrack(cb): void {
-        if (root.active) root.request({ op: "previous" }, cb || null);
     }
 
     function setVolume(v: real): void {

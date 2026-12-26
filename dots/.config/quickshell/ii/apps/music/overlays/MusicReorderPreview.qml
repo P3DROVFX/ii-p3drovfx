@@ -31,11 +31,17 @@ Item {
         if (!root.curTracks || root.curTracks.length < 3) return;
         const st = MusicMix.stateOf(root.playlistId);
         const existingTrs = Array.isArray(st?.transitions) ? st.transitions : [];
-        const res = MixLogic.smartReorder(root.curTracks, MusicMix.analysisMap, {
-            anchorVideoId: root.anchorVideoId,
-            multiStart: root.multiStart,
-            existingTransitions: existingTrs
+        root.plan = null;
+        root.previewRows = [];
+        const request = root.req;
+        const multi = root.multiStart;
+        MusicMix.requestOrder(root.playlistId, root.curTracks, root.anchorVideoId, multi, res => {
+            if (MusicMix.reorderPreviewRequest === request && multi === root.multiStart)
+                root.showPlan(res, existingTrs);
         });
+    }
+
+    function showPlan(res, existingTrs): void {
         root.plan = res;
 
         // Build display rows with original index & edge compatibility metadata
