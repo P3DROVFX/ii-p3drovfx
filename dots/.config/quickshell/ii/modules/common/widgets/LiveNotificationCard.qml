@@ -189,6 +189,7 @@ ColumnLayout {
 
                 MaterialSymbol {
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: /[:]|min|\bh\b|\bs\b/i.test(root.live?.chipValue ?? "")
                     text: "schedule"
                     fill: 1
                     iconSize: 16 * root.zoom

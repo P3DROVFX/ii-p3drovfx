@@ -21,7 +21,7 @@ ContinuousSource {
 
     activityId: "phoneLive"
 
-    readonly property var current: (KdeConnectService.shownLives ?? [])[0] ?? null
+    readonly property var current: KdeConnectService.activeLive ?? null
 
     condition: source.current !== null
     payload: source.current

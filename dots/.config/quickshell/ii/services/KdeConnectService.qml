@@ -208,7 +208,9 @@ Singleton {
             IiLinkService.iconFor(String(p.pkg ?? ""))))
         const ids = new Set(linked.map(l => l.id))
         const relayed = (root._enabled && root.activeReachable) ? root._liveRelays.filter(l => !ids.has(l.id)) : []
-        return linked.concat(relayed).sort((a, b) => b.posted - a.posted)
+        return linked.concat(relayed)
+            .filter(u => u.title !== "" || u.text !== "" || u.critical !== "" || u.lines.length > 0 || u.chrono > 0 || u.progress >= 0 || u.indeterminate)
+            .sort((a, b) => b.posted - a.posted)
     }
 
     function isLiveRelay(n) {
@@ -250,6 +252,7 @@ Singleton {
             color: String(p.color ?? ""),
             iconPath: iconPath,
             posted: Number(p.posted ?? 0),
+            match: (p.match && typeof p.match === "object") ? p.match : null,
         }
     }
 
@@ -314,6 +317,7 @@ Singleton {
             chipValue: chipValue,
             progress: u.progress,
             indeterminate: u.indeterminate,
+            match: u.match ?? null,
         }
     }
 
@@ -330,9 +334,16 @@ Singleton {
     /** The live updates still worth a place on screen: one put away by hand is back as soon
      *  as it says something new (a change of numbers only is not). */
     property var _livesAway: ({})   // live id → status signature
+    property string selectedLiveId: ""
     readonly property var shownLives: root.liveUpdates.filter(u => root._livesAway[u.id] !== root._liveStatusSignature(u))
+    readonly property var activeLive: root.shownLives.find(u => u.id === root.selectedLiveId) ?? root.shownLives[0] ?? null
+    function selectLive(id) {
+        root.selectedLiveId = String(id ?? "")
+    }
     function putLiveAway(u) {
         root._livesAway = Object.assign({}, root._livesAway, { [u.id]: root._liveStatusSignature(u) })
+        if (root.selectedLiveId === u.id)
+            root.selectedLiveId = ""
     }
 
     function _liveSummary(u) {
