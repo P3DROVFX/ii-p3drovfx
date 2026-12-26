@@ -211,6 +211,58 @@ Item {
         return words;
     }
 
+    // Extract <span ... role="x-bg">...</span> using balanced tag depth so nested
+    // word-level <span> elements inside background vocals are never cut at the first </span>.
+    function _extractBgSpans(content) {
+        const bgFragments = [];
+        const openBgRegex = /<span\b[^>]*\b(?:ttm:)?role=["']x-bg["'][^>]*>/gi;
+        const tagRegex = /<\/?span\b[^>]*>/gi;
+        let mainParts = [];
+        let cursor = 0;
+        let openMatch;
+
+        while ((openMatch = openBgRegex.exec(content)) !== null) {
+            if (openMatch.index < cursor)
+                continue;
+            mainParts.push(content.slice(cursor, openMatch.index));
+            const innerStart = openMatch.index + openMatch[0].length;
+            tagRegex.lastIndex = innerStart;
+            let depth = 1;
+            let innerEnd = -1;
+            let afterEnd = innerStart;
+            let tagMatch;
+
+            while ((tagMatch = tagRegex.exec(content)) !== null) {
+                const tag = tagMatch[0];
+                if (tag.startsWith("</")) {
+                    depth--;
+                    if (depth === 0) {
+                        innerEnd = tagMatch.index;
+                        afterEnd = tagMatch.index + tag.length;
+                        break;
+                    }
+                } else if (!tag.endsWith("/>")) {
+                    depth++;
+                }
+            }
+
+            if (innerEnd >= 0) {
+                bgFragments.push(content.slice(innerStart, innerEnd));
+                mainParts.push(" ");
+                cursor = afterEnd;
+                openBgRegex.lastIndex = afterEnd;
+            } else {
+                // Unclosed tag fallback: treat rest as background fragment
+                bgFragments.push(content.slice(innerStart));
+                cursor = content.length;
+                break;
+            }
+        }
+
+        mainParts.push(content.slice(cursor));
+        return { mainContent: mainParts.join(""), bgFragments: bgFragments };
+    }
+
     function parseTtmlLyrics(ttmlText) {
         if (!ttmlText)
             return [];
@@ -236,12 +288,11 @@ Item {
             // Extract nested background vocal spans (<span ttm:role="x-bg">...</span>)
             // separately when mixed with lead vocals, so they render as right-aligned
             // tertiary background lines with their own word timing.
-            const bgFragments = [];
-            const bgSpanRegex = /<span\b[^>]*\b(?:ttm:)?role=["']x-bg["'][^>]*>([\s\S]*?)<\/span>/gi;
-            const mainContent = pIsBg ? content : content.replace(bgSpanRegex, function(full, inner) {
-                bgFragments.push(inner);
-                return " ";
-            });
+            const extracted = pIsBg
+                ? { mainContent: content, bgFragments: [] }
+                : root._extractBgSpans(content);
+            const mainContent = extracted.mainContent;
+            const bgFragments = extracted.bgFragments;
 
             const words = root._extractTtmlWords(mainContent, endTime);
             if (!beginMatch && words.length > 0)
