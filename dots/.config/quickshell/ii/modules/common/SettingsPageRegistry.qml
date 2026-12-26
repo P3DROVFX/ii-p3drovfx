@@ -522,7 +522,7 @@ Singleton {
         {
             "id": "modules",
             "name": "Modules",
-            "pageIds": ["tablet", "sidebars", "dock", "dynamicIsland"]
+            "pageIds": ["tablet", "sidebars", "dock", "dynamicIsland", "overlays"]
         },
         {
             "id": "desktopWindows",
@@ -532,7 +532,7 @@ Singleton {
         {
             "id": "tools",
             "name": "Tools",
-            "pageIds": ["launcher", "dictation", "screenCapture", "notifications", "overlays", "cheatSheet"]
+            "pageIds": ["launcher", "dictation", "screenCapture", "notifications", "cheatSheet"]
         },
         {
             "id": "servicesIntegrations",
