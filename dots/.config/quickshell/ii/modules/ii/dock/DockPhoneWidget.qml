@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 import "./widgets"
+import "utilities" as Utility
 import "utilities/DockUtilityCatalog.js" as DockUtilityCatalog
 
 /**
@@ -19,6 +20,8 @@ import "utilities/DockUtilityCatalog.js" as DockUtilityCatalog
  */
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors { kind: "phone" }
+    readonly property string widgetShape: Config.options?.dock?.widgetShapes?.phone ?? ""
 
     property bool isVertical: false
     property var dockContent: null
@@ -67,7 +70,7 @@ Item {
 
     readonly property real pressProgress: interactionArea.pressed && !interactionArea.dragActive ? 1 : 0
 
-    width: root.slotWidth * (root.isVertical ? 1 : DockUtilityCatalog.pillSlots)
+    width: root.slotWidth * DockUtilityCatalog.buttonSlots(Config.options?.dock, "phone", root.isVertical)
     height: root.slotHeight
     implicitWidth: width
     implicitHeight: height
@@ -167,24 +170,34 @@ Item {
         anchors.centerIn: parent
         width: root.width - root.dotMargin * 2
         height: root.isVertical ? root.buttonSize : root.height - root.dotMarginV * 2
-        radius: Math.min(width, height) / 2
         // Lit while the phone's screen is open on this one.
-        color: root.isRunning ? Appearance.colors.colPrimaryContainer
+        radius: Math.min(width, height) / 2
+        color: !root.widgetShape && (Config.options?.dock?.squareWidgetBackgrounds ?? true) ? pill.plateColor : "transparent"
+        property color plateColor: root.theme.card(root.isRunning ? Appearance.colors.colPrimaryContainer
             : root.phoneHovered ? Appearance.colors.colSurfaceContainerHighest
-            : Appearance.colors.colSurfaceContainerHigh
-        Behavior on color {
+            : Appearance.colors.colSurfaceContainerHigh)
+        Behavior on plateColor {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
         }
         scale: root.magnification
         transformOrigin: root.magnificationTransformOrigin
+
+        Utility.WidgetPlate {
+            anchors.centerIn: parent
+            width: Math.min(pill.width, pill.height)
+            height: width
+            shapeName: root.widgetShape
+            color: pill.plateColor
+            renderScale: root.dockContent?.magnificationRenderScale ?? 1
+        }
 
         DockPixelPhone {
             anchors.centerIn: parent
             height: Math.round(Math.min(pill.width, pill.height) * 0.7)
             width: implicitWidth
             renderScale: root.dockContent?.magnificationRenderScale ?? 1
-            bodyColor: root.isRunning ? Appearance.colors.colPrimary : Appearance.colors.colSecondary
-            cameraColor: root.isRunning ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
+            bodyColor: root.theme.themed ? root.theme.accent : root.isRunning ? Appearance.colors.colPrimary : Appearance.colors.colSecondary
+            cameraColor: root.theme.themed ? root.theme.accentText : root.isRunning ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
             opacity: root.hasDevice ? 1 : 0.4
             Behavior on opacity {
                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
@@ -219,7 +232,7 @@ Item {
             }
         ]
         radius: Appearance.rounding.full
-        color: Appearance.colors.colPrimary
+        color: root.theme.themed ? root.theme.accent : Appearance.colors.colPrimary
     }
 
     DockPhoneContextMenu {

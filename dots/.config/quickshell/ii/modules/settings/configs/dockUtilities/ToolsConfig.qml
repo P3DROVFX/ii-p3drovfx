@@ -6,6 +6,7 @@ import "../../../ii/dock/utilities/UtilityTools.js" as UtilityTools
 
 UtilityConfigPage {
     id: page
+    utilityKind: "tools"
     title: Translation.tr("Tools")
 
     readonly property var cfg: Config.options.dock.utilities.tools

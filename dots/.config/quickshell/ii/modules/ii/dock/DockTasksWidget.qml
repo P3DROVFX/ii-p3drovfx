@@ -5,6 +5,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import "./widgets"
+import "utilities" as Utility
 
 /**
  * The open tasks of the configured provider (local, TickTick or Google
@@ -20,6 +21,11 @@ import "./widgets"
  */
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors {
+        kind: "tasks"
+        hasCard: !root.isVertical || (Config.options?.dock?.squareWidgetBackgrounds ?? true)
+    }
+    readonly property string widgetShape: Config.options?.dock?.widgetShapes?.tasks ?? ""
 
     property bool isVertical: false
     property var dockContent: null
@@ -59,7 +65,8 @@ Item {
         anchors.topMargin: root.dotMarginV
         anchors.bottomMargin: root.dotMarginV
         radius: root.widgetRadius
-        color: Appearance.colors.colSurfaceContainerHigh
+        color: root.isVertical && !(Config.options?.dock?.squareWidgetBackgrounds ?? true)
+            ? "transparent" : root.theme.card(Appearance.colors.colSurfaceContainerHigh)
 
         readonly property real inset: Math.max(4, Math.round(height * 0.11))
         // Rows sit concentric with the card corner.
@@ -142,12 +149,21 @@ Item {
             active: root.isVertical
             anchors.fill: parent
             sourceComponent: Item {
+                Utility.WidgetPlate {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, parent.height) * ((Config.options?.dock?.squareWidgetBackgrounds ?? true) ? 0.82 : 1)
+                    height: width
+                    shapeName: root.widgetShape
+                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                    color: root.theme.plate(Appearance.colors.colSecondaryContainer)
+                }
                 MaterialSymbol {
                     anchors.centerIn: parent
                     renderType: Text.CurveRendering
                     text: root.openCount > 0 ? "checklist" : "task_alt"
                     iconSize: Math.round(root.buttonSize * 0.42)
-                    color: Appearance.colors.colOnSurface
+                    color: root.widgetShape ? root.theme.ink(Appearance.colors.colOnSurface)
+                        : root.theme.themed ? root.theme.text : Appearance.colors.colOnSurface
                 }
                 Rectangle {
                     visible: root.openCount > 0
@@ -156,14 +172,14 @@ Item {
                     width: Math.max(height, countText.implicitWidth + 8)
                     height: Math.round(root.buttonSize * 0.34)
                     radius: height / 2
-                    color: Appearance.colors.colPrimary
+                    color: root.theme.themed ? root.theme.accent : Appearance.colors.colPrimary
                     StyledText {
                         id: countText
                         anchors.centerIn: parent
                         text: String(root.openCount)
                         font.pixelSize: Math.round(parent.height * 0.62)
                         font.weight: Font.Bold
-                        color: Appearance.colors.colOnPrimary
+                        color: root.theme.themed ? root.theme.accentText : Appearance.colors.colOnPrimary
                     }
                 }
             }
@@ -225,16 +241,19 @@ Item {
                 property bool optimisticDone: false
                 readonly property int taskPriority: row.modelData.priority ?? 0
                 readonly property color containerColor: row.taskPriority >= 5 ? Appearance.colors.colError
+                    : root.theme.themed ? ColorUtils.applyAlpha(root.theme.text, 0.12)
                     : row.taskPriority >= 3 ? Appearance.colors.colTertiaryContainer
                     : row.taskPriority > 0 ? Appearance.colors.colSecondaryContainer
                     : Appearance.colors.colSurfaceContainerHighest
                 readonly property color containerHoverColor: row.taskPriority >= 5 ? Appearance.colors.colErrorHover
+                    : root.theme.themed ? ColorUtils.applyAlpha(root.theme.text, 0.20)
                     : row.taskPriority >= 3 ? Appearance.colors.colTertiaryContainerHover
                     : row.taskPriority > 0 ? Appearance.colors.colSecondaryContainerHover
                     : Appearance.colors.colSurfaceContainerHighestActive
                 // Not "onContainerColor": a property named on + Capital is
                 // read as a signal handler and its binding never runs.
                 readonly property color contentColor: row.taskPriority >= 5 ? Appearance.colors.colOnError
+                    : root.theme.themed ? root.theme.text
                     : row.taskPriority >= 3 ? Appearance.colors.colOnTertiaryContainer
                     : row.taskPriority > 0 ? Appearance.colors.colOnSecondaryContainer
                     : Appearance.colors.colOnSurface
@@ -253,7 +272,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: card.rowRadius
-                    color: row.engaged ? row.containerHoverColor : row.containerColor
+                    color: root.theme.tint(row.engaged ? row.containerHoverColor : row.containerColor)
                     Behavior on color {
                         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                     }
@@ -274,11 +293,20 @@ Item {
                         completeTimer.restart();
                     }
 
+                    Utility.WidgetPlate {
+                        anchors.centerIn: parent
+                        width: parent.height - 2
+                        height: width
+                        shapeName: root.widgetShape
+                        renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                        color: ColorUtils.applyAlpha(row.contentColor, checkArea.containsMouse ? 0.36 : 0.22)
+                    }
                     Rectangle {
                         anchors.centerIn: parent
                         width: parent.height - 4
                         height: width
                         radius: width / 2
+                        visible: !root.widgetShape
                         color: ColorUtils.applyAlpha(row.contentColor, checkArea.pressed ? 0.2 : (checkArea.containsMouse ? 0.12 : 0))
                     }
                     MaterialSymbol {
@@ -286,8 +314,8 @@ Item {
                         renderType: Text.CurveRendering
                         text: row.optimisticDone ? "check_circle" : "radio_button_unchecked"
                         fill: row.optimisticDone ? 1 : 0
-                        iconSize: Math.round(card.rowHeight * 0.82)
-                        color: row.taskPriority > 0 ? row.contentColor
+                        iconSize: Math.round(card.rowHeight * (root.widgetShape ? 0.6 : 0.82))
+                        color: root.theme.themed || row.taskPriority > 0 ? row.contentColor
                             : row.optimisticDone ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
                     }
                 }
@@ -359,19 +387,31 @@ Item {
             visible: !root.isVertical && root.openCount === 0
             anchors.centerIn: parent
             spacing: 6
-            MaterialSymbol {
+            Item {
                 anchors.verticalCenter: parent.verticalCenter
-                renderType: Text.CurveRendering
-                text: "task_alt"
-                iconSize: Math.round(card.height * 0.42)
-                color: Appearance.colors.colPrimary
+                width: Math.round(card.height * (root.widgetShape ? 0.72 : 0.42))
+                height: width
+                Utility.WidgetPlate {
+                    anchors.fill: parent
+                    shapeName: root.widgetShape
+                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                    color: root.theme.plate(Appearance.colors.colSecondaryContainer)
+                }
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    renderType: Text.CurveRendering
+                    text: "task_alt"
+                    iconSize: Math.round(card.height * 0.42)
+                    color: root.widgetShape ? root.theme.ink(Appearance.colors.colPrimary)
+                        : root.theme.themed ? root.theme.accent : Appearance.colors.colPrimary
+                }
             }
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Translation.tr("All done")
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Medium
-                color: Appearance.colors.colOnSurface
+                color: root.theme.themed ? root.theme.text : Appearance.colors.colOnSurface
             }
         }
     }

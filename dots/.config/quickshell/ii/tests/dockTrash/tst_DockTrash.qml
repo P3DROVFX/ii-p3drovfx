@@ -31,6 +31,7 @@ Item {
         when: windowShown
 
         function init() {
+            Config.options = {dock: {}};
             Appearance.reducedMotion = false;
             TrashService.count = 0;
             TrashService.calls = [];
@@ -40,6 +41,13 @@ Item {
         }
         function ids() { return menu.menuGroups.map(group => group.filter(e => e.visible !== false).map(e => e.id).join()).join("|"); }
 
+        function test_shape_releases_extra_width() {
+            compare(button.width, dock.buttonSlotSize * 1.4);
+            Config.options = {dock: {widgetShapes: {trash: "Circle"}}};
+            compare(button.width, dock.buttonSlotSize);
+            Config.options = {dock: {squareWidgetBackgrounds: false}};
+            compare(button.width, dock.buttonSlotSize);
+        }
         function test_level_follows_the_trash() {
             compare(button.level, 0);
             TrashService.count = 1;

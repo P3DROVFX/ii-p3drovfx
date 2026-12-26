@@ -25,19 +25,26 @@ QtObject {
     // The dock's own widgets, in the order the (+) sheet offers them.
     // `options` is a Settings page drawn in the item's options card.
     readonly property var nativeWidgets: [
-        { "id": "media", "key": "enableMediaWidget", "symbol": "play_circle", "title": Translation.tr("Media"), "stackable": true },
-        { "id": "weather", "key": "enableWeatherWidget", "symbol": "cloud", "title": Translation.tr("Weather"), "stackable": true },
-        { "id": "tasks", "key": "enableTasksWidget", "symbol": "checklist", "title": Translation.tr("Tasks"), "stackable": true },
-        { "id": "sports", "key": "enableSportsWidget", "symbol": "sports_soccer", "title": Translation.tr("Sports"), "stackable": true },
+        { "id": "media", "key": "enableMediaWidget", "symbol": "play_circle", "title": Translation.tr("Media"), "stackable": true,
+            "options": "dockUtilities/MediaConfig.qml" },
+        { "id": "weather", "key": "enableWeatherWidget", "symbol": "cloud", "title": Translation.tr("Weather"), "stackable": true,
+            "options": "dockUtilities/WeatherConfig.qml" },
+        { "id": "tasks", "key": "enableTasksWidget", "symbol": "checklist", "title": Translation.tr("Tasks"), "stackable": true,
+            "options": "dockUtilities/TasksConfig.qml" },
+        { "id": "sports", "key": "enableSportsWidget", "symbol": "sports_soccer", "title": Translation.tr("Sports"), "stackable": true,
+            "options": "dockUtilities/SportsConfig.qml" },
         { "id": "livePreview", "key": "enableLivePreviewWidget", "symbol": "live_tv", "title": Translation.tr("Live preview"), "stackable": true,
             "options": "widgets/DockLivePreviewConfig.qml" },
-        { "id": "phone", "key": "showPhoneButton", "symbol": "smartphone", "title": Translation.tr("Phone mirror"), "stackable": false }
+        { "id": "phone", "key": "showPhoneButton", "symbol": "smartphone", "title": Translation.tr("Phone mirror"), "stackable": false,
+            "options": "dockUtilities/PhoneConfig.qml" }
     ]
     readonly property var buttons: [
         { "id": "overview", "key": "showOverviewButton", "symbol": "apps", "title": Translation.tr("Overview"),
             "options": "widgets/DockOverviewButtonConfig.qml" },
-        { "id": "pin", "key": "showPinButton", "symbol": "keep", "title": Translation.tr("Pin") },
-        { "id": "trash", "key": "showTrashButton", "symbol": "delete", "title": Translation.tr("Trash") }
+        { "id": "pin", "key": "showPinButton", "symbol": "keep", "title": Translation.tr("Pin"),
+            "options": "dockUtilities/PinConfig.qml" },
+        { "id": "trash", "key": "showTrashButton", "symbol": "delete", "title": Translation.tr("Trash"),
+            "options": "dockUtilities/TrashConfig.qml" }
     ]
 
     // Every key an edit from the dock may write. Snapshotted whole: a handful
@@ -140,6 +147,7 @@ QtObject {
             return {
                 "title": Translation.tr("Widget stack"),
                 "symbol": "stacks",
+                "options": "dockUtilities/StackConfig.qml",
                 "subtitle": Translation.tr("%1 widgets, turned with the wheel").arg(root.dockContent?.widgetStackMembers?.length ?? 0)
             };
         }

@@ -34,9 +34,6 @@ UtilityTile {
             WaterReminderService.drink(-1);
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: Translation.tr("Water · %1 of %2 glasses · click to add one").arg(tile.glasses).arg(tile.goal)
     panelSubtitle: Translation.tr("%1 of %2 glasses · %3 ml").arg(tile.glasses).arg(tile.goal).arg(tile.glasses * tile.glassMl)
     menuActions: [
@@ -47,18 +44,21 @@ UtilityTile {
     component Glass: Item {
         id: glass
         property real cornerRadius: 10
+        property string shapeName: ""
         Rectangle {
             anchors.fill: parent
+            visible: !glass.shapeName
             radius: glass.cornerRadius
-            color: ColorUtils.applyAlpha(ClockStyle.colPrimary, 0.14)
+            color: tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
         }
         Rectangle {
+            id: water
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: parent.height * tile.level
-            visible: height > 1
-            color: ClockStyle.colPrimary
+            visible: !glass.shapeName && height > 1
+            color: tile.primary
             bottomLeftRadius: Math.min(glass.cornerRadius, height)
             bottomRightRadius: Math.min(glass.cornerRadius, height)
             topLeftRadius: tile.level >= 0.999 ? glass.cornerRadius : Math.min(3, height / 2)
@@ -67,12 +67,37 @@ UtilityTile {
                 animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
             }
         }
+        // Clip a second full-size plate at the animated waterline. Resizing
+        // the shape itself would squash it while the glass fills.
+        Loader {
+            anchors.fill: parent
+            active: glass.shapeName.length > 0
+            sourceComponent: TileShape {
+                shapeName: glass.shapeName
+                renderScale: tile.renderScale
+                color: tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
+                Item {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: water.height
+                    clip: true
+                    TileShape {
+                        anchors.bottom: parent.bottom
+                        width: glass.width
+                        height: glass.height
+                        shapeName: glass.shapeName
+                        renderScale: tile.renderScale
+                        color: tile.primary
+                    }
+                }
+            }
+        }
         TileValue {
             anchors.centerIn: parent
             visible: !tile.reached
             text: String(tile.glasses)
             // Ink that reads over both the empty well and the water.
-            color: tile.level > 0.5 ? ClockStyle.colOnPrimary : ClockStyle.colPrimary
+            color: tile.level > 0.5 ? tile.primaryInk : tile.primary
             font.pixelSize: Math.round(glass.height * 0.5)
         }
         TileSymbol {
@@ -81,7 +106,7 @@ UtilityTile {
             text: "water_full"
             iconSize: Math.round(glass.height * 0.52)
             fill: 1
-            color: ClockStyle.colOnPrimary
+            color: tile.primaryInk
         }
     }
 
@@ -89,8 +114,9 @@ UtilityTile {
     Glass {
         visible: !tile.wide
         anchors.fill: parent
-        anchors.margins: Math.round(tile.side * 0.1)
-        cornerRadius: Math.max(4, tile.radius - Math.round(tile.side * 0.1))
+        anchors.margins: tile.showSurface ? Math.round(tile.side * 0.1) : 0
+        cornerRadius: Math.max(4, tile.radius - anchors.margins)
+        shapeName: tile.widgetShape
     }
 
     // ── Wide ────────────────────────────────────────────────────────────
@@ -102,6 +128,7 @@ UtilityTile {
         spacing: tile.pad
 
         Glass {
+            shapeName: tile.widgetShape
             implicitWidth: tile.badgeSize
             implicitHeight: tile.badgeSize
             cornerRadius: Math.max(4, tile.radius - tile.pad)
@@ -156,9 +183,9 @@ UtilityTile {
                         height: Math.max(width, parent.height * Math.min(1, day.modelData.glasses / tile.goal))
                         radius: width / 2
                         color: day.modelData.glasses === 0 ? ColorUtils.applyAlpha(tile.contentColor, 0.12)
-                            : day.today ? ClockStyle.colPrimary
-                            : day.modelData.glasses >= tile.goal ? ClockStyle.colTertiary
-                            : ColorUtils.applyAlpha(ClockStyle.colPrimary, 0.45)
+                            : day.today ? tile.primary
+                            : day.modelData.glasses >= tile.goal ? tile.tertiary
+                            : ColorUtils.applyAlpha(tile.primary, 0.45)
                         Behavior on height {
                             animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
                         }

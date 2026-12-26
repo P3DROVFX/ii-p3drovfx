@@ -76,9 +76,6 @@ UtilityTile {
         return true;
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: tile.copied !== "" ? Translation.tr("Copied %1").arg(tile.copied)
         : tile.latest !== "" ? Translation.tr("Pick a color · last: %1").arg(tile.latest)
         : Translation.tr("Pick a color from the screen")
@@ -102,13 +99,14 @@ UtilityTile {
     TileBadge {
         anchors.centerIn: parent
         visible: !tile.wide
-        width: Math.round(tile.side * 0.8)
+        width: tile.plateSize(0.8)
         height: width
         renderScale: tile.renderScale
         // Picking morphs the swatch; the colour fills it when it lands.
+        shapeName: tile.widgetShape
         shape: tile.picking ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
-        color: tile.latest !== "" ? tile.latest : ClockStyle.colSecondaryContainer
-        colSymbol: tile.latest !== "" ? tile.ink(tile.latest) : ClockStyle.colOnSecondaryContainer
+        color: tile.latest !== "" ? tile.latest : tile.theme.plate(ClockStyle.colSecondaryContainer)
+        colSymbol: tile.latest !== "" ? tile.ink(tile.latest) : tile.theme.ink(ClockStyle.colOnSecondaryContainer)
         text: tile.copied !== "" ? "check" : "colorize"
         iconScale: 0.46
     }
@@ -121,10 +119,14 @@ UtilityTile {
         spacing: tile.pad
 
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             implicitWidth: tile.badgeSize
             implicitHeight: tile.badgeSize
             symbol: "colorize"
             filled: true
+            colFilled: tile.primary
+            colOnFilled: tile.primaryInk
             active: tile.picking
             tip: Translation.tr("Pick a color")
             onClicked: tile.pick()

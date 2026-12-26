@@ -13,7 +13,7 @@ import "UtilityFiles.js" as UtilityFiles
  * later. Drop files on it; drag the widget off the dock to hand them all over,
  * or take them one by one from the panel. Square: empty, the shelf glyph on a
  * square that morphs into a burst while files hover over it; holding files,
- * the newest one as a card on a short deck, with the count. Wide: the deck,
+ * the newest file and count. A custom shape frames the file itself. Wide: the deck,
  * the newest name, the count, and clear.
  */
 UtilityTile {
@@ -43,8 +43,8 @@ UtilityTile {
         return tile.items;
     }
 
-    surfaceColor: tile.dropHovering ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
-    contentColor: tile.dropHovering ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
+    originalSurface: tile.dropHovering ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
+    originalContent: tile.dropHovering ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
     tooltipText: tile.entryCount === 0 ? Translation.tr("Shelf · drop files here")
         : tile.entryCount === 1 ? Translation.tr("Shelf · 1 item")
@@ -70,12 +70,12 @@ UtilityTile {
     // The newest file as a card, with up to two plain cards behind it.
     component Deck: Item {
         id: deck
-        readonly property real card: Math.round(Math.min(deck.width, deck.height) * 0.78)
+        readonly property real card: Math.round(Math.min(deck.width, deck.height) * (tile.widgetShape ? 1 : 0.78))
         readonly property real step: Math.max(2, Math.round(deck.card * 0.1))
         // Concentric with the dock widget corner, like the other tiles.
         readonly property real cardRadius: Math.max(4, Math.min(deck.card / 2, tile.radius - (tile.side - deck.card) / 2))
         Repeater {
-            model: Math.min(2, tile.entryCount - 1)
+            model: tile.widgetShape ? 0 : Math.max(0, Math.min(2, tile.entryCount - 1))
             delegate: Rectangle {
                 required property int index
                 readonly property int depth: index + 1
@@ -89,6 +89,7 @@ UtilityTile {
             }
         }
         FileThumb {
+            shapeName: tile.widgetShape
             width: deck.card
             height: deck.card
             x: (deck.width - deck.card) / 2
@@ -96,8 +97,8 @@ UtilityTile {
             path: tile.lead
             radius: deck.cardRadius
             renderScale: tile.renderScale
-            colPlate: ClockStyle.colSecondaryContainer
-            colSymbol: ClockStyle.colOnSecondaryContainer
+            colPlate: tile.theme.plate(ClockStyle.colSecondaryContainer)
+            colSymbol: tile.theme.ink(ClockStyle.colOnSecondaryContainer)
         }
     }
 
@@ -107,16 +108,18 @@ UtilityTile {
         property real inset: tile.pad
         renderScale: tile.renderScale
         // The drop target swells into a burst while files hover over it.
+        shapeName: tile.widgetShape
         shape: MaterialShape.Shape.SoftBurst
-        color: tile.dropHovering ? ClockStyle.colPrimary : "transparent"
+        color: tile.dropHovering ? tile.primary
+            : tile.widgetShape ? tile.theme.plate(ClockStyle.colSecondaryContainer) : "transparent"
         Rectangle {
             z: -1
             anchors.fill: parent
-            visible: !tile.dropHovering
+            visible: !tile.dropHovering && !tile.widgetShape
             radius: Math.max(4, Math.min(width / 2, tile.radius - badge.inset))
-            color: ClockStyle.colSecondaryContainer
+            color: tile.theme.plate(ClockStyle.colSecondaryContainer)
         }
-        colSymbol: tile.dropHovering ? ClockStyle.colOnPrimary : ClockStyle.colOnSecondaryContainer
+        colSymbol: tile.dropHovering ? tile.primaryInk : tile.theme.ink(ClockStyle.colOnSecondaryContainer)
         text: tile.dropHovering ? "file_download" : "shelves"
         iconScale: 0.5
     }
@@ -129,13 +132,13 @@ UtilityTile {
         EmptyBadge {
             anchors.centerIn: parent
             visible: tile.entryCount === 0 || tile.dropHovering
-            width: Math.round(tile.side * 0.7)
+            width: tile.plateSize(0.7)
             height: width
             inset: (tile.side - width) / 2
         }
         Deck {
             anchors.fill: parent
-            anchors.margins: Math.round(tile.side * 0.06)
+            anchors.margins: tile.widgetShape ? (tile.side - tile.plateSize(0.8)) / 2 : Math.round(tile.side * 0.06)
             visible: tile.entryCount > 0 && !tile.dropHovering
         }
         Rectangle {
@@ -146,12 +149,12 @@ UtilityTile {
             width: Math.max(height, countText.implicitWidth + Math.round(height * 0.5))
             height: Math.round(tile.side * 0.32)
             radius: height / 2
-            color: ClockStyle.colPrimary
+            color: tile.primary
             TileValue {
                 id: countText
                 anchors.centerIn: parent
                 text: String(tile.entryCount)
-                color: ClockStyle.colOnPrimary
+                color: tile.primaryInk
                 font.pixelSize: Math.round(parent.height * 0.72)
             }
         }
@@ -201,6 +204,8 @@ UtilityTile {
         }
 
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             visible: tile.count > 0 && !tile.dropHovering
             implicitWidth: Math.round(tile.badgeSize * 0.84)
             implicitHeight: implicitWidth

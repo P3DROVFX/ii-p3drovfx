@@ -44,9 +44,32 @@ Item {
     function activate() { return false; }
     function menuAction(actionId) {}
 
+    // The real dock and its previews pass the same kind. A blank override
+    // leaves the tile's own shape (including its state changes) in control.
+    readonly property string widgetShape: Config.options?.dock?.utilities?.[tile.host?.kind]?.squareShape ?? ""
+    readonly property bool showSurface: tile.wide || (Config.options?.dock?.squareWidgetBackgrounds ?? true)
+
+    // A bare plate takes the whole slot. Tiles with a progress ring reserve
+    // their own clearance while the ring is visible.
+    function plateSize(fraction) {
+        return tile.showSurface ? Math.round(tile.side * fraction) : tile.side;
+    }
+
     // Surface.
-    property color surfaceColor: ClockStyle.colSurfaceHigh
-    property color contentColor: ClockStyle.colOnSurface
+    readonly property DockWidgetColors theme: DockWidgetColors {
+        kind: tile.host?.kind ?? ""
+        hasCard: tile.showSurface && tile.showCard
+    }
+    property color originalSurface: ClockStyle.colSurfaceHigh
+    property color originalContent: ClockStyle.colOnSurface
+    property bool showCard: true
+    readonly property color surfaceColor: tile.showCard ? tile.theme.card(tile.originalSurface) : "transparent"
+    readonly property color contentColor: tile.theme.themed ? tile.theme.text : tile.originalContent
+    readonly property color primary: tile.theme.themed ? tile.theme.accent : ClockStyle.colPrimary
+    readonly property color primaryInk: tile.theme.themed ? tile.theme.accentText : ClockStyle.colOnPrimary
+    readonly property color tertiary: tile.theme.themed ? tile.theme.accent : ClockStyle.colTertiary
+    readonly property color tertiaryInk: tile.theme.themed ? tile.theme.accentText : ClockStyle.colOnTertiary
+    readonly property color softPlate: tile.theme.tint(Qt.rgba(contentColor.r, contentColor.g, contentColor.b, 0.15))
     readonly property color captionColor: Qt.rgba(tile.contentColor.r, tile.contentColor.g, tile.contentColor.b, 0.72)
 
     // ── Size tokens ─────────────────────────────────────────────────────
@@ -71,6 +94,7 @@ Item {
     Rectangle {
         id: surface
         anchors.fill: parent
+        visible: tile.showSurface
         radius: tile.radius
         color: tile.surfaceColor
         Behavior on color {

@@ -80,8 +80,70 @@ class DockUtilityWidgetsContractTests(unittest.TestCase):
                 self.assertIn(key, EN, key)
                 self.assertIn(key, PT, key)
 
+    def test_every_utility_has_a_shape_setting_and_a_picker(self):
+        config = (ROOT / "modules/common/Config.qml").read_text().split("property JsonObject utilities: JsonObject {", 1)[1]
+        types = qmldir_types(SETTINGS)
+        for entry in catalog_kinds():
+            name, kind = entry["file"], entry["kind"]
+            tile = (UTIL / f"{name}Tile.qml").read_text()
+            with self.subTest(kind=kind):
+                self.assertTrue(entry["settings"])
+                self.assertIn(name + "Config", types)
+                self.assertIn("tile.widgetShape", tile)
+                block = config.split(f"property JsonObject {kind}: JsonObject {{", 1)[1].split("}", 1)[0]
+                self.assertIn("property string squareShape:", block)
+                page = (SETTINGS / f"{name}Config.qml").read_text()
+                self.assertIn(f'utilityKind: "{kind}"', page)
+
+    def test_widget_pages_share_shape_and_color_settings(self):
+        page = (SETTINGS / "UtilityConfigPage.qml").read_text()
+        self.assertIn("Config.options.dock.utilities[root.utilityKind]", page)
+        self.assertIn("ShapePicker {", page)
+        self.assertIn("WidgetColorsSection {", page)
+        self.assertIn("kind: root.nativeKind || root.utilityKind", page)
+        for name, kind in (("DockLivePreviewConfig", "livePreview"), ("DockOverviewButtonConfig", "overview")):
+            special = (SETTINGS.parent / "widgets" / f"{name}.qml").read_text()
+            self.assertIn(f'"{kind}"', special)
+        self.assertIn("WidgetColorScheme.availableSchemes", (SETTINGS / "WidgetColorsSection.qml").read_text())
+
+    def test_populated_tiles_keep_the_shape(self):
+        # Populated tiles replace their empty-state badge with different components.
+        for name in ("Shelf", "Files", "Screenshots"):
+            with self.subTest(tile=name):
+                tile = (UTIL / f"{name}Tile.qml").read_text()
+                thumbnails = re.findall(r"FileThumb\s*\{([^}]*)\}", tile)
+                self.assertTrue(thumbnails)
+                for thumbnail in thumbnails:
+                    self.assertIn("shapeName: tile.widgetShape", thumbnail)
+        thumb = (UTIL / "FileThumb.qml").read_text()
+        self.assertIn("maskSource: silhouette", thumb)
+        self.assertIn("shapeName: thumb.shapeName", thumb)
+        favorites = (UTIL / "FavoritesTile.qml").read_text()
+        self.assertIn("!tile.wide && tile.sites.length ? tile.widgetShape", favorites)
+        self.assertIn("shapeName: tile.wide ? tile.widgetShape", favorites)
+        for name, state in (("Timer", "active"), ("Pomodoro", "started")):
+            with self.subTest(tile=name):
+                tile = (UTIL / f"{name}Tile.qml").read_text()
+                self.assertIn(f"shapeName: tile.{state} ? tile.widgetShape", tile)
+
+    def test_native_shape_options_are_reachable_in_settings_and_edit_mode(self):
+        pages = (SETTINGS.parent / "widgets/DockUtilitiesConfig.qml").read_text()
+        editor = (UTIL.parent / "DockEditController.qml").read_text()
+        config = (ROOT / "modules/common/Config.qml").read_text().split("property JsonObject widgetShapes: JsonObject {", 1)[1].split("}", 1)[0]
+        for kind in ("media", "weather", "tasks", "sports", "phone", "pin", "trash", "stack", "livePreview"):
+            with self.subTest(kind=kind):
+                self.assertIn(f'property string {kind}: ""', config)
+                if kind == "livePreview":
+                    filename = "DockLivePreviewConfig.qml"
+                    self.assertIn("widgetShapes.livePreview", (SETTINGS.parent / "widgets" / filename).read_text())
+                else:
+                    filename = kind.title() + "Config.qml"
+                    self.assertIn(f'nativeKind: "{kind}"', (SETTINGS / filename).read_text())
+                self.assertIn(filename, pages)
+                self.assertIn(filename, editor)
+
     def test_dock_content_knows_the_type(self):
-        self.assertIn('case "utility":\n                        return utilityItemComponent;', DOCK_CONTENT)
+        self.assertIn('case "utility": return "DockUtilityWidget.qml";', DOCK_CONTENT)
         self.assertIn("root._utilitySlots(item)", DOCK_CONTENT)
         self.assertIn("_magnificationProfileForItem(root.flattenedItems[i])", DOCK_CONTENT)
 

@@ -22,6 +22,8 @@ Rectangle {
     property var context: null
     /** Slots the item takes on the dock (its width on the stage). */
     property real slots: 1
+    property bool sizeSelectable: false
+    signal squareRequested(bool square)
     property string symbol: ""
     property string title: ""
     property string summary: ""
@@ -74,7 +76,7 @@ Rectangle {
             anchors.centerIn: parent
             readonly property real slot: root.context?.buttonSlotSize ?? 60
             readonly property real cross: root.context?.buttonSlotHeight ?? 60
-            width: strip.slot * root.slots
+            width: root.hasContent ? strip.slot * root.slots : stage.width - 24
             height: strip.cross
             scale: Math.min(1, (stage.width - 24) / Math.max(1, strip.width), (stage.height - 16) / Math.max(1, strip.height))
             opacity: root.checked ? 1 : 0.72
@@ -208,9 +210,38 @@ Rectangle {
             Layout.preferredHeight: 36
             spacing: 8
 
+            Row {
+                visible: root.sizeSelectable
+                spacing: 3
+                Repeater {
+                    model: root.sizeSelectable ? [true, false] : []
+                    delegate: RippleButton {
+                        id: sizeButton
+                        required property bool modelData
+                        readonly property bool selected: (root.slots === 1) === modelData
+                        implicitWidth: 36
+                        implicitHeight: 36
+                        buttonRadius: height / 2
+                        colBackground: selected ? root.colContent : ColorUtils.applyAlpha(root.colContent, 0.10)
+                        colBackgroundHover: selected ? root.colContent : ColorUtils.applyAlpha(root.colContent, 0.18)
+                        colRipple: ColorUtils.applyAlpha(root.colContent, 0.26)
+                        Accessible.name: modelData ? Translation.tr("Square") : Translation.tr("Wide")
+                        Accessible.checkable: true
+                        Accessible.checked: selected
+                        onClicked: root.squareRequested(modelData)
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: sizeButton.modelData ? "crop_square" : "crop_16_9"
+                            iconSize: 19
+                            color: sizeButton.selected ? root.color : root.colContent
+                        }
+                        StyledToolTip { text: sizeButton.Accessible.name }
+                    }
+                }
+            }
             StyledText {
                 Layout.fillWidth: true
-                text: root.checked ? root.stateText : ""
+                text: root.checked && !root.sizeSelectable ? root.stateText : ""
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.DemiBold
                 color: root.colContent

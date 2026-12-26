@@ -6853,6 +6853,7 @@ Singleton {
                 property real iconSpacing: -1
                 property real dockRadius: -1
                 property real widgetRadius: -1
+                property bool squareWidgetBackgrounds: true
                 property bool enableMagnification: false
                 property real magnificationScale: 1.5
                 property real magnificationInfluenceRadius: 2.35
@@ -6891,6 +6892,14 @@ Singleton {
                 property bool enableMediaWidget: false
                 // The media widget as one square slot (cover + play/pause) instead of three.
                 property bool mediaSquare: false
+                property bool weatherSquare: false
+                property JsonObject widgetColors: JsonObject {
+                    // Empty scheme preserves each widget's own dynamic colors.
+                    property string scheme: ""
+                    property real backgroundOpacity: 1
+                    // One entry per customized kind, shared by both sizes.
+                    property list<var> overrides: []
+                }
                 property bool enableWeatherWidget: false
                 property bool enableSportsWidget: false
                 property bool enableLivePreviewWidget: false
@@ -6916,19 +6925,49 @@ Singleton {
                     property string shape: "SoftBurst"
                     property bool alwaysShowShape: false
                 }
+                // Native dock widgets and buttons. Empty restores the original artwork.
+                property JsonObject widgetShapes: JsonObject {
+                    property string stack: ""
+                    property string media: ""
+                    property string weather: ""
+                    property string tasks: ""
+                    property string sports: ""
+                    property string livePreview: ""
+                    property string phone: ""
+                    property string pin: ""
+                    property string trash: ""
+                }
                 property list<var> utilityWidgets: []
+                // Keep the original squareShape key for saved settings. Both sizes
+                // share it. Empty restores each face's state-dependent defaults.
                 property JsonObject utilities: JsonObject {
+                    property JsonObject clock: JsonObject {
+                        property string squareShape: ""
+                    }
+                    property JsonObject calendar: JsonObject {
+                        property string squareShape: ""
+                    }
+                    property JsonObject battery: JsonObject {
+                        property string squareShape: ""
+                    }
+                    property JsonObject disk: JsonObject {
+                        property string squareShape: ""
+                    }
                     property JsonObject stopwatch: JsonObject {
+                        property string squareShape: ""
                         property bool clickToggles: true
                     }
                     property JsonObject timer: JsonObject {
+                        property string squareShape: ""
                         // Quick-start durations, in minutes.
                         property bool clickPauses: true
                     }
                     property JsonObject pomodoro: JsonObject {
+                        property string squareShape: ""
                         property bool clickToggles: true
                     }
                     property JsonObject aiUsage: JsonObject {
+                        property string squareShape: ""
                         // An AiPlanUsage target: "claude", "chatgpt", "antigravity:gemini"…
                         // or "auto" for the one the bar widget shows.
                         property string provider: "claude"
@@ -6937,14 +6976,17 @@ Singleton {
                         property string squareWindow: "long"
                     }
                     property JsonObject files: JsonObject {
+                        property string squareShape: ""
                         // Empty: the Downloads folder.
                         property string folder: ""
                     }
                     property JsonObject screenshots: JsonObject {
+                        property string squareShape: ""
                         // Empty: where screen snips are saved, else ~/Pictures/Screenshots.
                         property string folder: ""
                     }
                     property JsonObject shelf: JsonObject {
+                        property string squareShape: ""
                         // Items leave the shelf once dragged out of the panel.
                         property bool removeAfterDrag: false
                         // The phone's newest photos, screenshots and videos show up on the shelf
@@ -6952,36 +6994,49 @@ Singleton {
                         property bool phoneRecents: true
                     }
                     property JsonObject search: JsonObject {
-                        // MaterialShape name of the square face's plate.
-                        property string squareShape: "Cookie9Sided"
+                        property string squareShape: ""
                         // The tile's surface (square) and the bar's pill (wide);
                         // off, the magnifier's shape fills the tile's height.
                         property bool background: true
                     }
                     property JsonObject favorites: JsonObject {
+                        property string squareShape: ""
                         // [{ title, url }], in the order shown.
                         property list<var> sites: []
                     }
                     property JsonObject water: JsonObject {
+                        property string squareShape: ""
                         // ml per glass, for the week's total on the card.
                         property int glassMl: 250
                     }
                     property JsonObject tools: JsonObject {
+                        property string squareShape: ""
                         // UtilityTools.js ids; shown in that file's order.
                         property list<string> shown: ["screenSnip", "screenRecord", "colorPicker", "wallpaper", "darkMode"]
                     }
                     property JsonObject converter: JsonObject {
+                        property string squareShape: ""
                         property string category: "length"
                         property string from: "cm"
                         property string to: "in"
                     }
                     property JsonObject send: JsonObject {
+                        property string squareShape: ""
                         // "kdeconnect" or "localsend".
                         property string backend: "kdeconnect"
                         // Empty: KDE Connect's active device.
                         property string kdeDevice: ""
                         property string localsendAlias: ""
                         property string localsendIp: ""
+                    }
+                    property JsonObject colorPicker: JsonObject {
+                        property string squareShape: ""
+                    }
+                    property JsonObject clipboard: JsonObject {
+                        property string squareShape: ""
+                    }
+                    property JsonObject liveDraw: JsonObject {
+                        property string squareShape: ""
                     }
                 }
                 property string livePreviewAppId: ""

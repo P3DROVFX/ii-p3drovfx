@@ -169,9 +169,6 @@ UtilityTile {
         return false;
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: tile.recording ? Translation.tr("Recording · click to stop")
         : tile.tools.length === 0 ? Translation.tr("No tools chosen")
         : tile.tools.map(tool => tool.title).join(" · ")
@@ -181,12 +178,13 @@ UtilityTile {
     TileBadge {
         anchors.centerIn: parent
         visible: !tile.wide
-        width: Math.round(tile.side * 0.8)
+        width: tile.plateSize(0.8)
         height: width
         renderScale: tile.renderScale
+        shapeName: tile.widgetShape
         shape: tile.recording ? MaterialShape.Shape.Square : MaterialShape.Shape.Cookie7Sided
-        color: tile.recording ? ClockStyle.colError : ClockStyle.colSecondaryContainer
-        colSymbol: tile.recording ? ClockStyle.colOnError : ClockStyle.colOnSecondaryContainer
+        color: tile.recording ? ClockStyle.colError : tile.theme.plate(ClockStyle.colSecondaryContainer)
+        colSymbol: tile.recording ? ClockStyle.colOnError : tile.theme.ink(ClockStyle.colOnSecondaryContainer)
         text: tile.recording ? "stop" : "handyman"
         fill: 1
         iconScale: 0.46
@@ -207,20 +205,24 @@ UtilityTile {
         Repeater {
             model: tile.wideTools
             delegate: TileButton {
+                shapeName: tile.widgetShape
+                renderScale: tile.renderScale
                 required property var modelData
                 width: tile.buttonSize
                 height: tile.buttonSize
                 symbol: modelData.symbol
                 active: modelData.active
                 filled: modelData.active
-                colFilled: modelData.id === "screenRecord" ? ClockStyle.colError : ClockStyle.colPrimary
-                colOnFilled: modelData.id === "screenRecord" ? ClockStyle.colOnError : ClockStyle.colOnPrimary
+                colFilled: modelData.id === "screenRecord" ? ClockStyle.colError : tile.primary
+                colOnFilled: modelData.id === "screenRecord" ? ClockStyle.colOnError : tile.primaryInk
                 colContent: tile.contentColor
                 tip: modelData.title
                 onClicked: tile.run(modelData.id, false)
             }
         }
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             visible: tile.overflows
             width: tile.buttonSize
             height: tile.buttonSize
@@ -231,11 +233,24 @@ UtilityTile {
         }
     }
 
-    TileCaption {
+    Row {
         anchors.centerIn: parent
         visible: tile.wide && tile.tools.length === 0
-        text: Translation.tr("No tools chosen")
-        color: tile.captionColor
-        font.pixelSize: tile.captionSize
+        spacing: tile.pad
+        TileBadge {
+            visible: !!tile.widgetShape
+            implicitSize: tile.badgeSize
+            text: "handyman"
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
+            color: tile.theme.plate(ClockStyle.colSecondaryContainer)
+            colSymbol: tile.theme.ink(ClockStyle.colOnSecondaryContainer)
+        }
+        TileCaption {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Translation.tr("No tools chosen")
+            color: tile.captionColor
+            font.pixelSize: tile.captionSize
+        }
     }
 }

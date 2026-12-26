@@ -5,6 +5,7 @@ import qs.modules.common.widgets
 
 UtilityConfigPage {
     id: page
+    utilityKind: "aiUsage"
     title: Translation.tr("AI usage")
 
     readonly property var cfg: Config.options.dock.utilities.aiUsage

@@ -14,6 +14,7 @@ Flow {
 
     property string current: ""
     property real cell: 52
+    property bool allowDefault: false
     signal picked(string name)
 
     readonly property var names: ["Circle", "Square", "Slanted", "Arch", "Fan", "Arrow", "SemiCircle",
@@ -23,6 +24,28 @@ Flow {
         "PuffyDiamond", "Bun", "Heart"]
 
     spacing: 6
+
+    RippleButton {
+        id: reset
+        readonly property bool chosen: picker.current === ""
+        visible: picker.allowDefault
+        implicitWidth: picker.cell
+        implicitHeight: picker.cell
+        buttonRadius: Appearance.rounding.normal
+        colBackground: chosen ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer2
+        colBackgroundHover: chosen ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer2Hover
+        colRipple: Appearance.colors.colLayer2Active
+        Accessible.name: Translation.tr("Default")
+        onClicked: picker.picked("")
+
+        MaterialSymbol {
+            anchors.centerIn: parent
+            text: "restore"
+            iconSize: Math.round(picker.cell * 0.5)
+            color: reset.chosen ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+        }
+        StyledToolTip { text: Translation.tr("Default") }
+    }
 
     Repeater {
         model: picker.names

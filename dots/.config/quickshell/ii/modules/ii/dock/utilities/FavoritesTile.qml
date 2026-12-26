@@ -27,9 +27,6 @@ UtilityTile {
         Qt.openUrlExternally(url);
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: tile.sites.length === 0 ? Translation.tr("Favorites · add your sites in Settings")
         : Translation.tr("Favorites · %1 sites").arg(tile.sites.length)
     panelSubtitle: tile.sites.length === 1 ? Translation.tr("1 site") : Translation.tr("%1 sites").arg(tile.sites.length)
@@ -47,7 +44,15 @@ UtilityTile {
         property var site
         property real cornerRadius: Math.round(width * 0.3)
         property real iconScale: 0.62
+        // A single shaped plate behind the grid keeps each site clickable.
+        // The wide row gives each site its own shape.
         SiteIcon {
+            shapeName: tile.wide ? tile.widgetShape : ""
+            unframed: !tile.wide && !!tile.widgetShape
+            colPlate: unframed ? tile.theme.plate(ClockStyle.colTertiaryContainer) : tile.theme.plate(ClockStyle.colSurfaceHighest)
+            themed: tile.theme.themed
+            colMonoIcon: tile.theme.ink(ColorUtils.getContrastingTextColor(colPlate))
+            plateOpacity: tile.theme.backgroundOpacity
             iconScale: button.iconScale
             anchors.fill: parent
             url: button.site?.url ?? ""
@@ -74,17 +79,28 @@ UtilityTile {
     }
 
     // ── Square ──────────────────────────────────────────────────────────
+    WidgetPlate {
+        id: gridPlate
+        anchors.centerIn: parent
+        width: tile.plateSize(0.86)
+        height: width
+        shapeName: !tile.wide && tile.sites.length ? tile.widgetShape : ""
+        renderScale: tile.renderScale
+        color: tile.theme.plate(ClockStyle.colTertiaryContainer)
+    }
     Grid {
         id: squareGrid
         visible: !tile.wide && tile.sites.length > 0
         readonly property int shown: Math.min(4, tile.sites.length)
         readonly property real inset: Math.round(tile.side * 0.08)
-        readonly property real cell: squareGrid.shown === 1
+        readonly property real cell: tile.widgetShape
+            ? Math.round(gridPlate.width * (squareGrid.shown === 1 ? 0.84 : 0.32))
+            : squareGrid.shown === 1
             ? Math.round(tile.side * 0.76)
             : Math.floor((tile.side - squareGrid.inset * 2 - squareGrid.spacing) / 2)
         anchors.centerIn: parent
         columns: squareGrid.shown === 1 ? 1 : 2
-        spacing: Math.max(2, Math.round(tile.side * 0.05))
+        spacing: tile.widgetShape ? 0 : Math.max(2, Math.round(tile.side * 0.05))
         Repeater {
             id: squareSites
             model: tile.sites.slice(0, 4)
@@ -103,12 +119,13 @@ UtilityTile {
     TileBadge {
         anchors.centerIn: parent
         visible: tile.sites.length === 0 && !tile.wide
-        width: Math.round(tile.side * 0.74)
+        width: tile.plateSize(0.74)
         height: width
         renderScale: tile.renderScale
+        shapeName: tile.widgetShape
         shape: MaterialShape.Shape.Clover4Leaf
-        color: ClockStyle.colTertiaryContainer
-        colSymbol: ClockStyle.colOnTertiaryContainer
+        color: tile.theme.plate(ClockStyle.colTertiaryContainer)
+        colSymbol: tile.theme.ink(ClockStyle.colOnTertiaryContainer)
         text: "bookmark_add"
     }
 
@@ -143,9 +160,10 @@ UtilityTile {
             implicitWidth: tile.badgeSize
             implicitHeight: tile.badgeSize
             renderScale: tile.renderScale
+            shapeName: tile.widgetShape
             shape: MaterialShape.Shape.Clover4Leaf
-            color: ClockStyle.colTertiaryContainer
-            colSymbol: ClockStyle.colOnTertiaryContainer
+            color: tile.theme.plate(ClockStyle.colTertiaryContainer)
+            colSymbol: tile.theme.ink(ClockStyle.colOnTertiaryContainer)
             text: "bookmark_add"
         }
         ColumnLayout {

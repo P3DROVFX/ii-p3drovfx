@@ -23,7 +23,7 @@ UtilityTile {
     readonly property bool out: LiveDraw.trayOpen
     readonly property bool drawing: LiveDraw.trayOpen && LiveDraw.drawing
     readonly property int sheets: LiveDraw.sheetCount
-    readonly property color ink: LiveDraw.color.length > 0 ? LiveDraw.color : (LiveDraw.palette[0] ?? ClockStyle.colPrimary)
+    readonly property color ink: LiveDraw.color.length > 0 ? LiveDraw.color : (LiveDraw.palette[0] ?? tile.primary)
 
     function toggle() {
         tile.host?.closePanel();
@@ -38,8 +38,8 @@ UtilityTile {
         return true;
     }
 
-    surfaceColor: tile.out ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
-    contentColor: tile.out ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
+    originalSurface: tile.out ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
+    originalContent: tile.out ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
     readonly property string stateText: tile.drawing ? Translation.tr("Drawing")
         : tile.out ? Translation.tr("Pen up · clicks go through")
@@ -69,12 +69,13 @@ UtilityTile {
         id: badge
         anchors.centerIn: parent
         visible: !tile.wide
-        width: Math.round(tile.side * 0.8)
+        width: tile.plateSize(0.8)
         height: width
         renderScale: tile.renderScale
+        shapeName: tile.widgetShape
         shape: tile.out ? MaterialShape.Shape.SoftBurst : MaterialShape.Shape.Cookie7Sided
-        color: tile.out ? ClockStyle.colPrimary : ClockStyle.colSecondaryContainer
-        colSymbol: tile.out ? ClockStyle.colOnPrimary : ClockStyle.colOnSecondaryContainer
+        color: tile.out ? tile.primary : tile.theme.plate(ClockStyle.colSecondaryContainer)
+        colSymbol: tile.out ? tile.primaryInk : tile.theme.ink(ClockStyle.colOnSecondaryContainer)
         fill: tile.out ? 1 : 0
         text: "draw"
         iconScale: 0.46
@@ -99,13 +100,15 @@ UtilityTile {
         spacing: tile.pad
 
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             implicitWidth: tile.badgeSize
             implicitHeight: tile.badgeSize
             symbol: "draw"
             filled: true
             active: tile.out
-            colFilled: tile.out ? ClockStyle.colPrimary : ClockStyle.colSecondaryContainer
-            colOnFilled: tile.out ? ClockStyle.colOnPrimary : ClockStyle.colOnSecondaryContainer
+            colFilled: tile.out ? tile.primary : tile.theme.plate(ClockStyle.colSecondaryContainer)
+            colOnFilled: tile.out ? tile.primaryInk : tile.theme.ink(ClockStyle.colOnSecondaryContainer)
             tip: tile.out ? Translation.tr("Put the drawing tools away") : Translation.tr("Draw on the screen")
             onClicked: tile.toggle()
         }
@@ -130,6 +133,8 @@ UtilityTile {
         }
 
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             visible: tile.sheets > 0
             implicitWidth: Math.round(tile.badgeSize * 0.72)
             implicitHeight: implicitWidth

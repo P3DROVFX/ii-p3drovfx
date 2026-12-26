@@ -97,8 +97,8 @@ Loader {
                 customIconSource: actionRoot.isOverview && String(actionRoot.overviewCfg?.iconFile ?? "").length > 0
                     ? ("file://" + Directories.assetsPath + "/icons/" + actionRoot.overviewCfg.iconFile) : ""
                 tintCustomIcon: actionRoot.overviewCfg?.iconTint ?? true
-                shapeName: actionRoot.isOverview ? String(actionRoot.overviewCfg?.shape ?? "SoftBurst") : ""
-                alwaysShowShape: actionRoot.isOverview && (actionRoot.overviewCfg?.alwaysShowShape ?? false)
+                shapeName: actionRoot.isOverview ? String(actionRoot.overviewCfg?.shape ?? "SoftBurst") : (Config.options?.dock?.widgetShapes?.pin ?? "")
+                alwaysShowShape: actionRoot.isOverview ? (actionRoot.overviewCfg?.alwaysShowShape ?? false) : shapeName.length > 0
                 dragActive: false
                 dragOver: false
                 dragSymbol: ""

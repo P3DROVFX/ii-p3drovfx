@@ -92,9 +92,7 @@ UtilityTile {
         return AiPlanUsage.formatReset(item.resetsAt);
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-    readonly property color accent: tile.low ? ClockStyle.colError : ClockStyle.colTertiary
+    readonly property color accent: tile.low ? ClockStyle.colError : tile.tertiary
 
     tooltipText: !tile.ready ? Translation.tr("%1 usage unavailable").arg(tile.providerName)
         : tile.isCredits ? tile.providerName + " · " + tile.resetText(tile.primary)
@@ -114,6 +112,16 @@ UtilityTile {
         anchors.fill: parent
         visible: !tile.wide
 
+        TileShape {
+            anchors.centerIn: parent
+            visible: !tile.ready || tile.isCredits || !!tile.widgetShape
+            width: tile.plateSize(0.8)
+            height: width
+            renderScale: tile.renderScale
+            shapeName: tile.widgetShape
+            shape: tile.shape
+            color: tile.ready && !tile.isCredits ? tile.softPlate : tile.theme.plate(ClockStyle.colTertiaryContainer)
+        }
         ClockProgressRing {
             multisample: true
             anchors.fill: parent
@@ -125,19 +133,10 @@ UtilityTile {
             colIndicator: tile.accent
             colTrack: ColorUtils.applyAlpha(tile.contentColor, 0.12)
         }
-        TileShape {
-            anchors.centerIn: parent
-            visible: !tile.ready || tile.isCredits
-            width: Math.round(tile.side * 0.8)
-            height: width
-            renderScale: tile.renderScale
-            shape: tile.shape
-            color: ClockStyle.colTertiaryContainer
-        }
         TileValue {
             anchors.centerIn: parent
             text: tile.ready ? tile.valueText(tile.primary) : "?"
-            color: tile.ready && !tile.isCredits ? tile.contentColor : ClockStyle.colOnTertiaryContainer
+            color: tile.ready && !tile.isCredits ? tile.contentColor : tile.theme.ink(ClockStyle.colOnTertiaryContainer)
             font.pixelSize: Math.round(tile.side * (text.length > 3 ? 0.24 : text.length > 2 ? 0.3 : 0.36))
         }
     }
@@ -156,13 +155,14 @@ UtilityTile {
             TileShape {
                 anchors.fill: parent
                 renderScale: tile.renderScale
+                shapeName: tile.widgetShape
                 shape: tile.shape
-                color: tile.low ? ClockStyle.colErrorContainer : ClockStyle.colTertiaryContainer
+                color: tile.low ? ClockStyle.colErrorContainer : tile.theme.plate(ClockStyle.colTertiaryContainer)
             }
             TileValue {
                 anchors.centerIn: parent
                 text: tile.ready ? tile.valueText(tile.primary) : "?"
-                color: tile.low ? ClockStyle.colOnErrorContainer : ClockStyle.colOnTertiaryContainer
+                color: tile.low ? ClockStyle.colOnErrorContainer : tile.theme.ink(ClockStyle.colOnTertiaryContainer)
                 font.pixelSize: Math.round(tile.badgeSize * (text.length > 3 ? 0.28 : 0.42))
             }
         }
@@ -199,7 +199,7 @@ UtilityTile {
                 value: tile.used(tile.secondary) / 100
                 thickness: Math.max(2, Math.round(parent.width * 0.09))
                 wavy: false
-                colIndicator: tile.secondary && AiPlanUsage.isLow(tile.secondary) ? ClockStyle.colError : ClockStyle.colTertiary
+                colIndicator: tile.secondary && AiPlanUsage.isLow(tile.secondary) ? ClockStyle.colError : tile.tertiary
                 colTrack: ColorUtils.applyAlpha(tile.contentColor, 0.12)
             }
             TileValue {

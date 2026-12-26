@@ -4,6 +4,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 UtilityConfigPage {
+    utilityKind: "pomodoro"
     title: Translation.tr("Pomodoro")
 
     ContentSection {

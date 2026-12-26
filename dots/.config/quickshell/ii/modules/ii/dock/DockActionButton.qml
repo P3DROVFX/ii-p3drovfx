@@ -7,9 +7,14 @@ import qs.modules.common.functions
 import qs
 import qs.services
 import "./widgets"
+import "utilities" as Utility
 
 DockButton {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors {
+        kind: root.actionId
+        hasCard: false
+    }
 
     property var dockContent: null
     property int delegateIndex: -1
@@ -17,8 +22,8 @@ DockButton {
     property int symbolSize: Math.round(root.buttonSize * 0.5)
     property string symbolName: ""
     property string toggledSymbolName: ""
-    property color activeColor: Appearance.m3colors.m3onPrimary
-    property color inactiveColor: Appearance.colors.colOnLayer0
+    property color activeColor: root.theme.ink(Appearance.m3colors.m3onPrimary)
+    property color inactiveColor: root.theme.themed ? root.theme.accent : Appearance.colors.colOnLayer0
     property bool dragActive: false
     property string dragSymbol: ""
     property int normalShape: MaterialShape.Shape.Pill
@@ -218,9 +223,10 @@ DockButton {
                     : (root.toggled || root.isDragging) ? root.activeShape : root.normalShape
                 rotation: root.dragOver ? 90 : (root.isDragging ? 45 : (root.toggled && root.shapeName.length === 0 ? 90 : 0))
                 color: root.isDragging ? Appearance.colors.colSecondaryContainer
+                    : root.theme.themed ? root.theme.tint(root.theme.highlight)
                     : root._pressed ? Appearance.colors.colPrimaryActive
                     : root.hovered ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
-                opacity: root.plateShown || root.isDragging ? 1 : 0
+                opacity: root.isDragging ? 1 : root.plateShown ? (root.theme.themed ? 1 : root.theme.backgroundOpacity) : 0
 
                 Behavior on opacity {
                     NumberAnimation {

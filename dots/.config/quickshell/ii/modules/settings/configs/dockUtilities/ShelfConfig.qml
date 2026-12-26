@@ -4,6 +4,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 UtilityConfigPage {
+    utilityKind: "shelf"
     title: Translation.tr("Shelf")
 
     ContentSection {

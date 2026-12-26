@@ -11,9 +11,15 @@ import qs.modules.common.dock
 import qs.services
 
 import "./widgets"
+import "utilities" as Utility
 
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors {
+        kind: "livePreview"
+        hasCard: !root.isVertical
+    }
+    readonly property string widgetShape: Config.options?.dock?.widgetShapes?.livePreview ?? ""
 
     property bool isVertical: false
     property var dockContent: null
@@ -332,7 +338,33 @@ Item {
             root.dockContent?.registerContextMenuClose?.();
     }
 
-    readonly property color surfaceColor: Appearance.colors.colLayer1Base
+    // Frame the app icon, keeping the window preview itself unobstructed.
+    component AppBadge: Item {
+        Utility.WidgetPlate {
+            anchors.fill: parent
+            shapeName: root.widgetShape
+            color: root.theme.plate(Appearance.colors.colSecondaryContainer)
+            renderScale: root.dockContent?.magnificationRenderScale ?? 1
+        }
+        DockIcon {
+            anchors.fill: parent
+            anchors.margins: root.widgetShape ? Math.round(parent.width * 0.18) : 0
+            visible: root.hasSelectedApp
+            appId: root.appId
+            desktopEntry: root.desktopEntry
+            isRunning: root.selectedToplevel !== null
+        }
+        MaterialSymbol {
+            anchors.centerIn: parent
+            visible: !root.hasSelectedApp
+            text: "live_tv"
+            iconSize: parent.width * (root.widgetShape ? 0.6 : root.isVertical ? 1 : 0.86)
+            color: root.widgetShape ? root.theme.ink(Appearance.colors.colOnSecondaryContainer)
+                : root.theme.themed ? root.theme.text : Appearance.colors.colOnLayer1
+        }
+    }
+
+    readonly property color surfaceColor: root.theme.card(Appearance.colors.colLayer1Base)
 
     ClippingRectangle {
         id: horizontalSurface
@@ -353,24 +385,10 @@ Item {
             spacing: 8
             opacity: root.captureReady ? 1 - root.previewOpacity : 1
             visible: opacity > 0
-            Item {
+            AppBadge {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(root.iconSize * 0.8, horizontalSurface.height * 0.7)
                 height: width
-                DockIcon {
-                    anchors.fill: parent
-                    visible: root.hasSelectedApp
-                    appId: root.appId
-                    desktopEntry: root.desktopEntry
-                    isRunning: root.selectedToplevel !== null
-                }
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    visible: !root.hasSelectedApp
-                    text: "live_tv"
-                    iconSize: parent.width * 0.86
-                    color: Appearance.colors.colOnLayer1
-                }
             }
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
@@ -378,7 +396,7 @@ Item {
                 visible: root.selectedToplevel === null && width > 34
                 text: root.hasSelectedApp ? Translation.tr("Closed") : Translation.tr("Watch")
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
+                color: root.theme.themed ? root.theme.muted : Appearance.colors.colSubtext
                 elide: Text.ElideRight
             }
         }
@@ -423,7 +441,7 @@ Item {
         }
 
         // Which app this is, out of the way while it is being looked at.
-        DockIcon {
+        AppBadge {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: root.overlayInset
@@ -435,36 +453,18 @@ Item {
                 enabled: root.transitionPhase === "stable"
                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
             }
-            appId: root.appId
-            desktopEntry: root.desktopEntry
-            isRunning: true
         }
     }
     readonly property bool popupCovers: popupLoader.item?.covering ?? false
 
     // One slot has no readable width: a side dock shows the app, and the
     // window in the popup.
-    Item {
+    AppBadge {
         id: verticalSurface
         visible: root.isVertical
         opacity: root.popupCovers ? 0 : 1
         anchors.centerIn: parent
         width: root.iconSize
         height: width
-
-        DockIcon {
-            anchors.fill: parent
-            visible: root.hasSelectedApp
-            appId: root.appId
-            desktopEntry: root.desktopEntry
-            isRunning: root.selectedToplevel !== null
-        }
-        MaterialSymbol {
-            anchors.centerIn: parent
-            visible: !root.hasSelectedApp
-            text: "live_tv"
-            iconSize: root.iconSize
-            color: Appearance.colors.colOnLayer1
-        }
     }
 }

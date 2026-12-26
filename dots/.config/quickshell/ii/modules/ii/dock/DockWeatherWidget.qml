@@ -10,11 +10,19 @@ import qs.modules.common.widgets
 import qs.modules.common.utils
 import qs.modules.common.functions
 import "./widgets"
+import "utilities" as Utility
 
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors {
+        kind: "weather"
+        hasCard: !root.bareTemperature
+    }
+    readonly property string widgetShape: Config.options?.dock?.widgetShapes?.weather ?? ""
 
     property bool isVertical: false
+    readonly property bool square: root.isVertical || (Config.options?.dock?.weatherSquare ?? false)
+    readonly property bool bareTemperature: root.square && !(Config.options?.dock?.squareWidgetBackgrounds ?? true)
     property var dockContent: null
     property int delegateIndex: -1
 
@@ -25,10 +33,10 @@ Item {
     readonly property real slotHeight: root.dockContent
         ? (root.isVertical ? root.dockContent.buttonSlotSize : root.dockContent.buttonSlotHeight)
         : (buttonSize + dotMarginV * 2)
-    readonly property real fixedSlots: isVertical ? 2.5 : 3
+    readonly property real fixedSlots: root.square ? 1 : 3
     readonly property real fixedLength: fixedSlots * slotSize
 
-    implicitWidth: root.isVertical ? root.slotSize : root.fixedLength
+    implicitWidth: root.fixedLength
     implicitHeight: root.isVertical ? root.slotSize : root.slotHeight
     // Magnified with the icons, at the muted share the dock keeps for a widget
     // body: the delegate wrapper grows the slot by exactly the room this scale
@@ -133,6 +141,10 @@ Item {
     }
 
     function getGradientColor(position) {
+        return root.bareTemperature ? "transparent" : root.theme.card(weatherColor(position));
+    }
+
+    function weatherColor(position) {
         if (root.isSunny) {
             if (root.isNight) {
                 return position === 0 ? "#1a2a44" : "#0d1526"; // Dark Night Blue
@@ -163,7 +175,7 @@ Item {
         }
 
         Loader {
-            active: !root.isVertical
+            active: !root.square
             anchors.fill: parent
             sourceComponent: Item {
                 anchors.fill: parent
@@ -175,7 +187,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
                     // Constrain width to leave room for temperature + icon
-                    width: Math.max(1, root.fixedLength - root.buttonSize * 1.5 - root.dotMargin * 3 - 8)
+                    width: root.widgetShape ? Math.max(1, temperatureText.x - x - 4)
+                        : Math.max(1, root.fixedLength - root.buttonSize * 1.5 - root.dotMargin * 3 - 8)
                     clip: true
 
                     StyledText {
@@ -183,7 +196,7 @@ Item {
                         text: root.weatherDesc
                         font.pixelSize: Math.round(root.buttonSize * 0.28)
                         font.weight: Font.DemiBold
-                        color: "white"
+                        color: root.theme.themed ? root.theme.text : "white"
                         elide: Text.ElideRight
                     }
                     StyledText {
@@ -191,20 +204,21 @@ Item {
                         text: root.cityName
                         font.pixelSize: Math.round(root.buttonSize * 0.24)
                         font.weight: Font.Normal
-                        color: "white"
+                        color: root.theme.themed ? root.theme.text : "white"
                         opacity: 0.8
                         elide: Text.ElideRight
                     }
                 }
                 
                 StyledText {
+                    id: temperatureText
                     anchors.right: parent.right
-                    anchors.rightMargin: iconImg.width * 0.6
+                    anchors.rightMargin: root.widgetShape ? weatherPlate.width + 8 : iconImg.width * 0.6
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.temperature
                     font.pixelSize: Math.round(root.buttonSize * 0.6)
                     font.weight: Font.Light
-                    color: "white"
+                    color: root.theme.themed ? root.theme.text : "white"
                 }
 
                 // Weather icon hover interaction: sits further right, slides left on hover
@@ -212,15 +226,27 @@ Item {
                 readonly property real _weatherIconBaseMargin: -(_weatherIconWidth * 0.25 + 6)
                 readonly property real _weatherIconHoverMargin: _weatherIconBaseMargin + 6
 
+                Utility.WidgetPlate {
+                    id: weatherPlate
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    width: parent.height * 0.82
+                    height: width
+                    shapeName: root.widgetShape
+                    color: root.theme.plate(Qt.rgba(1, 1, 1, 0.32))
+                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                }
+
                 Image {
                     id: iconImg
                     source: "file://" + Directories.assetsPath + "/icons/weather/" + root.iconFileName
-                    width: parent._weatherIconWidth
-                    height: parent._weatherIconWidth
+                    width: root.widgetShape ? weatherPlate.width * 0.68 : parent._weatherIconWidth
+                    height: width
                     anchors.right: parent.right
-                    anchors.rightMargin: root.weatherHovered ? parent._weatherIconHoverMargin : parent._weatherIconBaseMargin
+                    anchors.rightMargin: root.widgetShape ? 5 + (weatherPlate.width - width) / 2 : root.weatherHovered ? parent._weatherIconHoverMargin : parent._weatherIconBaseMargin
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: height * 0.25
+                    anchors.verticalCenterOffset: root.widgetShape ? 0 : height * 0.25
                     sourceSize: Qt.size(width * 2, height * 2)
                     smooth: true
                     antialiasing: true
@@ -236,16 +262,29 @@ Item {
         }
 
         Loader {
-            active: root.isVertical
+            active: root.square
             anchors.fill: parent
             sourceComponent: Item {
                 anchors.fill: parent
+                Utility.WidgetPlate {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, parent.height) * (root.bareTemperature ? 1 : 0.9)
+                    height: width
+                    shapeName: root.widgetShape
+                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                    color: root.theme.plate(root.bareTemperature ? Appearance.colors.colSecondaryContainer : Qt.rgba(1, 1, 1, 0.24))
+                }
                 StyledText {
                     anchors.centerIn: parent
                     text: root.temperature
+                    width: parent.width * (root.widgetShape ? 0.76 : 0.94)
+                    horizontalAlignment: Text.AlignHCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 8
                     font.pixelSize: Math.round(root.buttonSize * 0.45)
                     font.weight: Font.Bold
-                    color: "white"
+                    color: root.theme.themed ? (root.widgetShape ? root.theme.ink(root.theme.text) : root.theme.text)
+                        : !root.bareTemperature ? "white" : root.widgetShape ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
                 }
             }
         }

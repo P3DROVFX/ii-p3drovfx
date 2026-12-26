@@ -367,45 +367,80 @@ Item {
                 GridLayout {
                     Layout.fillWidth: true
                     columns: lookPane.width >= 1000 ? 2 : 1
+                    uniformCellWidths: true
                     columnSpacing: 8
                     rowSpacing: 8
 
-                    ConfigSlider {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        buttonIcon: "height"
-                        text: Translation.tr("Dock height")
-                        from: 30
-                        to: Math.max(120, dockConfigRoot.dock.height)
-                        stepSize: 1
-                        usePercentTooltip: false
-                        value: dockConfigRoot.dock.height
-                        onValueChanged: Config.options.dock.height = value
-                    }
-                    ConfigSlider {
-                        Layout.fillWidth: true
-                        buttonIcon: "rounded_corner"
-                        text: Translation.tr("Corner radius") + (dockConfigRoot.dock.dockRadius < 0 ? " (" + Translation.tr("Auto") + ")" : "")
-                        from: 0
-                        to: 40
-                        stepSize: 1
-                        usePercentTooltip: false
-                        value: dockConfigRoot.dock.dockRadius < 0 ? 0 : dockConfigRoot.dock.dockRadius
-                        onValueChanged: Config.options.dock.dockRadius = value === 0 ? -1 : value
-                    }
-                    // Only the islands style has a gap between islands to set.
-                    Loader {
-                        Layout.fillWidth: true
-                        active: hero.savedStyle === "islands"
-                        visible: active
-                        sourceComponent: ConfigSlider {
-                            buttonIcon: "space_bar"
-                            text: Translation.tr("Island spacing")
-                            from: 4
-                            to: 32
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 4
+
+                        ConfigSlider {
+                            Layout.fillWidth: true
+                            buttonIcon: "height"
+                            text: Translation.tr("Dock height")
+                            from: 30
+                            to: Math.max(120, dockConfigRoot.dock.height)
                             stepSize: 1
                             usePercentTooltip: false
-                            value: dockConfigRoot.dock.islandSpacing ?? 8
-                            onValueChanged: Config.options.dock.islandSpacing = value
+                            value: dockConfigRoot.dock.height
+                            onValueChanged: Config.options.dock.height = value
+                        }
+                        // Only the islands style has a gap between islands to set.
+                        Loader {
+                            Layout.fillWidth: true
+                            active: hero.savedStyle === "islands"
+                            visible: active
+                            sourceComponent: ConfigSlider {
+                                buttonIcon: "space_bar"
+                                text: Translation.tr("Island spacing")
+                                from: 4
+                                to: 32
+                                stepSize: 1
+                                usePercentTooltip: false
+                                value: dockConfigRoot.dock.islandSpacing ?? 8
+                                onValueChanged: Config.options.dock.islandSpacing = value
+                            }
+                        }
+                        ConfigSwitch {
+                            buttonIcon: "layers"
+                            text: Translation.tr("Square widget backgrounds")
+                            checked: dockConfigRoot.dock.squareWidgetBackgrounds
+                            onCheckedChanged: Config.options.dock.squareWidgetBackgrounds = checked
+                            StyledToolTip {
+                                text: Translation.tr("Show a background behind each 1×1 widget. Wide cards stay the same.")
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 4
+
+                        ConfigSlider {
+                            Layout.fillWidth: true
+                            buttonIcon: "rounded_corner"
+                            text: Translation.tr("Dock corner radius")
+                            badgeText: dockConfigRoot.dock.dockRadius < 0 ? Translation.tr("Auto") : ""
+                            from: 0
+                            to: 40
+                            stepSize: 1
+                            usePercentTooltip: false
+                            value: dockConfigRoot.dock.dockRadius < 0 ? 0 : dockConfigRoot.dock.dockRadius
+                            onValueChanged: Config.options.dock.dockRadius = value === 0 ? -1 : value
+                        }
+                        ConfigSlider {
+                            Layout.fillWidth: true
+                            buttonIcon: "crop_square"
+                            text: Translation.tr("Widget corner radius")
+                            badgeText: dockConfigRoot.dock.widgetRadius < 0 ? Translation.tr("Auto") : ""
+                            value: dockConfigRoot.dock.widgetRadius < 0 ? 0 : dockConfigRoot.dock.widgetRadius
+                            from: 0
+                            to: 30
+                            stepSize: 1
+                            usePercentTooltip: false
+                            onValueChanged: Config.options.dock.widgetRadius = value === 0 ? -1 : value
                         }
                     }
                 }

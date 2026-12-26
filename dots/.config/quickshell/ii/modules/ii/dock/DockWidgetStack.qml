@@ -3,6 +3,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import "utilities" as Utility
 
 /**
  * Several dock widgets in one slot, one page at a time. The wheel turns the
@@ -19,6 +20,7 @@ import qs.modules.common.widgets
  */
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors { kind: "stack" }
 
     property var dockContent: null
     property int delegateIndex: -1
@@ -231,10 +233,19 @@ Item {
                         required property int index
                         readonly property bool current: index === root.currentIndex
                         readonly property real dot: Math.max(3, Math.round(Math.min(root.dotMargin, root.dotMarginV) * 0.42))
-                        width: gutter.below && current ? dot * 3 : dot
-                        height: !gutter.below && current ? dot * 3 : dot
+                        readonly property string marker: current ? (Config.options?.dock?.widgetShapes?.stack ?? "") : ""
+                        readonly property real markerSize: Math.min(dot * 2.4, gutter.below ? gutter.height : gutter.width)
+                        width: marker ? markerSize : gutter.below && current ? dot * 3 : dot
+                        height: marker ? markerSize : !gutter.below && current ? dot * 3 : dot
                         radius: dot / 2
-                        color: current ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                        readonly property color markColor: root.theme.neutral ? root.theme.text : root.theme.plate(Appearance.colors.colPrimary)
+                        color: marker ? "transparent" : current ? markColor : root.theme.tint(Appearance.colors.colOutlineVariant)
+                        Utility.WidgetPlate {
+                            anchors.fill: parent
+                            shapeName: parent.marker
+                            color: parent.markColor
+                            renderScale: root.dockContent?.magnificationRenderScale ?? 1
+                        }
 
                         Behavior on width {
                             animation: Appearance.animation.elementMoveSmall.numberAnimation.createObject(this)

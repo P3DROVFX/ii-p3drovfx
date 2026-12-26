@@ -158,7 +158,9 @@ Item {
         case "phone":
             return true;
         case "utility":
-            return root._utilitySlots(item) <= 1;
+        case "media":
+        case "weather":
+            return root._rawItemMainExtent(item) <= root.buttonSlotSize;
         default:
             return false;
         }
@@ -1045,12 +1047,6 @@ Item {
         case "file":
         case "action":
             return { factor: 1.0, fromBody: false };
-        case "phone":
-            // A pill along a horizontal dock, one square slot on a side one.
-            return root.isVertical ? { factor: 1.0, fromBody: false } : { factor: 0.5, fromBody: true };
-        case "media":
-        case "weather":
-            return { factor: 0.5, fromBody: true };
         case "sports":
             return { factor: 0.4, fromBody: true };
         case "livePreview":
@@ -1066,10 +1062,10 @@ Item {
     // A square utility tile is an icon-sized body and takes the icon's share;
     // a wide one is a card like the other widgets.
     function _magnificationProfileForItem(item) {
-        if (item?.type === "utility")
-            return root._utilitySlots(item) > 1 ? { factor: 0.5, fromBody: true } : { factor: 1.0, fromBody: false };
-        if (root._isTrash(item))
-            return root._magnificationProfileForType("phone");
+        if (item?.type === "utility" || item?.type === "phone" || root._isTrash(item)
+                || item?.type === "weather" || item?.type === "media")
+            return root._rawItemMainExtent(item) > root.buttonSlotSize
+                ? { factor: 0.5, fromBody: true } : { factor: 1.0, fromBody: false };
         return root._magnificationProfileForType(item?.type);
     }
 
@@ -1088,15 +1084,15 @@ Item {
         case "media":
             return buttonSlotSize * root.mediaSlots;
         case "weather":
-            return buttonSlotSize * 3;
+            return buttonSlotSize * ((Config.options?.dock?.weatherSquare ?? false) ? 1 : 3);
         case "sports":
             return buttonSlotSize * sportsWidgetSlots;
         case "livePreview":
             return buttonSlotSize * livePreviewWidgetSlots;
         case "phone":
-            return buttonSlotSize * DockUtilityCatalog.pillSlots;
+            return buttonSlotSize * DockUtilityCatalog.buttonSlots(Config.options?.dock, "phone", false);
         case "action":
-            return buttonSlotSize * (root._isTrash(item) ? DockUtilityCatalog.pillSlots : 1);
+            return buttonSlotSize * (root._isTrash(item) ? DockUtilityCatalog.buttonSlots(Config.options?.dock, "trash", false) : 1);
         case "tasks":
             return buttonSlotSize * 3;
         case "widgetStack":
@@ -3506,32 +3502,7 @@ Item {
             required property int index
             readonly property int delegateIndex: index
             readonly property var itemData: dockItemModel.itemsByKey[entryKey] ?? ({ type: entryType })
-            readonly property real itemWidth: {
-                if (root.isVertical)
-                    return root.buttonSlotSize;
-                switch (itemData.type) {
-                case "media":
-                    return root.buttonSlotSize * root.mediaSlots;
-                case "weather":
-                    return root.buttonSlotSize * 3;
-                case "sports":
-                    return root.buttonSlotSize * root.sportsWidgetSlots;
-                case "livePreview":
-                    return root.buttonSlotSize * root.livePreviewWidgetSlots;
-                case "phone":
-                    return root.buttonSlotSize * DockUtilityCatalog.pillSlots;
-                case "action":
-                    return root.buttonSlotSize * (root._isTrash(itemData) ? DockUtilityCatalog.pillSlots : 1);
-                case "tasks":
-                    return root.buttonSlotSize * 3;
-                case "widgetStack":
-                    return root.widgetStackExtent;
-                case "utility":
-                    return root.buttonSlotSize * root._utilitySlots(itemData);
-                default:
-                    return root.buttonSlotSize;
-                }
-            }
+            readonly property real itemWidth: root._rawItemMainExtent(itemData)
             readonly property real itemHeight: root.isVertical ? root.buttonSlotSize : root.buttonSlotHeight
             readonly property bool magnifiable: root._isMagnifiableItem(delegateWrapper.itemData)
             readonly property var islandMeta: root._islandMetaForIndex(delegateIndex)
@@ -4125,8 +4096,8 @@ Item {
                 customIconSource: isOverview && String(overviewCfg?.iconFile ?? "").length > 0
                     ? ("file://" + Directories.assetsPath + "/icons/" + overviewCfg.iconFile) : ""
                 tintCustomIcon: overviewCfg?.iconTint ?? true
-                shapeName: isOverview ? String(overviewCfg?.shape ?? "SoftBurst") : ""
-                alwaysShowShape: isOverview && (overviewCfg?.alwaysShowShape ?? false)
+                shapeName: isOverview ? String(overviewCfg?.shape ?? "SoftBurst") : (Config.options?.dock?.widgetShapes?.pin ?? "")
+                alwaysShowShape: isOverview ? (overviewCfg?.alwaysShowShape ?? false) : shapeName.length > 0
                 dragActive: false
                 dragOver: false
                 dragSymbol: ""

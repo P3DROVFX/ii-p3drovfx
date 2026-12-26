@@ -295,7 +295,8 @@ Item {
             readonly property bool folder: root.tile?.folderPanel ?? false
             anchorItem: root
             originItem: root.tile
-            originColor: root.tile?.surfaceColor ?? Appearance.colors.colLayer1Base
+            originColor: root.tile?.showSurface === false ? "transparent"
+                : (root.tile?.surfaceColor ?? Appearance.colors.colLayer1Base)
             originRadius: root.bodyRadius
             originCount: root.tile?.folderPictures ?? 0
             originItemAt: index => root.tile?.folderPicture?.(index) ?? null

@@ -30,10 +30,10 @@ UtilityTile {
     readonly property int currentLap: tile.centiseconds - (tile.laps.length > 0 ? tile.laps[tile.laps.length - 1] : 0)
     readonly property bool clickToggles: Config.options?.dock?.utilities?.stopwatch?.clickToggles ?? true
 
-    surfaceColor: tile.running ? ClockStyle.colPrimaryContainer
+    originalSurface: tile.running ? ClockStyle.colPrimaryContainer
         : tile.started ? ClockStyle.colSecondaryContainer
         : ClockStyle.colSurfaceHigh
-    contentColor: tile.running ? ClockStyle.colOnPrimaryContainer
+    originalContent: tile.running ? ClockStyle.colOnPrimaryContainer
         : tile.started ? ClockStyle.colOnSecondaryContainer
         : ClockStyle.colOnSurface
 
@@ -69,17 +69,19 @@ UtilityTile {
         Item {
             anchors.fill: parent
 
-            // Turns with elapsed seconds, each step gliding over its second.
+            // Only the original dial spins. A custom shape can have corners
+            // that would rotate outside the slot.
             TileShape {
                 anchors.centerIn: parent
-                width: Math.round(tile.side * (tile.started ? 0.9 : 0.74))
+                width: tile.plateSize(tile.started ? 0.9 : 0.74)
                 height: width
                 renderScale: tile.renderScale
+                shapeName: tile.widgetShape
                 shape: MaterialShape.Shape.Cookie12Sided
-                color: tile.started ? ColorUtils.applyAlpha(tile.contentColor, 0.12) : ClockStyle.colPrimaryContainer
-                rotation: tile.seconds * 6
+                color: tile.started ? tile.theme.tint(ColorUtils.applyAlpha(tile.contentColor, 0.12)) : tile.theme.plate(ClockStyle.colPrimaryContainer)
+                rotation: tile.widgetShape ? 0 : tile.seconds * 6
                 Behavior on rotation {
-                    enabled: !Appearance.reducedMotion && tile.running
+                    enabled: !Appearance.reducedMotion && tile.running && !tile.widgetShape
                     NumberAnimation { duration: 1000; easing.type: Easing.Linear }
                 }
                 Behavior on width {
@@ -92,7 +94,7 @@ UtilityTile {
                 text: "timer"
                 iconSize: Math.round(tile.side * 0.4)
                 fill: 1
-                color: ClockStyle.colOnPrimaryContainer
+                color: tile.theme.ink(ClockStyle.colOnPrimaryContainer)
             }
             TileValue {
                 anchors.centerIn: parent
@@ -112,10 +114,14 @@ UtilityTile {
             spacing: tile.pad
 
             TileButton {
+                shapeName: tile.widgetShape
+                renderScale: tile.renderScale
                 implicitWidth: tile.badgeSize
                 implicitHeight: tile.badgeSize
                 symbol: tile.running ? "pause" : "play_arrow"
                 filled: true
+                colFilled: tile.primary
+                colOnFilled: tile.primaryInk
                 active: tile.running
                 iconScale: 0.52
                 onClicked: TimerService.toggleStopwatch()
@@ -142,6 +148,8 @@ UtilityTile {
             }
 
             TileButton {
+                shapeName: tile.widgetShape
+                renderScale: tile.renderScale
                 visible: tile.started
                 implicitWidth: Math.round(tile.badgeSize * 0.84)
                 implicitHeight: implicitWidth

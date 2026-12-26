@@ -13,6 +13,10 @@ import qs.modules.ii.clock.components
 Item {
     id: icon
 
+    property string shapeName: ""
+    property bool unframed: false
+    property bool themed: false
+    property real plateOpacity: 1
     property string url: ""
     property string title: ""
     property real radius: Math.round(width * 0.3)
@@ -48,10 +52,18 @@ Item {
     readonly property string initial: (icon.title || icon.host || "?").trim().charAt(0).toUpperCase()
     readonly property color tint: ColorUtils.mix(ColorUtils.stringToColor(icon.host), ClockStyle.colPrimaryContainer, 0.45)
 
+    readonly property color plateColor: icon.themed || faviconImage.status === Image.Ready
+        ? icon.colPlate : Qt.rgba(tint.r, tint.g, tint.b, tint.a * plateOpacity)
+    WidgetPlate {
+        anchors.fill: parent
+        shapeName: icon.shapeName
+        renderScale: icon.renderScale
+        color: icon.plateColor
+    }
     Rectangle {
         anchors.fill: parent
         radius: icon.radius
-        color: faviconImage.status === Image.Ready ? icon.colPlate : icon.tint
+        color: icon.unframed || icon.shapeName ? "transparent" : icon.plateColor
 
         Image {
             id: faviconImage
@@ -75,7 +87,7 @@ Item {
             anchors.centerIn: parent
             visible: faviconImage.status !== Image.Ready
             text: icon.initial
-            color: ColorUtils.getContrastingTextColor(icon.tint)
+            color: icon.unframed || icon.themed ? icon.colMonoIcon : ColorUtils.getContrastingTextColor(icon.tint)
             font.family: ClockStyle.fontMain
             font.variableAxes: ClockStyle.axesDigitsBold
             font.pixelSize: Math.round(parent.height * 0.52)

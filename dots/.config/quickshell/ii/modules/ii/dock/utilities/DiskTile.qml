@@ -29,7 +29,7 @@ UtilityTile {
     readonly property real fraction: tile.ready ? Math.max(0, Math.min(1, ResourceUsage.diskUsedPercentage)) : 0
     readonly property int percent: Math.round(tile.fraction * 100)
     readonly property bool full: tile.fraction >= 0.9
-    readonly property color sliceColor: tile.full ? ClockStyle.colError : ClockStyle.colPrimary
+    readonly property color sliceColor: tile.full ? ClockStyle.colError : tile.primary
 
     function bytes(value) {
         const units = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -41,9 +41,6 @@ UtilityTile {
         }
         return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + " " + units[i];
     }
-
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
 
     tooltipText: tile.ready
         ? Translation.tr("%1 · %2 used of %3 · %4 free").arg(tile.mount).arg(tile.bytes(ResourceUsage.diskUsed))
@@ -61,8 +58,17 @@ UtilityTile {
         property color colSlice: tile.sliceColor
         property color colRest: ColorUtils.applyAlpha(tile.contentColor, 0.12)
         readonly property real r: Math.min(pie.width, pie.height) / 2
+        WidgetPlate {
+            anchors.centerIn: parent
+            width: Math.min(pie.width, pie.height)
+            height: width
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
+            color: tile.softPlate
+        }
         Shape {
             anchors.fill: parent
+            scale: tile.widgetShape ? 0.7 : 1
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 fillColor: pie.colRest
@@ -105,7 +111,7 @@ UtilityTile {
 
             Pie {
                 anchors.centerIn: parent
-                width: Math.round(tile.side * 0.8)
+                width: tile.widgetShape ? tile.plateSize(0.9) : Math.round(tile.side * 0.8)
                 height: width
                 colSlice: ColorUtils.applyAlpha(tile.sliceColor, 0.32)
                 colRest: ColorUtils.applyAlpha(tile.contentColor, 0.08)

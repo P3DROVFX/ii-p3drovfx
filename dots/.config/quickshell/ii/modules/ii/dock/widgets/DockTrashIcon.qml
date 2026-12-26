@@ -15,6 +15,7 @@ Item {
     id: root
 
     /** How full it is, 0–1. */
+    property var theme: null
     property real level: 0
     /** Something is held over it. */
     property bool offered: false
@@ -91,9 +92,9 @@ Item {
         : root._drop > 0 ? root._ease(root._part(root._drop, 0.45, 1)) * 120 : 0
 
     // ── Colours ──────────────────────────────────────────────────────────────
-    readonly property color _light: Appearance.m3colors.m3primaryFixed
-    readonly property color _mid: Appearance.m3colors.m3primaryFixedDim
-    readonly property color _strong: Appearance.m3colors.m3onPrimaryFixedVariant
+    readonly property color _light: theme?.themed ? theme.accentText : Appearance.m3colors.m3primaryFixed
+    readonly property color _mid: theme?.themed ? theme.accent : Appearance.m3colors.m3primaryFixedDim
+    readonly property color _strong: theme?.themed ? theme.text : Appearance.m3colors.m3onPrimaryFixedVariant
     // The inside: between the glass and the pill, so the mouth reads on both.
     readonly property color _inner: ColorUtils.mix(root._mid, root._strong, 0.55)
     readonly property color _deep: ColorUtils.mix(root._mid, root._strong, 0.3)

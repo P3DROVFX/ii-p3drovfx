@@ -29,9 +29,6 @@ UtilityTile {
     // glyphs gain their height by giving up width.
     readonly property var tallAxes: ({ "wght": 800, "wdth": 25, "ROND": 100 })
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: Qt.formatDate(tile.now, "dddd, d MMMM")
     panelSubtitle: ""
 
@@ -44,8 +41,17 @@ UtilityTile {
     squareFace: Component {
         Item {
             anchors.fill: parent
+            WidgetPlate {
+                anchors.centerIn: parent
+                width: tile.plateSize(0.9)
+                height: width
+                shapeName: tile.widgetShape
+                renderScale: tile.renderScale
+                color: tile.softPlate
+            }
             ColumnLayout {
                 anchors.centerIn: parent
+                scale: tile.widgetShape ? 0.72 : 1
                 spacing: -Math.round(tile.side * 0.2)
                 TileValue {
                     Layout.alignment: Qt.AlignHCenter
@@ -57,7 +63,7 @@ UtilityTile {
                 TileValue {
                     Layout.alignment: Qt.AlignHCenter
                     text: tile.minutes
-                    color: ClockStyle.colPrimary
+                    color: tile.primary
                     font.variableAxes: tile.tallAxes
                     font.pixelSize: Math.round(tile.side * 0.48)
                 }
@@ -66,21 +72,35 @@ UtilityTile {
     }
 
     // ── Wide: one line, as tall as the card allows ──────────────────────
-    readonly property int wideSize: Math.round(tile.height * 0.9)
+    readonly property int wideSize: Math.round(tile.height * (tile.widgetShape ? 0.56 : 0.9))
+    component TimePair: TileValue {
+        color: tile.contentColor
+        font.variableAxes: tile.tallAxes
+        font.pixelSize: tile.wideSize
+        horizontalAlignment: Text.AlignHCenter
+        width: tile.widgetShape ? Math.round(tile.height * 0.78) : implicitWidth
+        WidgetPlate {
+            z: -1
+            anchors.centerIn: parent
+            width: Math.round(tile.height * 0.82)
+            height: width
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
+            color: tile.softPlate
+        }
+    }
+
     wideFace: Component {
         Item {
             anchors.fill: parent
             Row {
                 id: wideRow
                 anchors.centerIn: parent
-                spacing: Math.round(tile.wideSize * 0.06)
+                spacing: Math.round(tile.wideSize * (tile.widgetShape ? 0.22 : 0.06))
 
-                TileValue {
+                TimePair {
                     id: hoursText
                     text: tile.hours
-                    color: tile.contentColor
-                    font.variableAxes: tile.tallAxes
-                    font.pixelSize: tile.wideSize
                 }
                 Item {
                     id: colon
@@ -95,17 +115,12 @@ UtilityTile {
                             width: colon.dot
                             height: colon.dot
                             radius: colon.dot / 2
-                            color: ClockStyle.colPrimary
+                            color: tile.primary
                             y: colon.middle - colon.dot / 2 + (index === 0 ? -1 : 1) * Math.round(tile.wideSize * 0.16)
                         }
                     }
                 }
-                TileValue {
-                    text: tile.minutes
-                    color: tile.contentColor
-                    font.variableAxes: tile.tallAxes
-                    font.pixelSize: tile.wideSize
-                }
+                TimePair { text: tile.minutes }
                 TileCaption {
                     id: meridiemText
                     visible: tile.twelveHour

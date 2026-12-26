@@ -39,12 +39,19 @@ def main():
             'Config': singleton('property var options: ({dock:{enablePreview:false},appearance:{transparency:{popups:true}}})')})
         module('qs', {'GlobalStates': singleton('property bool editMode: false; property real editProgress: 0')})
         module('qs.services', {
+            'WidgetColorScheme': singleton('''function getCardBgColor(s) { if (s === "default") return Qt.rgba(0.4, 0.4, 0.4, 0.35); return "#554488"; }
+function getTextColorOnBg(s) { return "#ffffff"; }
+function getAccentColor(s) { return "#bbaaee"; }
+function getOnAccentColor(s) { return "#111111"; }
+function getHighlightCircleColor(s) { return "#cceeff"; }
+function getHighlightTextColor(s) { return "#222222"; }
+function getSubtextColorOnBg(s) { return "#dddddd"; }'''),
             'ContextMenus': singleton('signal dismissAllRequested()\nproperty bool compact: false; property real scale: 1; property real compactPadding: 6; property real compactMinWidth: 200; property real compactMaxWidth: 220\nfunction barLayout(n, w) { return ({height: 0}); }\nfunction barNaturalWidth(n) { return 0; }\nfunction arrange(id, entries) { return ({rows: entries, bar: []}); }\nfunction groupsOf(rows) { return [rows]; }\nfunction customEntriesFor(id) { return []; }'),
             'TaskbarApps': singleton('function getCachedDesktopEntry(id) { return null; }\nfunction isPinned(id) { return false; }'),
             'HyprlandData': singleton('function toplevelOnScreen(window) { return true; }'),
             'Notifications': singleton('signal notify(var notification)'),
             'Translation': singleton('function tr(text) { return text; }')})
-        module('qs.modules.common.functions', {'ColorUtils': singleton('function transparentize(color, alpha) { return color; }\nfunction applyAlpha(color, alpha) { return color; }\nfunction mix(a, b, t) { return t > 0.5 ? a : b; }')})
+        module('qs.modules.common.functions', {'ColorUtils': (ROOT / 'modules/common/functions/ColorUtils.qml').read_text().replace('import Quickshell', 'import QtQuick').replace('Singleton {', 'QtObject {')})
         module('qs.modules.ii.editMode', {
             'EditRemoveBadge': 'import QtQuick\nItem { signal clicked() }',
             'EditAddBadge': 'import QtQuick\nItem { signal clicked() }',
@@ -54,7 +61,7 @@ def main():
             'DashedBorder': 'import QtQuick\nRectangle { property real borderWidth; property real dashLength; property real gapLength }',
             'StyledText': 'import QtQuick\nText {}',
             'MaterialSymbol': 'import QtQuick\nText { property real iconSize: 20; font.pixelSize: iconSize }',
-            'MaterialShape': 'import QtQuick\nRectangle { property string shapeString; property real implicitSize: 18; implicitWidth: implicitSize; implicitHeight: implicitSize }',
+            'MaterialShape': 'import QtQuick\nRectangle { property var shape; property var shapeMap: ({}); property string shapeString; property real implicitSize: 18; implicitWidth: implicitSize; implicitHeight: implicitSize }',
             'StyledRectangularShadow': 'import QtQuick\nItem { property Item target; property color color }',
             'RippleButton': '''import QtQuick
 import QtQuick.Controls

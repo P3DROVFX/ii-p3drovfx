@@ -59,6 +59,15 @@ TestCase {
         verify(side.width <= side.height);
     }
 
+    function test_shapeReleasesExtraWidth() {
+        const widget = make();
+        compare(widget.width, widget.slotWidth * 1.4);
+        Config.options = {dock: {height: 60, widgetShapes: {phone: "Circle"}}};
+        compare(widget.width, widget.slotWidth);
+        Config.options = {dock: {height: 60, squareWidgetBackgrounds: false}};
+        compare(widget.width, widget.slotWidth);
+    }
+
     function test_thePhoneFitsInThePill() {
         const phone = phoneOf(make());
         verify(phone.height < phone.parent.height);

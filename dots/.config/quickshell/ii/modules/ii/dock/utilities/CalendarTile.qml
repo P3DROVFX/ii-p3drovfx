@@ -29,8 +29,8 @@ UtilityTile {
         && (CalendarAgenda.isHappening(tile.nextItem, tile.now) || tile.nextItem.start - tile.now < 15 * 60000)
     readonly property string weekday: Qt.formatDate(tile.now, "ddd").replace(".", "")
 
-    surfaceColor: tile.soon ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
-    contentColor: tile.soon ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
+    originalSurface: tile.soon ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
+    originalContent: tile.soon ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
     function whenText(item) {
         const relative = CalendarAgenda.relative(item, tile.now, s => Translation.tr(s));
@@ -52,13 +52,22 @@ UtilityTile {
         width: tile.wide ? tile.badgeSize + tile.pad : tile.width
         height: tile.height
 
+        WidgetPlate {
+            anchors.centerIn: parent
+            width: tile.wide ? tile.badgeSize : tile.plateSize(0.9)
+            height: width
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
+            color: tile.softPlate
+        }
         ColumnLayout {
             anchors.centerIn: parent
+            scale: tile.widgetShape ? (tile.wide ? 0.72 : 0.8) : 1
             spacing: -Math.round(tile.side * 0.06)
             TileCaption {
                 Layout.alignment: Qt.AlignHCenter
                 text: tile.weekday
-                color: tile.soon ? tile.contentColor : ClockStyle.colPrimary
+                color: tile.soon ? tile.contentColor : tile.primary
                 font.pixelSize: Math.max(8, Math.round(tile.height * 0.19))
             }
             TileValue {
@@ -86,7 +95,7 @@ UtilityTile {
             Layout.bottomMargin: Math.round(tile.pad * 0.5)
             implicitWidth: Math.max(3, Math.round(tile.height * 0.07))
             radius: width / 2
-            color: tile.nextItem ? (tile.nextItem.event.color ?? ClockStyle.colPrimary) : ColorUtils.applyAlpha(tile.contentColor, 0.2)
+            color: tile.nextItem ? (tile.nextItem.event.color ?? tile.primary) : ColorUtils.applyAlpha(tile.contentColor, 0.2)
         }
 
         ColumnLayout {

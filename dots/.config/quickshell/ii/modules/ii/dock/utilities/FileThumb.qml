@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell.Widgets
 import qs
 import qs.services
@@ -15,6 +16,7 @@ import "UtilityFiles.js" as UtilityFiles
 Item {
     id: thumb
 
+    property string shapeName: ""
     property string path: ""
     property real radius: ClockStyle.radiusSmall
     // Decode larger than shown when the dock lens may enlarge it.
@@ -28,11 +30,25 @@ Item {
     readonly property bool video: thumb.phone && (FileShelf.phoneItem(thumb.path)?.kind === "video" || FileShelf.pcItem(thumb.path)?.video === true)
     readonly property real fetching: thumb.phone ? FileShelf.progress(thumb.path) : -1
 
+    // Draw a plain file glyph directly. Only an actual image needs a mask.
+    readonly property bool hasPicture: thumb.image && picture.status === Image.Ready
+    WidgetPlate {
+        id: silhouette
+        anchors.fill: parent
+        shapeName: thumb.shapeName
+        renderScale: thumb.renderScale
+        color: thumb.hasPicture ? "white" : thumb.colPlate
+        visible: !thumb.hasPicture
+        layer.enabled: active && thumb.hasPicture
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.ceil(width * renderScale), Math.ceil(height * renderScale))
+    }
+
     Rectangle {
         anchors.fill: parent
-        visible: !thumb.image || picture.status !== Image.Ready
+        visible: !thumb.hasPicture
         radius: thumb.radius
-        color: thumb.colPlate
+        color: thumb.shapeName ? "transparent" : thumb.colPlate
 
         TileSymbol {
             anchors.centerIn: parent
@@ -45,9 +61,16 @@ Item {
 
     ClippingRectangle {
         anchors.fill: parent
-        visible: thumb.image && picture.status === Image.Ready
-        radius: thumb.radius
+        visible: thumb.hasPicture
+        radius: thumb.shapeName ? 0 : thumb.radius
         color: "transparent"
+        layer.enabled: silhouette.layer.enabled
+        layer.smooth: true
+        layer.textureSize: silhouette.layer.textureSize
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: silhouette
+        }
 
         Image {
             id: picture

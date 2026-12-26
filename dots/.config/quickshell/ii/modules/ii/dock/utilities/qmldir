@@ -51,3 +51,5 @@ ToolsTile 1.0 ToolsTile.qml
 ToolsPanel 1.0 ToolsPanel.qml
 LiveDrawTile 1.0 LiveDrawTile.qml
 LiveDrawPanel 1.0 LiveDrawPanel.qml
+WidgetPlate 1.0 WidgetPlate.qml
+DockWidgetColors 1.0 DockWidgetColors.qml

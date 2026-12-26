@@ -53,9 +53,6 @@ UtilityTile {
             tile.input = value;
     }
 
-    surfaceColor: ClockStyle.colSurfaceHigh
-    contentColor: ClockStyle.colOnSurface
-
     tooltipText: Translation.tr("Converter · %1 %2 = %3 %4").arg(Units.format(tile.input)).arg(tile.fromLabel)
         .arg(Units.format(tile.output)).arg(tile.toLabel)
     panelSubtitle: Translation.tr(tile.category.title)
@@ -71,12 +68,13 @@ UtilityTile {
     TileBadge {
         anchors.centerIn: parent
         visible: !tile.wide
-        width: Math.round(tile.side * 0.74)
+        width: tile.plateSize(0.74)
         height: width
         renderScale: tile.renderScale
+        shapeName: tile.widgetShape
         shape: MaterialShape.Shape.Slanted
-        color: ClockStyle.colTertiaryContainer
-        colSymbol: ClockStyle.colOnTertiaryContainer
+        color: tile.theme.plate(ClockStyle.colTertiaryContainer)
+        colSymbol: tile.theme.ink(ClockStyle.colOnTertiaryContainer)
         text: tile.category.symbol
         iconScale: 0.5
     }
@@ -92,9 +90,10 @@ UtilityTile {
             implicitWidth: tile.badgeSize
             implicitHeight: tile.badgeSize
             renderScale: tile.renderScale
+            shapeName: tile.widgetShape
             shape: MaterialShape.Shape.Slanted
-            color: ClockStyle.colTertiaryContainer
-            colSymbol: ClockStyle.colOnTertiaryContainer
+            color: tile.theme.plate(ClockStyle.colTertiaryContainer)
+            colSymbol: tile.theme.ink(ClockStyle.colOnTertiaryContainer)
             text: tile.category.symbol
             iconScale: 0.5
         }
@@ -115,7 +114,7 @@ UtilityTile {
                 TileCaption {
                     Layout.alignment: Qt.AlignBaseline
                     text: tile.toLabel
-                    color: ClockStyle.colPrimary
+                    color: tile.primary
                     font.capitalization: Font.MixedCase
                     font.pixelSize: Math.round(tile.captionSize * 1.15)
                 }
@@ -129,6 +128,8 @@ UtilityTile {
             }
         }
         TileButton {
+            shapeName: tile.widgetShape
+            renderScale: tile.renderScale
             implicitWidth: Math.round(tile.badgeSize * 0.84)
             implicitHeight: implicitWidth
             symbol: "swap_horiz"

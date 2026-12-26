@@ -10,17 +10,7 @@ UtilityConfigPage {
 
     readonly property var cfg: Config.options.dock.utilities.search
 
-    ContentSection {
-        title: Translation.tr("Square widget")
-        icon: "crop_square"
-        tooltip: Translation.tr("The shape behind the magnifier")
-
-        ShapePicker {
-            Layout.fillWidth: true
-            current: page.cfg.squareShape
-            onPicked: name => page.cfg.squareShape = name
-        }
-    }
+    utilityKind: "search"
 
     ContentSection {
         title: Translation.tr("Background")
@@ -32,7 +22,7 @@ UtilityConfigPage {
             checked: page.cfg.background
             onCheckedChanged: page.cfg.background = checked
             StyledToolTip {
-                text: Translation.tr("Square and wide. Off: the magnifier's shape fills the widget's height, straight on the dock")
+                text: Translation.tr("Controls the search bar and, when square widget backgrounds are enabled, the search icon.")
             }
         }
     }

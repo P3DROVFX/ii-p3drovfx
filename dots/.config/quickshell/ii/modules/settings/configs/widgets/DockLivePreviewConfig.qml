@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.configs.colors
 import qs.modules.settings.configs.dock
+import qs.modules.settings.configs.dockUtilities
 import qs.services
 
 /**
@@ -163,6 +164,19 @@ Item {
                         elide: Text.ElideRight
                     }
                 }
+            }
+        }
+
+        WidgetColorsSection { kind: "livePreview" }
+
+        ContentSection {
+            title: Translation.tr("App icon shape")
+            icon: "category"
+            ShapePicker {
+                Layout.fillWidth: true
+                allowDefault: true
+                current: Config.options.dock.widgetShapes.livePreview
+                onPicked: name => Config.options.dock.widgetShapes.livePreview = name
             }
         }
 

@@ -143,6 +143,17 @@ StyledFlickable {
             Layout.fillWidth: true
             first: false
             last: false
+            symbol: "layers"
+            title: Translation.tr("Square widget backgrounds")
+            trailingKind: "switch"
+            switchChecked: Config.options.dock.squareWidgetBackgrounds
+            onActivated: Config.options.dock.squareWidgetBackgrounds = !Config.options.dock.squareWidgetBackgrounds
+        }
+
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: false
+            last: false
             symbol: "blur_on"
             title: Translation.tr("Blur gradient under dock")
             subtitle: Translation.tr("Progressive blur fade behind the dock")

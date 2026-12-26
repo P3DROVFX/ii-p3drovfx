@@ -62,13 +62,34 @@ ColumnLayout {
 
         ConfigSlider {
             buttonIcon: "rounded_corner"
-            text: Translation.tr("Corner radius")
+            text: Translation.tr("Dock corner radius")
             from: 0
             to: 40
             stepSize: 1
             usePercentTooltip: false
             value: Config.options.dock.dockRadius < 0 ? 0 : Config.options.dock.dockRadius
             onValueChanged: Config.options.dock.dockRadius = value === 0 ? -1 : value
+        }
+
+        ConfigSlider {
+            buttonIcon: "crop_square"
+            text: Translation.tr("Widget corner radius")
+            value: Config.options.dock.widgetRadius < 0 ? 0 : Config.options.dock.widgetRadius
+            from: 0
+            to: 30
+            stepSize: 1
+            usePercentTooltip: false
+            onValueChanged: Config.options.dock.widgetRadius = value === 0 ? -1 : value
+        }
+
+        ConfigSwitch {
+            buttonIcon: "layers"
+            text: Translation.tr("Square widget backgrounds")
+            checked: Config.options.dock.squareWidgetBackgrounds
+            onCheckedChanged: Config.options.dock.squareWidgetBackgrounds = checked
+            StyledToolTip {
+                text: Translation.tr("Show a background behind each 1×1 widget. Wide cards stay the same.")
+            }
         }
 
         ConfigSlider {

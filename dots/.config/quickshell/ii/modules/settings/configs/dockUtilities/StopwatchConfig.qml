@@ -4,6 +4,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 UtilityConfigPage {
+    utilityKind: "stopwatch"
     title: Translation.tr("Stopwatch")
 
     ContentSection {

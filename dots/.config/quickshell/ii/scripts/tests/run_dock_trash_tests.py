@@ -43,7 +43,9 @@ property var sizes: ({dockButtonSize: 48})'''),
             'Config': singleton('property var options: ({})')})
         module('qs.modules.common.functions', {
             'ColorUtils': singleton('function mix(a, b, p) { a = Qt.color(a); b = Qt.color(b); return Qt.rgba(p * a.r + (1 - p) * b.r, p * a.g + (1 - p) * b.g, p * a.b + (1 - p) * b.b, 1); }')})
-        module('qs.modules.common.widgets', {'MaterialSymbol': 'import QtQuick\nText { property real iconSize: 10; property real fill: 0 }'})
+        module('qs.modules.common.widgets', {
+            'MaterialShape': 'import QtQuick\nRectangle { enum Shape { Circle }\nproperty var shape; property var shapeMap: ({}) }',
+            'MaterialSymbol': 'import QtQuick\nText { property real iconSize: 10; property real fill: 0 }'})
         module('qs.services', {
             'Translation': singleton('function tr(text) { return text; }'),
             'TrashService': singleton('''property int count: 0

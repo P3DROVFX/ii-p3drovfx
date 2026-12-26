@@ -11,6 +11,7 @@ import "../../../ii/dock/utilities"
  */
 UtilityConfigPage {
     id: page
+    utilityKind: "favorites"
     title: Translation.tr("Favorites")
 
     readonly property var sites: Array.from(Config.options.dock.utilities.favorites.sites ?? [])

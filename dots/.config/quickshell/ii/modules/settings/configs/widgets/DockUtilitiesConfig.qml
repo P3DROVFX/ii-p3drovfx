@@ -179,6 +179,11 @@ Item {
             }
         }
 
+        WidgetColorsSection {
+            kind: ""
+            collapsible: true
+        }
+
         // ── The dock's own widgets ─────────────────────────────────────────
         CardGroup {
             title: Translation.tr("Widgets")
@@ -187,7 +192,9 @@ Item {
             DockWidgetCard {
                 context: cardContext
                 itemData: ({ "type": "media" })
-                slots: (subPageRoot.dock.mediaSquare ?? false) ? 1 : 3
+                sizeSelectable: true
+                slots: subPageRoot.dock.mediaSquare ? 1 : 3
+                onSquareRequested: square => Config.options.dock.mediaSquare = square
                 symbol: "play_circle"
                 title: Translation.tr("Media")
                 hasContent: MprisController.activePlayer !== null
@@ -195,17 +202,23 @@ Item {
                 summary: Translation.tr("The playing track with its controls; shown while a player is active")
                 stateText: (subPageRoot.dock.widgetStackItems ?? []).indexOf("media") >= 0 && subPageRoot.dock.enableWidgetStack ? Translation.tr("In the stack") : Translation.tr("On the dock")
                 checked: subPageRoot.dock.enableMediaWidget
+                configurable: true
+                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/MediaConfig.qml")
                 onToggled: value => Config.options.dock.enableMediaWidget = value
             }
             DockWidgetCard {
                 context: cardContext
                 itemData: ({ "type": "weather" })
-                slots: 3
+                sizeSelectable: true
+                slots: subPageRoot.dock.weatherSquare ? 1 : 3
+                onSquareRequested: square => Config.options.dock.weatherSquare = square
                 symbol: "cloud"
                 title: Translation.tr("Weather")
                 summary: Translation.tr("Current conditions for your location")
                 stateText: (subPageRoot.dock.widgetStackItems ?? []).indexOf("weather") >= 0 && subPageRoot.dock.enableWidgetStack ? Translation.tr("In the stack") : Translation.tr("On the dock")
                 checked: subPageRoot.dock.enableWeatherWidget
+                configurable: true
+                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/WeatherConfig.qml")
                 onToggled: value => Config.options.dock.enableWeatherWidget = value
             }
             DockWidgetCard {
@@ -217,6 +230,8 @@ Item {
                 summary: Translation.tr("Open tasks from the provider set in Tasks & Accounts; complete them from the dock")
                 stateText: (subPageRoot.dock.widgetStackItems ?? []).indexOf("tasks") >= 0 && subPageRoot.dock.enableWidgetStack ? Translation.tr("In the stack") : Translation.tr("On the dock")
                 checked: subPageRoot.dock.enableTasksWidget ?? false
+                configurable: true
+                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/TasksConfig.qml")
                 onToggled: value => Config.options.dock.enableTasksWidget = value
             }
             DockWidgetCard {
@@ -230,6 +245,8 @@ Item {
                 summary: Translation.tr("Live scores; shown while a monitored league has games, on a horizontal dock")
                 stateText: SportsService.allGames.length > 0 ? Translation.tr("On the dock") : Translation.tr("Waiting for games")
                 checked: subPageRoot.dock.enableSportsWidget ?? true
+                configurable: true
+                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/SportsConfig.qml")
                 onToggled: value => Config.options.dock.enableSportsWidget = value
             }
             DockWidgetCard {
@@ -248,12 +265,14 @@ Item {
             DockWidgetCard {
                 context: cardContext
                 itemData: ({ "type": "phone" })
-                slots: 1
+                slots: DockUtilityCatalog.buttonSlots(subPageRoot.dock, "phone", false)
                 symbol: "smartphone"
                 title: Translation.tr("Phone mirror")
                 summary: Translation.tr("Your phone's screen in a window, from the dock")
                 stateText: Translation.tr("On the dock")
                 checked: subPageRoot.dock.showPhoneButton ?? true
+                configurable: true
+                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/PhoneConfig.qml")
                 onToggled: value => Config.options.dock.showPhoneButton = value
             }
         }
@@ -292,16 +311,21 @@ Item {
                     summary: Translation.tr("Keeps the dock on screen, or lets it hide again")
                     stateText: Translation.tr("On the dock")
                     checked: subPageRoot.dock.showPinButton
+                    configurable: true
+                    onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/PinConfig.qml")
                     onToggled: value => Config.options.dock.showPinButton = value
                 }
                 DockWidgetCard {
                     context: cardContext
                     itemData: ({ "type": "action", "actionId": "trash" })
+                    slots: DockUtilityCatalog.buttonSlots(subPageRoot.dock, "trash", false)
                     symbol: "delete"
                     title: Translation.tr("Trash")
                     summary: Translation.tr("Drop files on it to delete them; click to open the trash")
                     stateText: Translation.tr("On the dock")
                     checked: subPageRoot.dock.showTrashButton
+                    configurable: true
+                    onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/TrashConfig.qml")
                     onToggled: value => Config.options.dock.showTrashButton = value
                 }
             }
@@ -369,8 +393,10 @@ Item {
                             text: Translation.tr("Live Preview")
                             tooltipText: Translation.tr("Its capture runs only while its page is on show")
                         }
-                        Item {
-                            Layout.fillWidth: true
+                        ConfigSubpageRow {
+                            buttonIcon: "category"
+                            title: Translation.tr("Indicator shape")
+                            onOpenSubPage: subPageRoot.activeSubPage = Qt.resolvedUrl("../dockUtilities/StackConfig.qml")
                         }
                     }
                 }
@@ -406,15 +432,6 @@ Item {
                     }
                 }
 
-                ConfigSwitch {
-                    buttonIcon: "crop_square"
-                    text: Translation.tr("Square media widget")
-                    checked: subPageRoot.dock.mediaSquare ?? false
-                    onCheckedChanged: Config.options.dock.mediaSquare = checked
-                    StyledToolTip {
-                        text: Translation.tr("Draw the media widget as one square slot: the cover with a play/pause badge. Vertical docks always draw it this way")
-                    }
-                }
             }
         }
 

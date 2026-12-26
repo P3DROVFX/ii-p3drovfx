@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 import "./widgets"
+import "utilities" as Utility
 import "utilities/DockUtilityCatalog.js" as DockUtilityCatalog
 
 /**
@@ -15,6 +16,8 @@ import "utilities/DockUtilityCatalog.js" as DockUtilityCatalog
  */
 Item {
     id: root
+    readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors { kind: "trash" }
+    readonly property string widgetShape: Config.options?.dock?.widgetShapes?.trash ?? ""
 
     property bool isVertical: false
     property var dockContent: null
@@ -38,7 +41,7 @@ Item {
         : (root.buttonSize + root.dotMarginV * 2)
     readonly property bool hovered: interaction.containsMouse
 
-    width: root.slotWidth * (root.isVertical ? 1 : DockUtilityCatalog.pillSlots)
+    width: root.slotWidth * DockUtilityCatalog.buttonSlots(Config.options?.dock, "trash", root.isVertical)
     height: root.slotHeight
     implicitWidth: width
     implicitHeight: height
@@ -74,14 +77,24 @@ Item {
         width: root.width - root.dotMargin * 2
         height: root.isVertical ? root.buttonSize : root.height - root.dotMarginV * 2
         radius: Math.min(width, height) / 2
-        color: root.offered ? Appearance.colors.colPrimaryContainer
+        color: !root.widgetShape && (Config.options?.dock?.squareWidgetBackgrounds ?? true) ? pill.plateColor : "transparent"
+        property color plateColor: root.theme.card(root.offered ? Appearance.colors.colPrimaryContainer
             : root.hovered ? Appearance.colors.colSurfaceContainerHighest
-            : Appearance.colors.colSurfaceContainerHigh
-        Behavior on color {
+            : Appearance.colors.colSurfaceContainerHigh)
+        Behavior on plateColor {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
         }
         scale: root.dockContent ? root.dockContent._getSlotMagScale(root) : 1
         transformOrigin: root.dockContent?.magnificationTransformOrigin ?? Item.Bottom
+
+        Utility.WidgetPlate {
+            anchors.centerIn: parent
+            width: Math.min(pill.width, pill.height)
+            height: width
+            shapeName: root.widgetShape
+            color: pill.plateColor
+            renderScale: root.dockContent?.magnificationRenderScale ?? 1
+        }
 
         DockTrashIcon {
             id: icon
@@ -90,6 +103,7 @@ Item {
             anchors.verticalCenterOffset: -height * 0.04
             height: Math.min(pill.width, pill.height)
             width: height
+            theme: root.theme
             level: root.level
             offered: root.offered
             renderScale: root.dockContent?.magnificationRenderScale ?? 1

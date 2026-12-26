@@ -5,6 +5,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 UtilityConfigPage {
+    utilityKind: "screenshots"
     title: Translation.tr("Screenshots")
 
     ContentSection {
