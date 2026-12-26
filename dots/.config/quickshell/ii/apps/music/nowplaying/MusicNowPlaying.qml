@@ -848,6 +848,8 @@ Rectangle {
                             Layout.preferredHeight: MusicStyle.npSeekHeight
                             positionMs: MusicPlayer.positionMs
                             durationMs: MusicPlayer.durationMs
+                            mixMarkerMs: MusicMix.active ? MusicMix.nextMixStartMs : -1
+                            mixDurationMs: MusicMix.active ? MusicMix.nextMixDurationMs : 0
                             playing: MusicPlayer.isPlaying
                             onSeeked: ms => MusicPlayer.seek(ms)
                         }
@@ -1201,7 +1203,7 @@ Rectangle {
                     : panelRect.isSheet ? 0 : MusicStyle.npPanelPad
                 anchors.bottomMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
                 anchors.rightMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
-                anchors.leftMargin: panelRect.cleanLyricsTab ? MusicStyle.npCleanPanelPadLeft : (panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad)
+                anchors.leftMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
                 spacing: panelRect.cleanLyricsTab ? MusicStyle.npCleanLyricGap : MusicStyle.gap
 
                 // Phone sheet: the grabber. Drag it down to close; a click closes too.
@@ -1308,6 +1310,7 @@ Rectangle {
                     id: panelContentLoader
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    clip: true
                     sourceComponent: root.panelTab === "lyrics" ? lyricsTab
                         : root.panelTab === "related" ? relatedTab : queueTab
                 }

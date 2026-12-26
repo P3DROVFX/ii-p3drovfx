@@ -11,6 +11,7 @@ singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
 singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
+singleton MusicMix 1.0 MusicMix.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicFamiliar 1.0 MusicFamiliar.qml
 MusicText 1.0 controls/MusicText.qml
@@ -221,3 +222,9 @@ HomeArtistCard 1.0 blocks/HomeArtistCard.qml
 HomeScenePhoto 1.0 blocks/HomeScenePhoto.qml
 HomeGenreBand 1.0 blocks/HomeGenreBand.qml
 HomeFeedBlock 1.0 blocks/HomeFeedBlock.qml
+MusicMixBar 1.0 blocks/MusicMixBar.qml
+MusicTransitionPill 1.0 blocks/MusicTransitionPill.qml
+MusicMixStatusBadge 1.0 blocks/MusicMixStatusBadge.qml
+MusicMixEditor 1.0 overlays/MusicMixEditor.qml
+MusicDjDeck 1.0 overlays/MusicDjDeck.qml
+MusicReorderPreview 1.0 overlays/MusicReorderPreview.qml

@@ -1,0 +1,297 @@
+"""YouTube Music & local audio cache for gapless Dual-Deck DJ mixing.
+
+Stores cached audio files in ~/.cache/ii-p3drovfx/music-mix/audio/<videoId>.<ext>
+with a 2.0 GB LRU budget and per-videoId deduplication so prefetch, analysis,
+and playback never download the same track twice.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import urllib.request
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+CACHE_ROOT = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ii-p3drovfx" / "music-mix"
+AUDIO_CACHE_DIR = CACHE_ROOT / "audio"
+MAX_CACHE_BYTES = 2 * 1024 * 1024 * 1024  # 2.0 GB LRU cap
+
+_YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_AUDIO_EXTS = (".webm", ".m4a", ".opus", ".ogg", ".mp3", ".flac", ".wav")
+_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def is_youtube_id(video_id: str) -> bool:
+    return bool(video_id and _YT_ID_RE.match(video_id))
+
+
+def _safe_stem(video_id: str) -> str:
+    return _SAFE_KEY_RE.sub("_", video_id)[:80]
+
+
+class AudioCache:
+    """Thread-safe audio cache with background prefetch and 2.0 GB LRU eviction."""
+
+    def __init__(
+        self,
+        cache_dir: Path | None = None,
+        max_bytes: int = MAX_CACHE_BYTES,
+        worker_script: Path | None = None,
+        on_event: Callable[[dict], None] | None = None,
+    ):
+        self.cache_dir = Path(cache_dir) if cache_dir else AUDIO_CACHE_DIR
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.max_bytes = max(64 * 1024 * 1024, int(max_bytes))
+        self.worker_script = (
+            Path(worker_script)
+            if worker_script
+            else Path(__file__).resolve().with_name("worker")
+        )
+        self.on_event = on_event
+        self._lock = threading.Lock()
+        self._inflight: dict[str, Future] = {}
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mix-fetch")
+        self._closed = False
+
+    def close(self) -> None:
+        self._closed = True
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _emit(self, payload: dict) -> None:
+        if self.on_event:
+            try:
+                self.on_event(payload)
+            except Exception:
+                pass
+
+    def find_cached(self, video_id: str, local_path: str | None = None) -> Path | None:
+        """Return existing local path or cached audio file (touching mtime for LRU)."""
+        if local_path:
+            p = Path(local_path)
+            if p.is_file() and p.stat().st_size > 1024:
+                return p
+        if video_id and os.path.sep in video_id:
+            p = Path(video_id)
+            if p.is_file() and p.stat().st_size > 1024:
+                return p
+        stem = _safe_stem(video_id)
+        for ext in _AUDIO_EXTS:
+            candidate = self.cache_dir / f"{stem}{ext}"
+            if candidate.is_file() and candidate.stat().st_size > 4096:
+                try:
+                    os.utime(candidate, None)
+                except OSError:
+                    pass
+                return candidate
+        return None
+
+    def ensure(self, video_id: str, local_path: str | None = None, timeout: float = 90.0) -> Path:
+        """Ensure audio for video_id is available on disk, downloading if needed."""
+        existing = self.find_cached(video_id, local_path)
+        if existing:
+            return existing
+        fut = self.prefetch(video_id, local_path)
+        return fut.result(timeout=timeout)
+
+    def prefetch(self, video_id: str, local_path: str | None = None) -> Future:
+        """Schedule background download/caching; deduplicates concurrent requests."""
+        existing = self.find_cached(video_id, local_path)
+        if existing:
+            fut: Future = Future()
+            fut.set_result(existing)
+            return fut
+
+        with self._lock:
+            cur = self._inflight.get(video_id)
+            if cur is not None and not cur.done():
+                return cur
+            fut = self._pool.submit(self._fetch_and_store, video_id, local_path)
+            self._inflight[video_id] = fut
+
+            def _cleanup(_f: Future) -> None:
+                with self._lock:
+                    if self._inflight.get(video_id) is _f:
+                        del self._inflight[video_id]
+
+            fut.add_done_callback(_cleanup)
+            return fut
+
+    def _fetch_and_store(self, video_id: str, local_path: str | None = None) -> Path:
+        if self._closed:
+            raise RuntimeError("cache_closed")
+        existing = self.find_cached(video_id, local_path)
+        if existing:
+            return existing
+        if not is_youtube_id(video_id):
+            raise FileNotFoundError(f"unsupported_or_missing_track:{video_id}")
+
+        self._emit({"event": "cacheStatus", "videoId": video_id, "state": "downloading"})
+        stem = _safe_stem(video_id)
+        part = self.cache_dir / f"{stem}.{os.getpid()}.{threading.get_ident()}.part"
+
+        try:
+            url = self._resolve_stream_url(video_id)
+            ext = self._download_url(url, part) if url else ""
+            if not ext or not part.is_file() or part.stat().st_size < 4096:
+                if part.exists():
+                    part.unlink(missing_ok=True)
+                ext = self._download_via_ytdlp(video_id, part)
+            if not part.is_file() or part.stat().st_size < 4096:
+                raise RuntimeError("empty_audio_download")
+
+            final = self.cache_dir / f"{stem}{ext}"
+            os.replace(part, final)
+            self._evict_lru()
+            self._emit({
+                "event": "cacheStatus",
+                "videoId": video_id,
+                "state": "ready",
+                "bytes": final.stat().st_size,
+            })
+            return final
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            self._emit({
+                "event": "cacheStatus",
+                "videoId": video_id,
+                "state": "error",
+                "error": str(exc)[:120],
+            })
+            raise
+
+    def _resolve_stream_url(self, video_id: str) -> str | None:
+        """Resolve signed stream URL using ii-p3drovfx's own worker (--audio / --audio-signed)."""
+        if not self.worker_script.is_file():
+            return None
+        for flag in ("--audio", "--audio-signed"):
+            try:
+                proc = subprocess.run(
+                    [str(self.worker_script), flag, video_id],
+                    capture_output=True,
+                    text=True,
+                    timeout=22,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout:
+                    first = proc.stdout.splitlines()[0].strip()
+                    if first.startswith("http://") or first.startswith("https://"):
+                        return first
+            except Exception:
+                continue
+        return None
+
+    def _download_url(self, url: str, dest: Path) -> str:
+        """Stream-download a resolved YouTube audio URL into dest."""
+        req = urllib.request.Request(url, headers={"User-Agent": _UA})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                ext = ".m4a" if "mp4" in ctype or "m4a" in ctype else ".webm"
+                with open(dest, "wb") as out:
+                    while True:
+                        if self._closed:
+                            raise RuntimeError("cache_closed")
+                        chunk = resp.read(131072)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                return ext
+        except Exception:
+            return ""
+
+    def _download_via_ytdlp(self, video_id: str, dest_part: Path) -> str:
+        """Fallback direct download via yt-dlp when raw HTTP URL fails or expires."""
+        ytdlp = shutil.which("yt-dlp")
+        if not ytdlp:
+            raise RuntimeError("yt_dlp_missing")
+        tmpl = str(dest_part) + ".%(ext)s"
+        env = os.environ.copy()
+        env.setdefault("NODE_OPTIONS", "--max-old-space-size=384 --max-semi-space-size=4")
+        cmd = [
+            ytdlp,
+            "--ignore-config",
+            "--no-playlist",
+            "--no-warnings",
+            "--no-part",
+            "--js-runtimes", "node",
+            "--socket-timeout", "10",
+            "--retries", "2",
+            "-f", "ba[ext=webm]/ba[ext=m4a]/ba/b",
+            "-o", tmpl,
+            f"https://www.youtube.com/watch?v={video_id}",
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"ytdlp_failed:{proc.returncode}")
+        prefix = dest_part.name + "."
+        for f in self.cache_dir.iterdir():
+            if f.name.startswith(prefix) and f.is_file() and f.stat().st_size > 4096:
+                ext = f.suffix.lower()
+                if ext not in _AUDIO_EXTS:
+                    ext = ".webm"
+                os.replace(f, dest_part)
+                return ext
+        raise RuntimeError("ytdlp_no_output")
+
+    def _evict_lru(self) -> None:
+        """Enforce 2.0 GB LRU disk budget."""
+        try:
+            files = []
+            total = 0
+            for f in self.cache_dir.iterdir():
+                if not f.is_file() or f.suffix == ".part":
+                    continue
+                st = f.stat()
+                total += st.st_size
+                files.append((st.st_mtime, st.st_size, f))
+            if total <= self.max_bytes:
+                return
+            files.sort(key=lambda x: x[0])  # oldest touched first
+            target = int(self.max_bytes * 0.88)
+            for _mtime, sz, f in files:
+                if total <= target:
+                    break
+                try:
+                    f.unlink(missing_ok=True)
+                    total -= sz
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    def stats(self) -> dict:
+        total = 0
+        count = 0
+        try:
+            for f in self.cache_dir.iterdir():
+                if f.is_file() and f.suffix != ".part":
+                    total += f.stat().st_size
+                    count += 1
+        except OSError:
+            pass
+        return {
+            "dir": str(self.cache_dir),
+            "files": count,
+            "bytes": total,
+            "maxBytes": self.max_bytes,
+            "usedRatio": round(total / max(1, self.max_bytes), 4),
+        }
+
+    def clear_stale_parts(self) -> None:
+        now = time.time()
+        try:
+            for f in self.cache_dir.iterdir():
+                if f.is_file() and ".part" in f.name and now - f.stat().st_mtime > 300:
+                    f.unlink(missing_ok=True)
+        except OSError:
+            pass

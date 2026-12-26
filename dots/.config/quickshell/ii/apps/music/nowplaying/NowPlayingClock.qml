@@ -6,25 +6,35 @@ import qs.music
 Item {
     id: root
     property bool active: true
-    property real ms: MusicPlayer.positionMs
+    property real ms: 0
     property real base: 0
-    property real stamp: 0
+    property double stamp: 0
     visible: false
 
+    function hardSync(): void {
+        const pos = Math.max(0, Number(MusicPlayer.positionMs) || 0);
+        root.base = pos;
+        root.stamp = Date.now();
+        root.ms = pos;
+    }
+
     function sync(): void {
-        root.base = MusicPlayer.positionMs;
+        const pos = Math.max(0, Number(MusicPlayer.positionMs) || 0);
+        root.base = pos;
         root.stamp = Date.now();
         // A tick a little behind what is shown is the clock's own drift, not a seek.
         const behind = root.ms - root.base;
         if (!MusicPlayer.isPlaying || behind < 0 || behind > 700) root.ms = root.base;
     }
-    Component.onCompleted: root.sync()
-    onActiveChanged: root.sync()
+
+    Component.onCompleted: root.hardSync()
+    onActiveChanged: if (root.active) root.hardSync()
     Connections {
         target: MusicPlayer
         function onPositionMsChanged() { root.sync(); }
         function onIsPlayingChanged() { root.sync(); }
-        function onSeekRequested() { root.ms = MusicPlayer.positionMs; root.sync(); }
+        function onCurrentChanged() { root.hardSync(); }
+        function onSeekRequested() { root.hardSync(); }
     }
     Timer {
         interval: 50
@@ -32,7 +42,10 @@ Item {
         running: root.active && MusicPlayer.isPlaying && MusicPlayer.windowVisible
         onTriggered: {
             // No report for a while (buffering, a dead worker): stop rather than run ahead.
-            const next = Math.min(MusicPlayer.durationMs, root.base + Math.min(1500, Date.now() - root.stamp));
+            const rate = MusicMix.active ? Math.max(0.5, MusicMix.playbackRate) : Math.max(0.5, MusicPlayer.speed);
+            const elapsed = Math.min(1500, Math.max(0, Date.now() - root.stamp)) * rate;
+            const rawNext = root.base + elapsed;
+            const next = MusicPlayer.durationMs > 0 ? Math.min(MusicPlayer.durationMs, rawNext) : rawNext;
             if (next > root.ms) root.ms = next;
         }
     }

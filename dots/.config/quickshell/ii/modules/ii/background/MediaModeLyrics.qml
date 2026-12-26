@@ -7,7 +7,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 
-// Focused five-row lyrics presentation used exclusively by the background Media Mode.
+// Focused five-row lyrics presentation used by Classic / Cover / Curtain Now Playing.
 // Blur follows physical distance from the viewport center, keeping retargets coherent.
 // Row motion follows PixelPlayer's animated lyrics: cubic parallax, and a verse change
 // that ripples through the rows as a slow chain with a soft bounce.
@@ -76,25 +76,27 @@ Item {
     readonly property int translationFontSize: Math.round(layoutFontSize * 0.72)
     readonly property int maximumTranslationLines: 3
     readonly property real bilingualRowHeight: !root.translations ? 0
-        : Math.ceil(originalMetrics.lineSpacing) * maximumLyricLines
-            + Math.ceil(translationMetrics.lineSpacing) * maximumTranslationLines
-            + Appearance.sizes.elevationMargin * 2
+        : Math.ceil(originalMetrics.lineSpacing * 1.12) * maximumLyricLines
+            + Math.ceil(translationMetrics.lineSpacing * 1.18) * maximumTranslationLines
+            + Math.max(8, Appearance.sizes.elevationMargin) * 3 + 22
     // Vertical spacing with compact, elegant rhythm for both single and multi-line lyrics.
     readonly property real rowHeight: {
         if (root.rowHeightOverride > 0) return root.rowHeightOverride;
-        if (root.height <= 0) return layoutFontSize * 2.4;
+        if (root.height <= 0) return Math.max(bilingualRowHeight, layoutFontSize * 2.4);
         const target = (height / visibleLineCount) * (root.height < 460 ? 1.18 : 0.95);
-        return Math.max(bilingualRowHeight, layoutFontSize * 2.2, Math.min(layoutFontSize * 3.6, target));
+        return Math.max(bilingualRowHeight, layoutFontSize * 2.35, Math.min(layoutFontSize * 3.6, target));
     }
     FontMetrics {
         id: originalMetrics
         font.family: Appearance.font.family.main
         font.pixelSize: root.layoutFontSize
+        font.weight: Font.Bold
     }
     FontMetrics {
         id: translationMetrics
         font.family: Appearance.font.family.main
         font.pixelSize: root.translationFontSize
+        font.weight: Font.DemiBold
     }
 
     readonly property real viewportEdgePadding: Math.max(0, height / 2 - rowHeight / 2)
@@ -557,7 +559,9 @@ Item {
 
         if (!root.hasCurrentLine) {
             root.settleRows();
-            lyricsList.contentY = lyricsList.originY;
+            // Never snap back to contentY = 0 mid-song on a transient index blip!
+            if (LyricsService.syncedLines.length === 0 || LyricsService.syncPosition <= 1.5)
+                lyricsList.contentY = lyricsList.originY;
             return;
         }
 
@@ -786,13 +790,7 @@ Item {
                 lyricRow.chainOffset = 0;
             }
 
-            function seekAt(localY) {
-        const idx = lyricsList.indexAt(lyricsList.width / 2, lyricsList.contentY + localY);
-        if (idx >= 0)
-            LyricsService.changeDurationToIndex(idx);
-    }
-
-    Component.onCompleted: {
+            Component.onCompleted: {
                 if (root.chainActive)
                     beginChain();
             }
@@ -852,11 +850,9 @@ Item {
 
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
-                    anchors.rightMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
-                    spacing: Appearance.sizes.elevationMargin / 2
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(80, Math.min(parent.width - (root.nearBlurRadius + Appearance.font.pixelSize.normal) * 2, 560))
+                    spacing: Math.max(8, Appearance.sizes.elevationMargin)
 
                     StyledText {
                         visible: !lyricRow.isMixedBg
@@ -872,6 +868,8 @@ Item {
                         // Layout always uses the focused metrics. A real transform supplies
                         // the visual size transition without relayout or integer pixel steps.
                         font.pixelSize: lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize
+                        lineHeightMode: Text.ProportionalHeight
+                        lineHeight: 1.12
                         font.variableAxes: ({
                             "wght": lyricRow.isPureBg ? Math.max(400, lyricRow.weightAxis - 100) : lyricRow.weightAxis,
                             "wdth": 100,
@@ -891,7 +889,7 @@ Item {
                     Column {
                         visible: lyricRow.isMixedBg
                         width: parent.width
-                        spacing: 2
+                        spacing: 4
 
                         StyledText {
                             width: parent.width
@@ -900,6 +898,8 @@ Item {
                             color: lyricRow.mainTextColor
                             font.family: Appearance.font.family.main
                             font.pixelSize: Math.round(root.layoutFontSize * 0.92)
+                            lineHeightMode: Text.ProportionalHeight
+                            lineHeight: 1.12
                             font.variableAxes: ({
                                 "wght": lyricRow.weightAxis,
                                 "wdth": 100,
@@ -920,6 +920,8 @@ Item {
                             color: lyricRow.bgTextColor
                             font.family: Appearance.font.family.main
                             font.pixelSize: Math.round(root.layoutFontSize * 0.78)
+                            lineHeightMode: Text.ProportionalHeight
+                            lineHeight: 1.15
                             font.variableAxes: ({
                                 "wght": Math.max(400, lyricRow.weightAxis - 100),
                                 "wdth": 100,
@@ -942,6 +944,8 @@ Item {
                         color: root.dimTextColor
                         font.family: Appearance.font.family.main
                         font.pixelSize: root.translationFontSize
+                        lineHeightMode: Text.ProportionalHeight
+                        lineHeight: 1.18
                         font.variableAxes: ({
                             "wght": Math.max(400, lyricRow.weightAxis - (lyricRow.isPureBg ? 100 : 50)),
                             "wdth": 100,

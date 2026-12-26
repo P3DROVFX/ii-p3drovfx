@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.services
 import qs.music
+import "../MusicMixLogic.js" as MixLogic
 
 // 11 Playlist / 12 Álbum (§9.12, §9.13): one component, `album` switches the hero and list.
 // Edit actions appear only once playlistPermissions says canEdit (never shown then hidden).
@@ -45,8 +46,22 @@ MusicPage {
     MusicLoadAll { query: query; active: root.sort !== "order" }
 
     readonly property var raw: query.items
+    readonly property string mixPlaylistId: !root.album ? (root.collectionId || "") : ""
+    readonly property bool mixEnabled: root.mixPlaylistId.length > 0 && MusicMix.isMixEnabled(root.mixPlaylistId)
+    onMixPlaylistIdChanged: if (root.mixPlaylistId) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
+    onRawChanged: if (root.mixPlaylistId && root.raw.length > 0) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
+    function playFromIndex(idx: int): void {
+        if (root.mixEnabled)
+            MusicPlayer.playMixedCollection(root.mixPlaylistId, root.tracks, idx, root.title, "playlist");
+        else
+            MusicPlayer.playCollection(root.tracks, idx, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation());
+    }
     readonly property var tracks: {
-        const list = raw.slice();
+        void MusicMix.stateVersion;
+        const base = (!root.album && root.sort === "order" && root.mixEnabled)
+            ? MusicMix.orderedTracks(root.mixPlaylistId, raw)
+            : raw.slice();
+        const list = base.slice();
         if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
         else if (sort === "artist") list.sort((a, b) => ((a.artists || [])[0] || "").localeCompare((b.artists || [])[0] || ""));
         return list;
@@ -149,20 +164,45 @@ MusicPage {
     }
 
     listRows: query.ok ? root.tracks : []
-    delegate: MusicTrackRow {
+    delegate: Column {
+        id: rowWrap
         readonly property var modelData: root.rowData[index] ?? ({})
+        readonly property var nextTrack: (index + 1 < root.tracks.length) ? root.tracks[index + 1] : null
+        readonly property var mixAnalysis: {
+            void MusicMix.analysisVersion;
+            return (root.mixEnabled && modelData?.videoId) ? MusicMix.analysisOf(modelData.videoId) : null;
+        }
         required property int index
         width: root.listWidth
-        item: modelData
-        itemIndex: index
-        count: root.tracks.length
-        numbered: true
-        showCover: !root.album
-        showAlbum: !root.album
-        badge: root.sort === "order" && root.duplicates[index] ? Translation.tr("Duplicated") : ""
-        menuContext: root.own ? "playlistOwn" : "track"
-        menuExtra: root.own ? { ownPlaylistId: root.collectionId, ownPlaylistTitle: root.title } : null
-        onActivated: MusicPlayer.playCollection(root.tracks, index, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
+        spacing: 0
+
+        MusicTrackRow {
+            width: parent.width
+            item: rowWrap.modelData
+            itemIndex: rowWrap.index
+            count: root.tracks.length
+            numbered: true
+            showCover: !root.album
+            showAlbum: !root.album
+            mixMode: root.mixEnabled
+            mixBpm: MixLogic.formatBpm(rowWrap.mixAnalysis?.bpm)
+            mixCamelot: rowWrap.mixAnalysis?.camelot || ""
+            badge: root.sort === "order" && root.duplicates[rowWrap.index] ? Translation.tr("Duplicated") : ""
+            menuContext: root.own ? "playlistOwn" : "track"
+            menuExtra: root.own ? { ownPlaylistId: root.collectionId, ownPlaylistTitle: root.title } : null
+            onActivated: root.playFromIndex(rowWrap.index)
+        }
+
+        Loader {
+            width: parent.width
+            active: root.mixEnabled && rowWrap.nextTrack !== null
+            visible: active
+            sourceComponent: MusicTransitionPill {
+                playlistId: root.mixPlaylistId
+                fromTrack: rowWrap.modelData
+                toTrack: rowWrap.nextTrack
+            }
+        }
     }
 
     // Fixed sidebar: parented to the view itself (not its content item), so it stays put.
@@ -327,7 +367,15 @@ MusicPage {
                             iconPx: MusicStyle.iconXL
                             symbol: "play_arrow"
                             label: Translation.tr("Play")
-                            onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
+                            onClicked: root.playFromIndex(0)
+                        }
+                        MusicIconButton {
+                            visible: !root.album && root.raw.length > 1
+                            kind: root.mixEnabled ? "filled" : "tonal"
+                            size: MusicStyle.collectionActionSize
+                            symbol: "graphic_eq"
+                            label: root.mixEnabled ? Translation.tr("Mix activo") : Translation.tr("Mixear")
+                            onClicked: MusicMix.toggleMix(root.mixPlaylistId, root.raw)
                         }
                         MusicIconButton {
                             visible: root.raw.length > 1 && MusicStore.caps.shuffle
@@ -406,7 +454,7 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "play_arrow"
                 label: Translation.tr("Play")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
+                onClicked: root.playFromIndex(0)
             }
             MusicButton {
                 visible: !hero.narrow && root.album && root.raw.length > 1 && MusicStore.caps.shuffle
@@ -640,7 +688,20 @@ MusicPage {
                 font.pixelSize: MusicStyle.textSmallSize
             }
         }
-        Item { width: 1; height: MusicStyle.gap }
+        Item { width: 1; height: MusicStyle.gapSmall }
+        MusicMixBar {
+            width: parent.width
+            visible: !root.album && query.ok && root.raw.length > 1
+            playlistId: root.mixPlaylistId
+            playlistTitle: root.title
+            tracks: root.raw
+            compact: root.listWidth < 540
+        }
+        Item {
+            width: 1
+            height: MusicStyle.gap
+            visible: !root.album && query.ok && root.raw.length > 1
+        }
         MusicQueryState {
             width: parent.width
             query: query

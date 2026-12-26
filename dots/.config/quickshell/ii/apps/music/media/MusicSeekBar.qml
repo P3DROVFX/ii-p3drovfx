@@ -21,11 +21,22 @@ Item {
     property real strokeWidth: root.flat ? MusicStyle.playerSeekFlatStroke : MusicStyle.playerSeekStroke
     property real wavelength: MusicStyle.playerSeekWavelength
     property real amplitude: root.flat ? 0 : MusicStyle.playerSeekAmplitude
+    // Optional scheduled DJ mix start marker (in ms); -1 disables indicator cleanly.
+    property real mixMarkerMs: -1
+    property real mixDurationMs: 0
 
     property bool scrubbing: false
     property real scrubRatio: 0
 
     readonly property bool hasDuration: root.durationMs > 0
+    readonly property bool hasMixMarker: root.hasDuration
+        && root.mixMarkerMs >= 0
+        && root.mixMarkerMs < root.durationMs - 100
+    readonly property real mixStartRatio: root.hasMixMarker
+        ? Math.max(0, Math.min(1, root.mixMarkerMs / root.durationMs)) : -1
+    readonly property real mixEndRatio: root.hasMixMarker && root.mixDurationMs > 0
+        ? Math.max(root.mixStartRatio, Math.min(1, (root.mixMarkerMs + root.mixDurationMs) / root.durationMs))
+        : root.mixStartRatio
     readonly property real ratio: root.scrubbing
         ? root.scrubRatio
         : (root.hasDuration ? Math.max(0, Math.min(1, root.positionMs / root.durationMs)) : 0)
@@ -120,6 +131,28 @@ Item {
         }
     }
 
+    // Subtle scheduled DJ Mix zone + start cue tick (visible only when a non-bypass mix is armed)
+    Rectangle {
+        visible: root.hasMixMarker && (root.mixEndRatio - root.mixStartRatio) > 0.004
+        x: root.width * root.mixStartRatio
+        width: Math.max(2, root.width * (root.mixEndRatio - root.mixStartRatio))
+        anchors.verticalCenter: parent.verticalCenter
+        height: root.flat ? root.strokeWidth : Math.max(4, root.strokeWidth + 1)
+        radius: height / 2
+        color: Qt.rgba(root.indicatorColor.r, root.indicatorColor.g, root.indicatorColor.b, root.flat ? 0.34 : 0.24)
+    }
+
+    Rectangle {
+        visible: root.hasMixMarker
+        x: Math.max(0, Math.min(root.width - width, root.width * root.mixStartRatio - width / 2))
+        anchors.verticalCenter: parent.verticalCenter
+        width: 2
+        height: root.flat ? Math.max(6, root.strokeWidth + 4) : Math.min(root.height - 2, 12)
+        radius: 1
+        color: root.indicatorColor
+        opacity: 0.88
+    }
+
     MouseArea {
         id: seekArea
         anchors.fill: parent
@@ -153,7 +186,9 @@ Item {
 
     MusicToolTip {
         requireOverlay: false
-        text: MusicStyle.formatTime(root.displayMs)
+        text: (root.hasMixMarker && root.displayMs >= root.mixMarkerMs)
+            ? (MusicStyle.formatTime(root.displayMs) + " · Mix")
+            : MusicStyle.formatTime(root.displayMs)
         alternativeVisibleCondition: root.scrubbing
         extraVisibleCondition: false
     }

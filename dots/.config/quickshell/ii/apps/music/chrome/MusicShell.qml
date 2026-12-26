@@ -135,10 +135,12 @@ Rectangle {
 
     // Rastreia botões laterais do mouse e cliques sem roubar cursorShape dos filhos (§11.1)
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.BackButton
         onTapped: MusicNav.back()
     }
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.ForwardButton
         onTapped: MusicNav.forward()
     }
@@ -178,7 +180,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Space"
-        enabled: !root.isTextInputFocused
+        enabled: !root.isTextInputFocused && !MusicMix.editorOpen
         onActivated: MusicPlayer.togglePlay()
     }
     Shortcut {
@@ -217,7 +219,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: MusicSelection.active && !root.isTextInputFocused && !MusicStore.ambientOpen
+        enabled: MusicSelection.active && !root.isTextInputFocused && !MusicStore.ambientOpen && !MusicMix.editorOpen
         onActivated: MusicSelection.clear()
     }
     Shortcut {
@@ -227,7 +229,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: MusicStore.ambientOpen
+        enabled: MusicStore.ambientOpen && !MusicMix.editorOpen
         onActivated: MusicStore.ambientOpen = false
     }
     Shortcut {
@@ -929,6 +931,30 @@ Rectangle {
         function onAddFolderRequested() {
             root.pickMusicFolder();
         }
+    }
+
+    Loader {
+        id: mixEditorLoader
+        anchors.fill: parent
+        z: 45
+        active: MusicMix.editorOpen
+        sourceComponent: MusicMixEditor {}
+    }
+
+    Loader {
+        id: djDeckLoader
+        anchors.fill: parent
+        z: 44
+        active: MusicMix.djDeckOpen
+        sourceComponent: MusicDjDeck {}
+    }
+
+    Loader {
+        id: reorderPreviewLoader
+        anchors.fill: parent
+        z: 46
+        active: MusicMix.reorderPreviewOpen
+        sourceComponent: MusicReorderPreview {}
     }
 
     MusicDialog {
