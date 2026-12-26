@@ -950,6 +950,10 @@ QtObject {
         let nextPaneState = null;
         store._updatePane(p => {
             const merged = Object.assign({}, p, patch);
+            if (patch.query !== undefined && String(patch.query ?? "").trim() !== String(p.query ?? "").trim()) {
+                merged.sel = [];
+                merged.anchor = "";
+            }
             targetLoc = merged.history[merged.idx] ?? "";
             nextPaneState = merged;
             return merged;
