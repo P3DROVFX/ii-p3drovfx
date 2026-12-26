@@ -419,10 +419,12 @@ Singleton {
         command: ["bash", "-c",
             "detect_nvidia() { " +
             "  if command -v nvidia-smi >/dev/null 2>&1; then " +
-            "    name=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n1); " +
-            "    if [ -n \"$name\" ]; then echo \"NVIDIA|$name\"; return 0; fi; " +
-            "    if lspci 2>/dev/null | grep -iq nvidia; then " +
-            "      model=$(lspci 2>/dev/null | grep -i -m1 nvidia | sed 's/.*: //'); " +
+            "    if out=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null); then " +
+            "      name=$(printf '%s\\n' \"$out\" | head -n1); " +
+            "      if [ -n \"$name\" ] && ! printf '%s' \"$name\" | grep -qi 'failed'; then echo \"NVIDIA|$name\"; return 0; fi; " +
+            "    fi; " +
+            "    if lspci 2>/dev/null | grep -i 'vga\\|3d\\|display' | grep -iq nvidia; then " +
+            "      model=$(lspci 2>/dev/null | grep -i 'vga\\|3d\\|display' | grep -i -m1 nvidia | sed 's/.*: //'); " +
             "      echo \"NVIDIA|$model\"; return 0; " +
             "    fi; " +
             "  fi; return 1; " +
