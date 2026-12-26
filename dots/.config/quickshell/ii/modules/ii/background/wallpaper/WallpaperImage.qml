@@ -1016,6 +1016,8 @@ Item {
                 // parallax are outer transforms: the wallpaper texture stays clean
                 // while the shader moves its screen-space cutout over that texture.
                 layer.enabled: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook || wallpaperImageRoot.materialShapeDirectMask
+                // The lock zoom resamples the finished blur at fractional scales.
+                layer.smooth: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook
                 layer.effect: wallpaperImageRoot.materialShapeDirectMask ? materialWallpaperMaskEffect : null
                 width: wallpaperPlanes.wallpaperW
                 height: wallpaperPlanes.wallpaperH

@@ -1,5 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import Qt5Compat.GraphicalEffects
 import qs
 import qs.services
 import qs.modules.common
@@ -108,6 +108,30 @@ Item {
         }
     }
 
+    // Keep both axes on the same texel grid. At normal lock radii these two
+    // half-size FP16 targets together cost as much as one full-size RGBA8
+    // target. At low radii preserve the wallpaper detail at native resolution.
+    readonly property bool reduced: configuredBlurRadius >= 8
+    readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
+    readonly property real gridScale: reduced ? 0.5 : pixelRatio
+    readonly property size gridSize: Qt.size(Math.max(1, Math.round(width * gridScale)),
+                                             Math.max(1, Math.round(height * gridScale)))
+    readonly property real gridRadius: configuredBlurRadius * gridScale / pixelRatio
+
+    component GaussianPass: ShaderEffect {
+        anchors.fill: parent
+        required property Item source
+        required property vector2d texelStep
+        readonly property real radius: lockBlurRoot.gridRadius
+        fragmentShader: Qt.resolvedUrl("../shaders/lockGaussian.frag.qsb")
+        visible: false
+        blending: false
+        layer.enabled: lockBlurRoot.configuredBlurRadius > 0
+        layer.textureSize: lockBlurRoot.gridSize
+        layer.smooth: true
+        layer.format: lockBlurRoot.reduced ? ShaderEffectSource.RGBA16F : ShaderEffectSource.RGBA8
+    }
+
     Loader {
         id: blurLoader
         active: (Config.options.lock.blur.enable || GlobalStates.scratchpadEmptyOverlayActive) && lockBlurRoot.sourceReady && !lockBlurRoot.reloadRequested
@@ -129,32 +153,38 @@ Item {
             anchors.fill: parent
             clip: true
 
-            // MultiEffect's reduced blur levels are upsampled for large radii and can expose
-            // their tile boundaries on a monitor-sized source. Capture the wallpaper at the exact
-            // screen bounds and use the true GaussianBlur implementation. With transparentBorder
-            // disabled below, the kernel clamps to the real edge pixels instead of sampling the
-            // transparent area outside the source and exposing the sharp wallpaper underneath.
             ShaderEffectSource {
                 id: blurSource
                 anchors.fill: parent
-                sourceItem: lockBlurRoot.sourceItem
-                textureSize: Qt.size(Math.max(1, Math.round(width / 2)), Math.max(1, Math.round(height / 2)))
-                live: true
+                sourceItem: lockBlurRoot.configuredBlurRadius > 0 ? lockBlurRoot.sourceItem : null
+                textureSize: lockBlurRoot.gridSize
+                wrapMode: ShaderEffectSource.ClampToEdge
                 smooth: true
                 visible: false
             }
 
-            GaussianBlur {
-                anchors.fill: blurSource
+            GaussianPass {
+                id: horizontal
                 source: blurSource
-                // Never animate the radius: Qt5Compat writes the Gaussian weights into the shader
-                // source, so every radius value is a new shader, and the wallpaper window keeps a
-                // GL pipeline for each until it closes (~35 MiB per lock/unlock). The entrance
-                // fades this blurred copy in over the sharp wallpaper instead.
-                radius: lockBlurRoot.configuredBlurRadius
-                samples: Math.max(3, Math.round(lockBlurRoot.configuredBlurRadius * 2 + 1))
+                texelStep: Qt.vector2d(1 / lockBlurRoot.gridSize.width, 0)
+            }
+
+            GaussianPass {
+                id: vertical
+                source: horizontal
+                texelStep: Qt.vector2d(0, 1 / lockBlurRoot.gridSize.height)
+            }
+
+            // Only the reconstruction runs at display resolution for a wide
+            // blur. Fading this output leaves both Gaussian layers cached.
+            ShaderEffect {
+                anchors.fill: parent
+                visible: lockBlurRoot.configuredBlurRadius > 0
                 opacity: lockBlurRoot.blurProgress
-                transparentBorder: false
+                property Item source: vertical
+                readonly property vector2d gridSize: Qt.vector2d(lockBlurRoot.gridSize.width, lockBlurRoot.gridSize.height)
+                readonly property real reduced: lockBlurRoot.reduced ? 1 : 0
+                fragmentShader: Qt.resolvedUrl("../shaders/lockReconstruct.frag.qsb")
             }
 
             Rectangle {
