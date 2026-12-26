@@ -99,6 +99,15 @@ metapkgs+=(./sdata/dist-arch/illogical-impulse-bibata-modern-classic-bin)
 for i in "${metapkgs[@]}"; do
   metainstallflags="--needed"
   $ask && showfun install-local-pkgbuild || metainstallflags="$metainstallflags --noconfirm"
+  # quickshell-ii-git, built by setup-ii-p3drovfx.sh from the fork's pinned
+  # commit, replaces this legacy package (it conflicts with quickshell and
+  # quickshell-git, which this package also provides). When it is already
+  # installed, rebuilding the legacy pin is redundant and its install step
+  # would clash with the patched Quickshell, so skip it.
+  if [[ $i == */illogical-impulse-quickshell-git ]] && pacman -Qq quickshell-ii-git >/dev/null 2>&1; then
+    printf "${STY_YELLOW}[$0]: Skipping illogical-impulse-quickshell-git: quickshell-ii-git is already installed.${STY_RST}\n"
+    continue
+  fi
   v install-local-pkgbuild "$i" "$metainstallflags"
 done
 
