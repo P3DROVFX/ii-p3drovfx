@@ -36,6 +36,11 @@ Item {
     property bool videoIsDefaultPlayer: false
     property bool musicIsDefaultPlayer: false
     property bool _galleryDefaultMutated: false
+    property bool fileManagerIsDefault: false
+    property bool fileManagerPortalEnabled: false
+    property bool fileManagerHyprKeybind: false
+    property bool fileManagerDefaultBusy: false
+    property string fileManagerDefaultError: ""
     property bool textEditorIsDefaultMarkdown: false
     property bool textEditorShowInLauncher: false
     property bool textEditorDefaultBusy: false
@@ -64,6 +69,7 @@ Item {
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
     readonly property string videoDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/default_player.py`
     readonly property string musicDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ytmusic/default_music.py`
+    readonly property string fileManagerIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/install_system_integration.sh`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
     function refreshFileManagerBranding() {
@@ -217,6 +223,49 @@ Item {
                         console.warn("[OverlaysConfig] Default music player:", res.error);
                 } catch (e) {}
             }
+        }
+    }
+
+    function toggleFileManagerDefault() {
+        if (fileManagerIntegProc.running)
+            return;
+        overlaysConfigRoot.fileManagerDefaultBusy = true;
+        overlaysConfigRoot.fileManagerDefaultError = "";
+        const allOn = overlaysConfigRoot.fileManagerIsDefault
+            && overlaysConfigRoot.fileManagerPortalEnabled
+            && overlaysConfigRoot.fileManagerHyprKeybind;
+        fileManagerIntegProc.command = ["bash", overlaysConfigRoot.fileManagerIntegrationScript,
+            allOn ? "disable-all" : "enable-all"];
+        fileManagerIntegProc.running = true;
+    }
+
+    Process {
+        id: fileManagerIntegProc
+        running: true
+        command: ["bash", overlaysConfigRoot.fileManagerIntegrationScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                overlaysConfigRoot.fileManagerDefaultBusy = false;
+                try {
+                    const lines = String(this.text || "").trim().split("\n").filter(Boolean);
+                    const res = JSON.parse(lines[lines.length - 1] || "{}");
+                    const st = (res && typeof res.status === "object" && res.status) ? res.status : res;
+                    if (typeof st.isDefaultFileManager === "boolean")
+                        overlaysConfigRoot.fileManagerIsDefault = st.isDefaultFileManager;
+                    if (typeof st.portalEnabled === "boolean")
+                        overlaysConfigRoot.fileManagerPortalEnabled = st.portalEnabled;
+                    if (typeof st.hyprKeybindEnabled === "boolean")
+                        overlaysConfigRoot.fileManagerHyprKeybind = st.hyprKeybindEnabled;
+                    overlaysConfigRoot.fileManagerDefaultError = res && res.ok === false
+                        ? String(res.error || Translation.tr("Failed to update File Manager defaults."))
+                        : "";
+                } catch (e) {}
+            }
+        }
+        onExited: (code, status) => {
+            overlaysConfigRoot.fileManagerDefaultBusy = false;
+            if (code !== 0 && overlaysConfigRoot.fileManagerDefaultError === "")
+                overlaysConfigRoot.fileManagerDefaultError = Translation.tr("Failed to update File Manager defaults.");
         }
     }
 
@@ -1026,11 +1075,14 @@ Item {
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("File Manager")
                 summary: Translation.tr("Standalone Material 3 Expressive file manager. Runs in its own process and frees all RAM on close.")
+                warning: overlaysConfigRoot.fileManagerDefaultError
                 keys: {
                     const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
-                        && String(row.action ?? "").includes("quickshell:fileManagerOpen"));
+                        && (String(row.action ?? "").includes("quickshell:fileManagerOpen")
+                            || String(row.action ?? "").includes("filemanager/launch.sh")
+                            || String(row.action ?? "").includes("ii-filemanager")));
                     if (!bind)
-                        return [];
+                        return overlaysConfigRoot.fileManagerHyprKeybind ? ["Super", "E"] : [];
                     const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
                     return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
                 }
@@ -1072,6 +1124,26 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Open Hyprland Shortcuts to enable or edit the File Manager keybind.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool allDefault: overlaysConfigRoot.fileManagerIsDefault
+                        && overlaysConfigRoot.fileManagerPortalEnabled
+                        && overlaysConfigRoot.fileManagerHyprKeybind
+                    symbol: allDefault ? "verified" : "folder_special"
+                    label: overlaysConfigRoot.fileManagerDefaultBusy
+                        ? Translation.tr("Updating…")
+                        : (allDefault ? Translation.tr("Default") : Translation.tr("Set as default"))
+                    chosen: allDefault
+                    colContent: fileManagerCard.colOnPlate
+                    colChosen: fileManagerCard.colStrong
+                    colOnChosen: fileManagerCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleFileManagerDefault()
+                    StyledToolTip {
+                        text: allDefault
+                            ? Translation.tr("File Manager is your default for folders, Open/Save dialogs (portal) and Super+E. Click to restore previous defaults.")
+                            : Translation.tr("Set File Manager as default for folders, system file picker dialogs and Super+E.")
                     }
                 }
             }
