@@ -2,12 +2,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import qs.modules.common.video
 import qs.modules.common.widgets
 import qs.services
 import qs.video
+import "../logic/VideoUtils.js" as Utils
 
 StyledFlickable {
     id: root
@@ -21,6 +21,7 @@ StyledFlickable {
     readonly property int activeTrack: root.engine ? Number(root.engine.subtitleTrack || 0) : 0
     readonly property bool hasStyleCap: Boolean(root.caps.subtitleStyle)
     readonly property bool hasTracksCap: Boolean(root.caps.tracks)
+    readonly property bool offSelected: root.activeTrack === 0 || (root.engine && !root.engine.subtitlesVisible)
 
     readonly property var fontChoices: ["", "Sans", "Noto Sans", "Inter", "Roboto", "DejaVu Sans", "Liberation Sans", "Monospace"]
     readonly property var filteredFonts: {
@@ -37,20 +38,22 @@ StyledFlickable {
         { label: Translation.tr("Green"), val: "#A8F0A8" }
     ]
 
-    function _cleanMeta(v: var): string {
-        const s = String(v ?? "").trim();
-        if (!s || /^\d+$/.test(s) || s.toLowerCase() === "und")
-            return "";
-        return s;
+    // Styled subtitles (ASS) ignore every choice below while they keep their own look: choosing one gives that up.
+    function _useChosenStyle(): void {
+        const track = root.tracks.find(t => Number(t?.id ?? 0) === root.activeTrack);
+        if (!VideoStore.opt("subKeepAss") || !/^(ass|ssa)$/i.test(String(track?.codec ?? "")))
+            return;
+        if (root.engine)
+            root.engine.subtitleKeepAss = false;
+        VideoStore.set("subKeepAss", false);
     }
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
+    contentHeight: bodyCol.implicitHeight + 12
 
     ColumnLayout {
         id: bodyCol
         width: root.width
-        spacing: 6
+        spacing: 8
 
         SheetRow {
             visible: !root.hasStyleCap
@@ -62,37 +65,23 @@ StyledFlickable {
             wrapValue: true
         }
 
-        // Load external subtitle
-        SheetRow {
-            Layout.fillWidth: true
-            visible: Boolean(root.caps.externalSubtitles)
-            clickable: true
-            iconName: "upload_file"
-            iconShape: MaterialShape.Shape.Cookie7Sided
-            caption: Translation.tr("External file")
-            valueText: Translation.tr("Load subtitle file…")
-            onClicked: subDialogLoader.active = true
-        }
-
-        // Track list: None + available tracks
-        StyledText {
-            visible: root.hasTracksCap
-            Layout.topMargin: 6
-            text: Translation.tr("Tracks")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
-        }
-
-        SheetRow {
+        TrackSection {
             visible: root.hasTracksCap
             Layout.fillWidth: true
-            clickable: true
-            selected: root.activeTrack === 0 || (root.engine && !root.engine.subtitlesVisible)
-            iconName: "subtitles_off"
-            valueText: Translation.tr("None")
-            onClicked: {
+            sectionTitle: Translation.tr("Tracks")
+            kind: "subtitles"
+            tracks: root.tracks
+            activeTrack: root.activeTrack
+            includeOff: true
+            offSelected: root.offSelected
+            canAddFile: Boolean(root.caps.externalSubtitles)
+            addLabel: Translation.tr("Add file")
+            addFormats: Utils.SUBTITLE_FORMATS
+            onAddFileRequested: {
+                if (root.session?.window?.pickSubtitle)
+                    root.session.window.pickSubtitle();
+            }
+            onOffSelectedRequested: {
                 if (!root.engine)
                     return;
                 root.engine.selectSubtitleTrack(0);
@@ -100,54 +89,24 @@ StyledFlickable {
                 if (root.session)
                     root.session.saveFilePref({ subtitleTrack: 0 });
             }
-        }
-
-        Repeater {
-            model: root.hasTracksCap ? root.tracks : []
-
-            SheetRow {
-                required property var modelData
-                required property int index
-                readonly property int tid: Number(modelData?.id ?? 0)
-                readonly property string lang: root._cleanMeta(modelData?.lang)
-                readonly property string tTitle: root._cleanMeta(modelData?.title)
-                readonly property string codec: root._cleanMeta(modelData?.codec)
-                readonly property bool isExt: Boolean(modelData?.external)
-                readonly property string langName: lang ? VideoStyle.languageName(lang) : ""
-                readonly property string displayTitle: langName || tTitle || Translation.tr("Track %1").arg(tid > 0 ? tid : (index + 1))
-                readonly property string subLine: {
-                    const parts = [];
-                    if (tTitle && tTitle.toLowerCase() !== lang.toLowerCase() && tTitle.toLowerCase() !== langName.toLowerCase())
-                        parts.push(tTitle);
-                    if (codec)
-                        parts.push(codec.toUpperCase());
-                    if (isExt)
-                        parts.push(Translation.tr("External"));
-                    return parts.join(" · ");
-                }
-
-                Layout.fillWidth: true
-                clickable: true
-                selected: root.activeTrack === tid && root.engine && root.engine.subtitlesVisible
-                iconName: "subtitles"
-                valueText: displayTitle
-                subText: subLine
-                onClicked: {
-                    if (!root.engine)
-                        return;
-                    root.engine.selectSubtitleTrack(tid);
-                    root.engine.subtitlesVisible = true;
-                    if (root.session)
-                        root.session.saveFilePref({ subtitleTrack: tid });
-                }
+            onTrackSelected: tid => {
+                if (!root.engine)
+                    return;
+                root.engine.selectSubtitleTrack(tid);
+                root.engine.subtitlesVisible = true;
+                if (root.session)
+                    root.session.saveFilePref({ subtitleTrack: tid });
             }
         }
 
-        // Sync delay
+        SheetLabel {
+            visible: root.hasStyleCap
+            text: Translation.tr("Adjustments")
+        }
+
         SheetStepper {
             visible: root.hasStyleCap
             Layout.fillWidth: true
-            Layout.topMargin: 6
             iconName: "schedule"
             label: Translation.tr("Sync delay")
             value: root.engine ? Number(root.engine.subtitleDelay || 0) : 0
@@ -169,7 +128,6 @@ StyledFlickable {
             }
         }
 
-        // Style controls (libmpv only)
         SheetSlider {
             visible: root.hasStyleCap
             Layout.fillWidth: true
@@ -225,6 +183,7 @@ StyledFlickable {
             suffix: " px"
             onValueEdited: v => {
                 const c = Math.max(0, Math.min(10, v));
+                root._useChosenStyle();
                 if (root.engine) root.engine.subtitleOutline = c;
                 VideoStore.set("subOutline", c);
             }
@@ -234,19 +193,14 @@ StyledFlickable {
             }
         }
 
-        // Font family selector
         ColumnLayout {
             visible: root.hasStyleCap
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 6
 
-            StyledText {
+            SheetLabel {
                 text: Translation.tr("Font family")
-                font.family: VideoStyle.family
-                font.pixelSize: 12
-                font.variableAxes: VideoStyle.axesStrong
-                color: VideoStyle.colSubtext
             }
 
             Rectangle {
@@ -291,6 +245,7 @@ StyledFlickable {
                         label: modelData || Translation.tr("Default")
                         selected: String(VideoStore.opt("subFont") || "") === modelData
                         onClicked: {
+                            root._useChosenStyle();
                             if (root.engine) root.engine.subtitleFont = modelData;
                             VideoStore.set("subFont", modelData);
                         }
@@ -299,19 +254,14 @@ StyledFlickable {
             }
         }
 
-        // Colour swatches
         ColumnLayout {
             visible: root.hasStyleCap
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 6
 
-            StyledText {
+            SheetLabel {
                 text: Translation.tr("Text colour")
-                font.family: VideoStyle.family
-                font.pixelSize: 12
-                font.variableAxes: VideoStyle.axesStrong
-                color: VideoStyle.colSubtext
             }
 
             Flow {
@@ -326,6 +276,7 @@ StyledFlickable {
                         label: modelData.label
                         selected: String(VideoStore.opt("subColor") || "").toUpperCase() === modelData.val
                         onClicked: {
+                            root._useChosenStyle();
                             if (root.engine) root.engine.subtitleColor = modelData.val;
                             VideoStore.set("subColor", modelData.val);
                         }
@@ -341,6 +292,8 @@ StyledFlickable {
             label: Translation.tr("Background box")
             active: String(VideoStore.opt("subBackground") || "").length > 0
             onValueToggled: on => {
+                if (on)
+                    root._useChosenStyle();
                 const bg = on ? "#99000000" : "";
                 if (root.engine) root.engine.subtitleBackground = bg || "transparent";
                 VideoStore.set("subBackground", bg);
@@ -357,31 +310,6 @@ StyledFlickable {
                 if (root.engine) root.engine.subtitleKeepAss = on;
                 VideoStore.set("subKeepAss", on);
             }
-        }
-    }
-
-    Loader {
-        id: subDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            title: Translation.tr("Load subtitle")
-            nameFilters: ["Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.idx)", "All files (*)"]
-            onAccepted: {
-                const s = String(selectedFile || "");
-                let p = s;
-                if (s.indexOf("file://") === 0) {
-                    try {
-                        p = decodeURIComponent(s.slice(7));
-                    } catch (e) {
-                        p = s.slice(7);
-                    }
-                }
-                if (p && root.session)
-                    root.session.loadSubtitleFile(p);
-                subDialogLoader.active = false;
-            }
-            onRejected: subDialogLoader.active = false
-            Component.onCompleted: open()
         }
     }
 }

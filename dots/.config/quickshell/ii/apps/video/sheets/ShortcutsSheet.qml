@@ -13,8 +13,7 @@ StyledFlickable {
     property var session: null
     readonly property var groups: Shortcuts.list()
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
+    contentHeight: bodyCol.implicitHeight + 8
 
     ColumnLayout {
         id: bodyCol

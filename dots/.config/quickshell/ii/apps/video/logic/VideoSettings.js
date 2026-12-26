@@ -17,7 +17,7 @@ var DEFAULTS = {
     siblings: true,
     hwdec: "auto",
     gpu: "auto",
-    quality: "balanced",
+    quality: "high",
     fillMode: "fit",
     backend: "auto",
     audioLang: "",
@@ -57,7 +57,7 @@ var ENUMS = {
     backend: ["auto", "qt"],
     gpu: ["auto", "system"],
     fillMode: ["fit", "fill", "stretch", "original"],
-    quality: ["fast", "balanced", "high"],
+    quality: ["high", "fast"],
     progressStyle: ["wavy", "flat"],
     sort: ["recent", "name", "duration", "size", "folder"]
 };

@@ -131,19 +131,35 @@ Item {
 
     Behavior on trackH {
         enabled: !VideoStyle.reducedMotion
-        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: VideoStyle.durationFast
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveFast
+        }
     }
     Behavior on handleW {
         enabled: !VideoStyle.reducedMotion
-        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: VideoStyle.durationSmall
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveSmall
+        }
     }
     Behavior on handleH {
         enabled: !VideoStyle.reducedMotion
-        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: VideoStyle.durationSmall
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveSmall
+        }
     }
     Behavior on waveAmp {
         enabled: !VideoStyle.reducedMotion
-        NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: VideoStyle.durationDefault
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveDefault
+        }
     }
 
     // Subtle focus plate (no border/ring)
@@ -351,12 +367,24 @@ Item {
     }
 
     // Hover bubble with time, optional chapter title, and optional lazy SeekPreview
+    readonly property bool _bubbleWanted: (root.hovered || root.dragging) && root.duration > 0
+    property real _bubbleProgress: root._bubbleWanted ? 1.0 : 0.0
+    Behavior on _bubbleProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root._bubbleWanted ? VideoStyle.durationFast : Math.max(0, Math.round(VideoStyle.durationFast * 0.8))
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root._bubbleWanted ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+
     Loader {
         id: bubbleLoader
-        active: (root.hovered || root.dragging) && root.duration > 0
+        active: root._bubbleWanted || root._bubbleProgress > 0.01
         z: 10
         sourceComponent: Rectangle {
             id: bubble
+            property bool _ready: false
             readonly property bool previewEnabled: root.showPreview && root.previewIsLocal && root.duration > 0 && VideoEngineSetup.state === "ready"
             readonly property real previewW: 224
             readonly property real previewH: Math.max(84, Math.min(240, Math.round(previewW / root._lastPreviewAspect)))
@@ -369,8 +397,20 @@ Item {
             height: bubbleCol.implicitHeight + 12
             radius: VideoStyle.radiusNormal
             color: VideoStyle.colPill
+            opacity: root._bubbleProgress
+            scale: VideoStyle.reducedMotion ? 1.0 : (0.9 + 0.1 * root._bubbleProgress)
+            transformOrigin: Item.Bottom
             x: Math.max(0, Math.min(root.width - width, root._hoverX - width / 2))
             y: -height - 10
+            Component.onCompleted: Qt.callLater(() => { bubble._ready = true; })
+            Behavior on x {
+                enabled: bubble._ready && !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
 
             Column {
                 id: bubbleCol

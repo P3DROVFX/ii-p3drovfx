@@ -69,18 +69,99 @@ ShellRoot {
         return null;
     }
 
-    function findAudioSheet(item) {
+    function findTrackSection(item) {
         if (!item)
             return null;
-        if ("deviceList" in item && "activeDevice" in item)
+        if ("sectionTitle" in item && "displayTracks" in item && "expanded" in item)
             return item;
         const kids = item.children || [];
         for (let i = 0; i < kids.length; i++) {
-            const found = test.findAudioSheet(kids[i]);
+            const found = test.findTrackSection(kids[i]);
             if (found)
                 return found;
         }
         return null;
+    }
+
+    function findSheetFlickable(item) {
+        if (!item)
+            return null;
+        if ("contentHeight" in item && "contentY" in item && "session" in item)
+            return item;
+        const kids = item.children || [];
+        for (let i = 0; i < kids.length; i++) {
+            const found = test.findSheetFlickable(kids[i]);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    function findVideoVolume(item) {
+        if (!item)
+            return null;
+        if ("forceExpanded" in item && "volumeMax" in item && "unfold" in item)
+            return item;
+        const kids = item.children || [];
+        for (let i = 0; i < kids.length; i++) {
+            const found = test.findVideoVolume(kids[i]);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    function applyShotTweaks(st, s): void {
+        if (s.fakeTracks) {
+            const ts = test.findTrackSection(st);
+            if (ts) {
+                ts.tracks = s.fakeTracks;
+                if (s.fakeActiveTrack !== undefined)
+                    ts.activeTrack = Number(s.fakeActiveTrack);
+                if (s.fakeOffSelected !== undefined)
+                    ts.offSelected = Boolean(s.fakeOffSelected);
+                if (s.expandTracks !== undefined)
+                    ts.expanded = Boolean(s.expandTracks);
+            }
+        }
+        if (s.fakePicture) {
+            const sess = test.findSession(st);
+            const eng = sess ? sess.engine : null;
+            if (eng) {
+                for (const k in s.fakePicture)
+                    eng[k] = s.fakePicture[k];
+            }
+        }
+        if (s.volumeUnfold) {
+            const sess = test.findSession(st);
+            const eng = sess ? sess.engine : null;
+            if (eng) {
+                if (s.volumeUnfold.boost !== undefined) {
+                    VideoStore.set("boost", Boolean(s.volumeUnfold.boost));
+                    eng.volumeMax = s.volumeUnfold.boost ? 150 : 100;
+                }
+                if (s.volumeUnfold.volume !== undefined)
+                    eng.volume = Number(s.volumeUnfold.volume);
+                if (s.volumeUnfold.muted !== undefined)
+                    eng.muted = Boolean(s.volumeUnfold.muted);
+            }
+            const vv = test.findVideoVolume(st);
+            if (vv) {
+                vv.forceExpanded = true;
+                vv.unfold = 1.0;
+            }
+        } else {
+            const vv = test.findVideoVolume(st);
+            if (vv)
+                vv.forceExpanded = false;
+        }
+        if (s.scrollFrac !== undefined) {
+            const fl = test.findSheetFlickable(st);
+            if (fl) {
+                const maxY = Math.max(0, fl.contentHeight - fl.height);
+                fl.contentY = Math.round(maxY * Math.max(0, Math.min(1, Number(s.scrollFrac))));
+            }
+        }
     }
 
     function applyShot(): void {
@@ -175,22 +256,50 @@ ShellRoot {
             Qt.exit(3);
             return;
         }
-        if (s.fakeAudioDevices) {
-            const as = test.findAudioSheet(st);
-            if (as)
-                as.deviceList = s.fakeAudioDevices;
-        }
+        test.applyShotTweaks(st, s);
         if (s.seekHover)
             test.setSeekHover(st, 0.45);
+    if (s.motionCase === "tab") {
+        VideoStore.sheet = "subtitles";
+        motionTrigger.interval = 60;
+        motionTrigger.action = "tab";
+        motionTrigger.start();
+        return;
+    }
+    if (s.motionCase === "menu") {
+        st._menuOpen = false;
+        motionTrigger.interval = 60;
+        motionTrigger.action = "menu";
+        motionTrigger.start();
+        return;
+    }
+    if (s.motionCase === "chrome") {
+        VideoStore.set("hideControls", true);
+        st._pointerActive = true;
+        motionTrigger.interval = 60;
+        motionTrigger.action = "chrome";
+        motionTrigger.start();
+        return;
+    }
+    if (s.motionCase === "home-to-player") {
         st.grabToImage(r => {
             r.saveToFile(s.out);
-            const sess = test.findSession(st);
-            const eng = sess ? sess.engine : null;
-            const info = eng ? ("status=" + eng.status + " pos=" + Number(eng.position || 0).toFixed(1) + " playing=" + eng.playing + " subPos=" + eng.subtitlePosition + " userSubPos=" + VideoStore.opt("subPosition")) : "no-eng";
-            console.warn("SHOT " + s.out + " " + Math.round(st.width) + "x" + Math.round(st.height) + " " + info);
+            console.warn("SHOT " + s.out + " " + Math.round(st.width) + "x" + Math.round(st.height) + " home-to-player-placeholder");
             test.at++;
             test.applyShot();
         });
+        return;
+    }
+
+    st.grabToImage(r => {
+        r.saveToFile(s.out);
+        const sess = test.findSession(st);
+        const eng = sess ? sess.engine : null;
+        const info = eng ? ("status=" + eng.status + " pos=" + Number(eng.position || 0).toFixed(1) + " playing=" + eng.playing + " subPos=" + eng.subtitlePosition + " userSubPos=" + VideoStore.opt("subPosition")) : "no-eng";
+        console.warn("SHOT " + s.out + " " + Math.round(st.width) + "x" + Math.round(st.height) + " " + info);
+        test.at++;
+        test.applyShot();
+    });
     }
 
     function setSeekHover(item, frac): void {
@@ -328,11 +437,7 @@ ShellRoot {
                         sess.upNextSeconds = 5;
                         sess.showUpNext = true;
                     }
-                    if (s.fakeAudioDevices) {
-                        const as = test.findAudioSheet(st);
-                        if (as)
-                            as.deviceList = s.fakeAudioDevices;
-                    }
+                    test.applyShotTweaks(st, s);
                     take.interval = s.wait || 450;
                     take.start();
                     return;
@@ -353,5 +458,41 @@ ShellRoot {
         id: take
         repeat: false
         onTriggered: test.grabNow()
+    }
+
+    Timer {
+        id: motionTrigger
+        property string action: ""
+        repeat: false
+        onTriggered: {
+            const st = test.activeStage;
+            if (!st)
+                return;
+            if (action === "tab")
+                VideoStore.sheet = "picture";
+            else if (action === "menu")
+                st._menuOpen = true;
+            else if (action === "chrome")
+                st._pointerActive = false;
+            motionGrab.interval = Number(test.shots[test.at]?.captureDelay || 80);
+            motionGrab.start();
+        }
+    }
+
+    Timer {
+        id: motionGrab
+        repeat: false
+        onTriggered: {
+            const s = test.shots[test.at];
+            const st = test.activeStage;
+            if (!s || !st)
+                return;
+            st.grabToImage(r => {
+                r.saveToFile(s.out);
+                console.warn("SHOT " + s.out + " " + Math.round(st.width) + "x" + Math.round(st.height) + " motion=" + s.motionCase + " delay=" + (s.captureDelay || 80) + "ms chrome=" + st.chrome.toFixed(2) + " sheet=" + VideoStore.sheet + " menu=" + st._menuOpen);
+                test.at++;
+                test.applyShot();
+            });
+        }
     }
 }

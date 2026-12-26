@@ -15,12 +15,15 @@ AbstractButton {
     property string valueText: ""
     property string subText: ""
     property bool selected: false
+    property bool compact: false
     property bool showIcon: iconName.length > 0
     property bool clickable: false
     property bool wrapValue: false
     property int elideMode: Text.ElideRight
 
-    implicitHeight: Math.max(subText.length > 0 ? 60 : 52, textCol.implicitHeight + 20)
+    implicitHeight: root.compact
+        ? Math.max(subText.length > 0 ? 48 : 44, textCol.implicitHeight + 14)
+        : Math.max(subText.length > 0 ? 60 : 52, textCol.implicitHeight + 20)
     hoverEnabled: root.clickable
     focusPolicy: root.clickable ? Qt.TabFocus : Qt.NoFocus
 
@@ -38,6 +41,24 @@ AbstractButton {
     background: Rectangle {
         radius: VideoStyle.radiusSmall
         color: root.bgColor
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.clickable && root.down ? 0.98 : 1.0)
+
+        Behavior on color {
+            enabled: !VideoStyle.reducedMotion
+            ColorAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
+        }
     }
 
     contentItem: RowLayout {
@@ -48,16 +69,34 @@ AbstractButton {
 
         MaterialShape {
             visible: root.showIcon
-            implicitSize: 34
+            implicitSize: root.compact ? 28 : 34
             shape: root.iconShape
             color: root.selected ? VideoStyle.colPrimary : VideoStyle.colPrimaryContainer
+
+            Behavior on color {
+                enabled: !VideoStyle.reducedMotion
+                ColorAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
 
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: root.iconName
-                iconSize: 18
+                iconSize: root.compact ? 16 : 18
                 fill: root.selected ? 1 : 0
                 color: root.selected ? VideoStyle.colOnPrimary : VideoStyle.colOnPrimaryContainer
+
+                Behavior on fill {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
             }
         }
 

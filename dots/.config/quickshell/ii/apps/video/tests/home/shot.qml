@@ -168,6 +168,9 @@ ShellRoot {
             menuTimer.restart();
         } else {
             menuTimer.stop();
+            const openM = test._findTileMenu(test.window.contentItem);
+            if (openM && typeof openM.close === "function")
+                openM.close();
         }
 
         if (s.openSortMenu === true) {
@@ -184,8 +187,95 @@ ShellRoot {
             test._clearShotTip();
         }
 
+        if (s.hoverTile === true) {
+            hoverTileTimer.restart();
+        } else {
+            hoverTileTimer.stop();
+        }
+
+        if (s.midPageChange === true) {
+            midPageTimer.restart();
+        } else {
+            midPageTimer.stop();
+        }
+
+        if (s.midFolderChange) {
+            midFolderTimer.folderPath = String(s.midFolderChange);
+            midFolderTimer.restart();
+        } else {
+            midFolderTimer.stop();
+        }
+
+        if (s.midMenuOpen === true) {
+            midMenuTimer.restart();
+        } else {
+            midMenuTimer.stop();
+        }
+
         take.interval = s.wait || 1200;
         take.start();
+    }
+
+    function _findFirstVideoTile(item) {
+        if (!item)
+            return null;
+        if (item.forceHovered !== undefined && item.videoPath !== undefined && item.visible && item.width > 40)
+            return item;
+        const kids = item.children || [];
+        for (let i = 0; i < kids.length; i++) {
+            const f = test._findFirstVideoTile(kids[i]);
+            if (f)
+                return f;
+        }
+        return null;
+    }
+
+    Timer {
+        id: hoverTileTimer
+        interval: 600
+        repeat: false
+        onTriggered: {
+            const t = test._findFirstVideoTile(test.window.contentItem);
+            if (t)
+                t.forceHovered = true;
+            else
+                console.warn("SHOT-WARN hover tile not found");
+        }
+    }
+
+    Timer {
+        id: midPageTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            VideoStore.page = "settings";
+        }
+    }
+
+    Timer {
+        id: midFolderTimer
+        property string folderPath: ""
+        interval: 500
+        repeat: false
+        onTriggered: {
+            VideoLibrary.openFolder(midFolderTimer.folderPath);
+        }
+    }
+
+    Timer {
+        id: midMenuTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            const m = test._findTileMenu(test.window.contentItem);
+            const items = VideoLibrary.results || [];
+            if (m && items.length > 0) {
+                if (typeof m.openTileMenu === "function")
+                    m.openTileMenu(items[0], 140, 220);
+                else
+                    m.openFor(items[0], 140, 220);
+            }
+        }
     }
 
     property var _shotTip: null
@@ -233,21 +323,30 @@ ShellRoot {
         onTriggered: {
             test._clearShotTip();
             const isRail = tooltipTimer.targetKind === "rail";
-            const target = isRail
-                ? test._findRailBtn(test.window.contentItem)
-                : test._findTopFolderBtn(test.window.contentItem);
+            const isTile = tooltipTimer.targetKind === "tile";
+            const target = isTile
+                ? test._findFirstVideoTile(test.window.contentItem)
+                : (isRail
+                    ? test._findRailBtn(test.window.contentItem)
+                    : test._findTopFolderBtn(test.window.contentItem));
             if (!target) {
                 console.warn("SHOT-WARN tooltip target not found: " + tooltipTimer.targetKind);
                 return;
             }
             const c = Qt.createQmlObject(
-                'import QtQuick; import qs.modules.common.video; VideoToolTip { delay: 0; }',
+                'import QtQuick; import qs.modules.common.video; VideoToolTip { delay: 0; maxTextWidth: 420; }',
                 test.window.contentItem,
                 "shot_tip"
             );
             c.target = target;
-            c.text = isRail ? "Library" : "Open folder";
-            c.side = isRail ? "right" : "auto";
+            if (isTile) {
+                const fn = String(target.videoPath || "").split("/").pop();
+                c.text = fn || String(target.title || "");
+                c.side = "auto";
+            } else {
+                c.text = isRail ? "Library" : "Open folder";
+                c.side = isRail ? "right" : "auto";
+            }
             c.active = true;
             test._shotTip = c;
         }

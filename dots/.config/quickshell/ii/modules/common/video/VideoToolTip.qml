@@ -11,7 +11,7 @@ Item {
     property Item target: parent
     property string text: ""
     property bool active: true
-    property string side: "auto" // "auto" | "top" | "bottom" | "right"
+    property string side: "auto" // "auto" | "top" | "bottom" | "left" | "right" | "below": bottom while it fits, flush left
     property int delay: 350
     property real gap: 6
     property real margin: 8
@@ -109,11 +109,16 @@ Item {
                 chosen = (spaceAbove >= spaceBelow) ? "top" : "bottom";
         }
 
+        const below = chosen === "below";
+        if (below)
+            chosen = hh - (ty + th) - gap - m >= h ? "bottom" : "top";
+
         let x = 0;
         let y = 0;
-        if (chosen === "right") {
+        if (chosen === "right" || chosen === "left") {
+            const fitsLeft = tx - gap - w >= m;
             x = tx + tw + gap;
-            if (hw > 0 && x + w > hw - m && tx - gap - w >= m)
+            if (fitsLeft && (chosen === "left" || (hw > 0 && x + w > hw - m)))
                 x = tx - gap - w;
             y = Math.round(ty + (th - h) / 2);
             if (hh > 0)
@@ -130,10 +135,26 @@ Item {
                 x = Math.max(m, Math.min(x, Math.max(m, hw - w - m)));
         }
 
+        // Names start where the text they complete starts.
+        if (below)
+            x = Math.max(m, Math.min(tx, Math.max(m, hw - w - m)));
+
         tip.width = w;
         tip.height = h;
         tip.x = Math.round(x);
         tip.y = Math.round(y);
+        if ("slideX" in tip && "slideY" in tip) {
+            if (chosen === "right" || chosen === "left") {
+                tip.slideX = x < tx ? 4 : -4;
+                tip.slideY = 0;
+            } else if (chosen === "bottom") {
+                tip.slideX = 0;
+                tip.slideY = -4;
+            } else {
+                tip.slideX = 0;
+                tip.slideY = 4;
+            }
+        }
     }
 
     function _show(): void {
@@ -166,8 +187,14 @@ Item {
         const obj = root._tipItem;
         root._tipItem = null;
         root._tipHost = null;
-        if (obj)
+        if (!obj)
+            return;
+        if (VideoStyle.reducedMotion || !obj.shown) {
             obj.destroy();
+            return;
+        }
+        obj.closing = true;
+        obj.shown = false;
     }
 
     Timer {
@@ -181,9 +208,53 @@ Item {
         id: tipComponent
 
         StyledToolTipContent {
+            id: tipContent
+            property real slideX: 0
+            property real slideY: 0
+            property bool closing: false
             z: 99999
             enabled: false
             shown: false
+            opacity: shown ? 1.0 : 0.0
+            transform: Translate {
+                x: (VideoStyle.reducedMotion || tipContent.shown) ? 0 : tipContent.slideX
+                y: (VideoStyle.reducedMotion || tipContent.shown) ? 0 : tipContent.slideY
+
+                Behavior on x {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on y {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+            }
+            Behavior on opacity {
+                enabled: !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
+            onClosingChanged: {
+                if (closing)
+                    selfDestroyTimer.restart();
+            }
+            Timer {
+                id: selfDestroyTimer
+                interval: Math.max(20, VideoStyle.durationFast + 20)
+                repeat: false
+                onTriggered: tipContent.destroy()
+            }
         }
     }
 }

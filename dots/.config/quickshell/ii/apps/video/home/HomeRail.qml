@@ -15,6 +15,7 @@ Rectangle {
 
     property bool expanded: false
     property string currentPage: "home"
+    property bool _ready: false
     signal pageSelected(string id)
 
     readonly property var mainItems: [
@@ -24,16 +25,18 @@ Rectangle {
     ]
     readonly property int activeIndex: root.mainItems.findIndex(x => x.id === root.currentPage)
 
+    Component.onCompleted: Qt.callLater(function () { root._ready = true; })
+
     width: root.expanded ? 228 : 76
     radius: Appearance.rounding.windowRounding ?? VideoStyle.radiusVeryLarge
     color: Appearance.colors.colLayer1
     clip: true
 
     Behavior on width {
-        enabled: !VideoStyle.reducedMotion
+        enabled: root._ready && !VideoStyle.reducedMotion
         NumberAnimation {
             duration: VideoStyle.durationDefault
-            easing.type: VideoStyle.motionDefault.type
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: VideoStyle.curveDefault
         }
     }
@@ -58,6 +61,16 @@ Rectangle {
                 hoverEnabled: true
                 focusPolicy: Qt.TabFocus
                 onClicked: root.pageSelected(navBtn.entry.id)
+                scale: navBtn.down ? 0.96 : (navBtn.hovered ? 1.02 : 1.0)
+
+                Behavior on scale {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
 
                 background: Rectangle {
                     topLeftRadius: VideoStyle.roundingScale === 0 ? 0 : navBtn.cornerRadii[0]
@@ -76,59 +89,102 @@ Rectangle {
                     }
 
                     Behavior on color {
-                        enabled: !VideoStyle.reducedMotion
-                        ColorAnimation { duration: VideoStyle.durationFast }
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        ColorAnimation {
+                            duration: VideoStyle.durationFast
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveFast
+                        }
                     }
                     Behavior on topLeftRadius {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationDefault
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveDefault
+                        }
                     }
                     Behavior on topRightRadius {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationDefault
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveDefault
+                        }
                     }
                     Behavior on bottomRightRadius {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationDefault
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveDefault
+                        }
                     }
                     Behavior on bottomLeftRadius {
-                        enabled: !VideoStyle.reducedMotion
-                        NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationDefault
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveDefault
+                        }
                     }
                 }
 
-                contentItem: RowLayout {
+                contentItem: Item {
                     anchors.fill: parent
-                    anchors.leftMargin: root.expanded ? 16 : 0
-                    anchors.rightMargin: root.expanded ? 14 : 0
-                    spacing: 12
-
-                    Item {
-                        visible: !root.expanded
-                        Layout.fillWidth: true
-                    }
+                    clip: true
 
                     MaterialSymbol {
+                        id: navIcon
+                        x: root.expanded ? 16 : Math.round((parent.width - width) / 2)
+                        anchors.verticalCenter: parent.verticalCenter
                         text: navBtn.entry.icon
                         iconSize: 22
                         fill: navBtn.selected ? 1 : 0
                         color: navBtn.selected ? VideoStyle.colOnPrimary : VideoStyle.colText
-                    }
 
-                    Item {
-                        visible: !root.expanded
-                        Layout.fillWidth: true
+                        Behavior on x {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationDefault
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveDefault
+                            }
+                        }
                     }
 
                     StyledText {
-                        visible: root.expanded
-                        Layout.fillWidth: true
+                        anchors.left: navIcon.right
+                        anchors.leftMargin: 12
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
                         text: navBtn.entry.label
                         font.family: VideoStyle.family
                         font.pixelSize: 14
                         font.variableAxes: navBtn.selected ? VideoStyle.axesStrong : VideoStyle.axesText
                         color: navBtn.selected ? VideoStyle.colOnPrimary : VideoStyle.colText
                         elide: Text.ElideRight
+                        opacity: root.expanded ? 1.0 : 0.0
+                        transform: Translate {
+                            x: root.expanded ? 0 : -8
+                            Behavior on x {
+                                enabled: root._ready && !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationDefault
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveDefault
+                                }
+                            }
+                        }
+                        Behavior on opacity {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: root.expanded ? VideoStyle.durationDefault : VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
+                        }
                     }
                 }
 
@@ -158,9 +214,19 @@ Rectangle {
             hoverEnabled: true
             focusPolicy: Qt.TabFocus
             onClicked: root.pageSelected("settings")
+            scale: settingsBtn.down ? 0.96 : (settingsBtn.hovered ? 1.02 : 1.0)
+
+            Behavior on scale {
+                enabled: root._ready && !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationSmall
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveSmall
+                }
+            }
 
             background: Rectangle {
-                radius: VideoStyle.pill(height)
+                radius: settingsBtn.selected ? VideoStyle.activeSquare(height) : VideoStyle.pill(height)
                 color: {
                     if (settingsBtn.selected) {
                         if (settingsBtn.down) return VideoStyle.colPrimaryActive;
@@ -173,43 +239,78 @@ Rectangle {
                 }
 
                 Behavior on color {
-                    enabled: !VideoStyle.reducedMotion
-                    ColorAnimation { duration: VideoStyle.durationFast }
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on radius {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
                 }
             }
 
-            contentItem: RowLayout {
+            contentItem: Item {
                 anchors.fill: parent
-                anchors.leftMargin: root.expanded ? 16 : 0
-                anchors.rightMargin: root.expanded ? 14 : 0
-                spacing: 12
-
-                Item {
-                    visible: !root.expanded
-                    Layout.fillWidth: true
-                }
+                clip: true
 
                 MaterialSymbol {
+                    id: settingsIcon
+                    x: root.expanded ? 16 : Math.round((parent.width - width) / 2)
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "settings"
                     iconSize: 22
                     fill: settingsBtn.selected ? 1 : 0
                     color: settingsBtn.selected ? VideoStyle.colOnPrimary : VideoStyle.colText
-                }
 
-                Item {
-                    visible: !root.expanded
-                    Layout.fillWidth: true
+                    Behavior on x {
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationDefault
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveDefault
+                        }
+                    }
                 }
 
                 StyledText {
-                    visible: root.expanded
-                    Layout.fillWidth: true
+                    anchors.left: settingsIcon.right
+                    anchors.leftMargin: 12
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
                     text: Translation.tr("Settings")
                     font.family: VideoStyle.family
                     font.pixelSize: 14
                     font.variableAxes: settingsBtn.selected ? VideoStyle.axesStrong : VideoStyle.axesText
                     color: settingsBtn.selected ? VideoStyle.colOnPrimary : VideoStyle.colText
                     elide: Text.ElideRight
+                    opacity: root.expanded ? 1.0 : 0.0
+                    transform: Translate {
+                        x: root.expanded ? 0 : -8
+                        Behavior on x {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationDefault
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveDefault
+                            }
+                        }
+                    }
+                    Behavior on opacity {
+                        enabled: root._ready && !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: root.expanded ? VideoStyle.durationDefault : VideoStyle.durationFast
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveFast
+                        }
+                    }
                 }
             }
 

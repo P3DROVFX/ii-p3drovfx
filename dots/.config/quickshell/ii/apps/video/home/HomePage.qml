@@ -83,6 +83,32 @@ Item {
         VideoStore.open([item], { play: true });
     }
 
+    property bool _ready: false
+    property bool _emptyShown: false
+    property bool _heroProgReady: false
+
+    Component.onCompleted: {
+        Qt.callLater(function () {
+            root._ready = true;
+            root._emptyShown = true;
+            root._heroProgReady = true;
+        });
+    }
+
+    FontMetrics {
+        id: shelfTitleMetrics
+        font.family: VideoStyle.family
+        font.pixelSize: 14
+        font.variableAxes: VideoStyle.axesStrong
+    }
+
+    FontMetrics {
+        id: shelfSubMetrics
+        font.family: VideoStyle.family
+        font.pixelSize: 12
+        font.variableAxes: VideoStyle.axesText
+    }
+
     // Empty state + drag-and-drop target
     Item {
         anchors.fill: parent
@@ -98,6 +124,25 @@ Item {
                 implicitSize: 128
                 shape: dropArea.containsDrag ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
                 color: dropArea.containsDrag ? VideoStyle.colPrimaryContainer : VideoStyle.colSecondaryContainer
+                opacity: (root._emptyShown || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                scale: (root._emptyShown || VideoStyle.reducedMotion) ? 1.0 : 0.85
+
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveEnter
+                    }
+                }
+                Behavior on scale {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveEnter
+                    }
+                }
 
                 MaterialSymbol {
                     anchors.centerIn: parent
@@ -117,6 +162,26 @@ Item {
                 font.variableAxes: VideoStyle.axesTitle
                 color: VideoStyle.colText
                 wrapMode: Text.WordWrap
+                opacity: (root._emptyShown || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                transform: Translate {
+                    y: (root._emptyShown || VideoStyle.reducedMotion) ? 0 : 12
+                    Behavior on y {
+                        enabled: !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                    }
+                }
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveEnter
+                    }
+                }
             }
 
             StyledText {
@@ -128,6 +193,26 @@ Item {
                 font.variableAxes: VideoStyle.axesText
                 color: VideoStyle.colSubtext
                 wrapMode: Text.WordWrap
+                opacity: (root._emptyShown || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                transform: Translate {
+                    y: (root._emptyShown || VideoStyle.reducedMotion) ? 0 : 16
+                    Behavior on y {
+                        enabled: !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                    }
+                }
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveEnter
+                    }
+                }
             }
 
             Flow {
@@ -151,7 +236,7 @@ Item {
                     iconName: "create_new_folder"
                     pixelSize: 14
                     label: Translation.tr("Add folder")
-                    onClicked: if (root.shell) root.shell.openFolder(true)
+                    onClicked: if (root.shell) root.shell.addFolder()
                 }
 
                 HomePillButton {
@@ -252,15 +337,33 @@ Item {
                         y: 0
                         width: root.wideHero ? (heroRow.width - heroRow.sideWidth - heroRow.gap) : heroRow.width
                         height: heroRow.heroHeight
-                        radius: VideoStyle.radiusVeryLarge
+                        radius: heroHover.hovered ? VideoStyle.radiusLarge : VideoStyle.radiusVeryLarge
                         color: VideoStyle.colField
+                        scale: heroTap.pressed ? 0.985 : 1.0
+
+                        Behavior on radius {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationDefault
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveDefault
+                            }
+                        }
+                        Behavior on scale {
+                            enabled: root._ready && !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationSmall
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveSmall
+                            }
+                        }
 
                         Item {
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: heroPillsCol.top
-                            visible: heroImg.status !== Image.Ready
+                            visible: heroImg.status !== Image.Ready || heroImg.opacity < 0.99
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
@@ -277,11 +380,30 @@ Item {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: false
+                            retainWhileLoading: true
                             sourceSize: Qt.size(
-                                Math.max(1, Math.round(heroCard.width * root.dpr)),
-                                Math.max(1, Math.round(heroCard.height * root.dpr))
+                                Shapes.decodeSize(heroCard.width * root.dpr),
+                                Shapes.decodeSize(heroCard.height * root.dpr)
                             )
-                            visible: status === Image.Ready
+                            opacity: status === Image.Ready ? 1.0 : 0.0
+                            scale: heroHover.hovered ? 1.04 : 1.0
+
+                            Behavior on scale {
+                                enabled: root._ready && !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationDefault
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveDefault
+                                }
+                            }
+                            Behavior on opacity {
+                                enabled: root._ready && !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationDefault
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveDefault
+                                }
+                            }
                         }
 
                         // Lower-left opaque pills
@@ -297,21 +419,32 @@ Item {
 
                             // Title pill
                             Rectangle {
+                                id: heroTitlePill
                                 Layout.maximumWidth: parent.width
                                 implicitHeight: 34
-                                implicitWidth: Math.min(parent.width, heroTitleTxt.implicitWidth + 28)
+                                implicitWidth: Math.min(parent.width, Math.ceil(heroTitleMetrics.advanceWidth) + 28)
                                 radius: VideoStyle.pill(height)
                                 color: VideoStyle.colPill
 
-                                StyledText {
-                                    id: heroTitleTxt
-                                    anchors.centerIn: parent
-                                    width: Math.min(implicitWidth, parent.width - 28)
-                                    text: heroCard.hItem ? (heroCard.hItem.title || heroCard.hPath) : ""
+                                TextMetrics {
+                                    id: heroTitleMetrics
                                     font.family: Appearance.font.family.title
                                     font.pixelSize: 16
                                     font.variableAxes: VideoStyle.axesTitle
+                                    text: heroCard.hItem ? (heroCard.hItem.title || heroCard.hPath) : ""
+                                }
+
+                                StyledText {
+                                    id: heroTitleTxt
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: heroTitleMetrics.text
+                                    font: heroTitleMetrics.font
                                     color: VideoStyle.colText
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 1
                                     elide: Text.ElideRight
                                 }
                             }
@@ -380,19 +513,41 @@ Item {
                                 anchors.fill: parent
                                 anchors.leftMargin: 12
                                 anchors.rightMargin: 12
-                                value: heroCard.hProg
+                                value: (root._heroProgReady || VideoStyle.reducedMotion) ? heroCard.hProg : 0
                                 strokeWidth: 3.5
                                 amplitude: 2.2
                                 wavelength: 22
                                 indicatorColor: VideoStyle.colPrimary
                                 trackColor: VideoStyle.alpha(VideoStyle.colText, 0.28)
+
+                                Behavior on value {
+                                    enabled: !VideoStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: VideoStyle.durationEnter
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveEnter
+                                    }
+                                }
+                            }
+                        }
+
+                        Loader {
+                            active: heroHover.hovered && !tileMenu.opened && !scroller.moving && !scroller.dragging && heroCard.hPath.length > 0
+                            sourceComponent: VideoToolTip {
+                                target: heroTitleTxt
+                                active: true
+                                text: Shapes.fileBaseName(heroCard.hPath) || (heroCard.hItem ? String(heroCard.hItem.title || "") : "")
+                                side: "below"
+                                delay: 500
+                                maxTextWidth: 420
                             }
                         }
 
                         TapHandler {
+                            id: heroTap
                             onTapped: root._openItem(heroCard.hItem)
                         }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { id: heroHover; cursorShape: Qt.PointingHandCursor }
                     }
 
                     // Two smaller unfinished cards beside hero (>= 900px)
@@ -428,8 +583,26 @@ Item {
 
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                radius: VideoStyle.radiusLarge
+                                radius: sideHover.hovered ? VideoStyle.radiusSmall : VideoStyle.radiusLarge
                                 color: VideoStyle.colField
+                                scale: sideTap.pressed ? 0.98 : 1.0
+
+                                Behavior on radius {
+                                    enabled: root._ready && !VideoStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: VideoStyle.durationDefault
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveDefault
+                                    }
+                                }
+                                Behavior on scale {
+                                    enabled: root._ready && !VideoStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: VideoStyle.durationSmall
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveSmall
+                                    }
+                                }
 
                                 Image {
                                     anchors.fill: parent
@@ -437,11 +610,29 @@ Item {
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: false
+                                    retainWhileLoading: true
                                     sourceSize: Qt.size(
-                                        Math.max(1, Math.round(sideCard.width * root.dpr)),
-                                        Math.max(1, Math.round(sideCard.height * root.dpr))
+                                        Shapes.decodeSize(sideCard.width * root.dpr),
+                                        Shapes.decodeSize(sideCard.height * root.dpr)
                                     )
-                                    visible: status === Image.Ready
+                                    opacity: status === Image.Ready ? 1.0 : 0.0
+                                    scale: sideHover.hovered ? 1.05 : 1.0
+                                    Behavior on scale {
+                                        enabled: root._ready && !VideoStyle.reducedMotion
+                                        NumberAnimation {
+                                            duration: VideoStyle.durationDefault
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: VideoStyle.curveDefault
+                                        }
+                                    }
+                                    Behavior on opacity {
+                                        enabled: root._ready && !VideoStyle.reducedMotion
+                                        NumberAnimation {
+                                            duration: VideoStyle.durationDefault
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: VideoStyle.curveDefault
+                                        }
+                                    }
                                 }
 
                                 Rectangle {
@@ -463,7 +654,21 @@ Item {
                                         font.pixelSize: 12
                                         font.variableAxes: VideoStyle.axesStrong
                                         color: VideoStyle.colText
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 1
                                         elide: Text.ElideRight
+                                    }
+                                }
+
+                                Loader {
+                                    active: sideHover.hovered && !tileMenu.opened && !scroller.moving && !scroller.dragging && sideCard.sPath.length > 0
+                                    sourceComponent: VideoToolTip {
+                                        target: sTitle
+                                        active: true
+                                        text: Shapes.fileBaseName(sideCard.sPath) || (sideCard.sItem ? String(sideCard.sItem.title || "") : "")
+                                        side: "below"
+                                        delay: 500
+                                        maxTextWidth: 420
                                     }
                                 }
 
@@ -505,9 +710,10 @@ Item {
                                 }
 
                                 TapHandler {
+                                    id: sideTap
                                     onTapped: root._openItem(sideCard.sItem)
                                 }
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                HoverHandler { id: sideHover; cursorShape: Qt.PointingHandCursor }
                             }
                         }
                     }
@@ -538,7 +744,7 @@ Item {
                 Item {
                     id: shelfWrap
                     width: shelf.width
-                    height: 204
+                    height: Math.round((248 - root.tilePad * 2) * 9 / 16) + Math.ceil(shelfTitleMetrics.height * 2) + Math.ceil(shelfSubMetrics.height) + 12 + root.tilePad * 2
 
                     ListView {
                         id: shelfList
@@ -559,6 +765,7 @@ Item {
                             width: 248
                             height: shelfList.height
                             innerPadding: root.tilePad
+                            tooltipAllowed: !tileMenu.opened && !shelfList.moving && !shelfList.dragging && !scroller.moving && !scroller.dragging
                             videoPath: String(modelData.path || "")
                             title: String(modelData.title || "")
                             folder: String(modelData.folder || "")

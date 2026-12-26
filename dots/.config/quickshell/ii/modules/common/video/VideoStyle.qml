@@ -73,6 +73,14 @@ Singleton {
     readonly property int durationDefault: reducedMotion ? 0 : motionDefault.duration
     readonly property var curveFast: motionFast.bezierCurve
     readonly property var curveDefault: motionDefault.bezierCurve
+    readonly property int durationSmall: reducedMotion ? 0 : Appearance.animation.elementMoveSmall.duration
+    readonly property var curveSmall: Appearance.animation.elementMoveSmall.bezierCurve
+    // Pages, menus and sheets: in slowly, out quickly.
+    readonly property int durationEnter: reducedMotion ? 0 : Appearance.animation.elementMoveEnter.duration
+    readonly property var curveEnter: Appearance.animation.elementMoveEnter.bezierCurve
+    readonly property int durationExit: reducedMotion ? 0 : Appearance.animation.elementMoveExit.duration
+    readonly property var curveExit: Appearance.animation.elementMoveExit.bezierCurve
+    readonly property real pageShift: 24
 
     // Fixed font axes objects: at most 4 (each distinct axes object costs ~4 MB font face)
     readonly property string family: Appearance.font.family.main

@@ -21,9 +21,50 @@ Item {
     property var _openedEntries: []
     property var _metaCache: ({})
     property int _metaCacheRev: 0
+    property bool _ready: false
+    property real _viewShiftX: 0
+    property real _viewOpacity: 1
+    property bool _emptyShown: false
 
     Component.onCompleted: {
         VideoQueue.listPlaylists();
+        Qt.callLater(function () {
+            root._ready = true;
+            root._emptyShown = true;
+        });
+    }
+
+    function _animateSharedAxis(fromX: real): void {
+        if (VideoStyle.reducedMotion) {
+            plViewEnter.stop();
+            root._viewShiftX = 0;
+            root._viewOpacity = 1;
+            return;
+        }
+        plViewEnter.stop();
+        root._viewShiftX = fromX;
+        root._viewOpacity = 0.0;
+        plViewEnter.start();
+    }
+
+    ParallelAnimation {
+        id: plViewEnter
+        NumberAnimation {
+            target: root
+            property: "_viewShiftX"
+            to: 0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+        NumberAnimation {
+            target: root
+            property: "_viewOpacity"
+            to: 1.0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
     }
 
     Connections {
@@ -63,6 +104,7 @@ Item {
 
     function _openPlaylistDetail(name: string): void {
         root._openedName = name;
+        root._animateSharedAxis(VideoStyle.pageShift);
         const cached = root._metaCache[name];
         if (cached && cached.entries) {
             root._openedEntries = cached.entries;
@@ -71,6 +113,11 @@ Item {
                 root._openedEntries = Array.isArray(entries) ? entries : [];
             });
         }
+    }
+
+    function _closePlaylistDetail(): void {
+        root._openedName = "";
+        root._animateSharedAxis(-VideoStyle.pageShift);
     }
 
     ColumnLayout {
@@ -89,7 +136,7 @@ Item {
                 iconName: "arrow_back"
                 kind: "tonal"
                 tooltipText: Translation.tr("Back")
-                onClicked: root._openedName = ""
+                onClicked: root._closePlaylistDetail()
             }
 
             StyledText {
@@ -135,19 +182,40 @@ Item {
             }
         }
 
-        // Inline bar to save current queue as a new playlist
+        // Inline bar to save current queue as a new playlist (grows smoothly in height)
         Rectangle {
-            visible: root._savingQueue
             Layout.fillWidth: true
-            implicitHeight: 52
+            Layout.preferredHeight: root._savingQueue ? 52 : 0
+            implicitHeight: Layout.preferredHeight
+            visible: Layout.preferredHeight > 0 || root._savingQueue
+            clip: true
             radius: VideoStyle.radiusLarge
             color: VideoStyle.colField
+
+            Behavior on Layout.preferredHeight {
+                enabled: root._ready && !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationDefault
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveDefault
+                }
+            }
 
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 16
                 anchors.rightMargin: 10
                 spacing: 10
+                opacity: root._savingQueue ? 1.0 : 0.0
+
+                Behavior on opacity {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
 
                 TextInput {
                     id: saveNameInput
@@ -198,26 +266,51 @@ Item {
 
         // Detail list of an opened playlist
         ListView {
+            id: detailList
             visible: root._openedName.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: 4
             model: root._openedEntries
+            opacity: root._viewOpacity
+            transform: Translate { x: root._viewShiftX }
 
             delegate: Rectangle {
+                id: pRow
                 required property int index
                 required property var modelData
+                readonly property string fullTipText: Shapes.fileBaseName(String(modelData.path || "")) || String(modelData.title || "")
                 width: ListView.view.width
                 height: 48
                 radius: VideoStyle.radiusNormal
                 color: pRowHover.hovered ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2
+
+                Behavior on color {
+                    enabled: !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
 
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
                     spacing: 12
+                    transform: Translate {
+                        x: pRowHover.hovered ? 4 : 0
+                        Behavior on x {
+                            enabled: !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
+                        }
+                    }
 
                     StyledText {
                         Layout.preferredWidth: 24
@@ -228,12 +321,15 @@ Item {
                         color: VideoStyle.colSubtext
                     }
                     StyledText {
+                        id: pRowTitle
                         Layout.fillWidth: true
                         text: modelData.title || modelData.path
                         font.family: VideoStyle.family
                         font.pixelSize: 14
                         font.variableAxes: VideoStyle.axesText
                         color: VideoStyle.colText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
                     StyledText {
@@ -242,6 +338,17 @@ Item {
                         font.pixelSize: 12
                         font.variableAxes: VideoStyle.axesDigits
                         color: VideoStyle.colSubtext
+                    }
+                }
+                Loader {
+                    active: pRowHover.hovered && !detailList.moving && !detailList.dragging && pRow.fullTipText.length > 0
+                    sourceComponent: VideoToolTip {
+                        target: pRowTitle
+                        active: true
+                        text: pRow.fullTipText
+                        side: "below"
+                        delay: 500
+                        maxTextWidth: 420
                     }
                 }
                 HoverHandler { id: pRowHover; cursorShape: Qt.PointingHandCursor }
@@ -317,6 +424,8 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            opacity: root._viewOpacity
+            transform: Translate { x: root._viewShiftX }
             readonly property int cols: Math.max(1, Math.floor((width + 12) / (230 + 12)))
             readonly property real cardW: Math.floor((width - (cols - 1) * 12) / cols)
             cellWidth: cardW + 12
@@ -338,8 +447,34 @@ Item {
 
                 width: plGrid.cardW
                 height: plGrid.cellHeight - 12
-                radius: VideoStyle.radiusVeryLarge
+                radius: plHover.hovered ? VideoStyle.radiusLarge : VideoStyle.radiusVeryLarge
                 color: plHover.hovered ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2
+                scale: plTap.pressed ? 0.98 : 1.0
+
+                Behavior on color {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    ColorAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on radius {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                Behavior on scale {
+                    enabled: root._ready && !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -425,6 +560,7 @@ Item {
                         spacing: 4
 
                         StyledText {
+                            id: plTitleTxt
                             visible: !plCard.isRenaming
                             Layout.fillWidth: true
                             text: plCard.plName
@@ -432,6 +568,8 @@ Item {
                             font.pixelSize: 15
                             font.variableAxes: VideoStyle.axesTitle
                             color: VideoStyle.colText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                         }
 
@@ -493,8 +631,20 @@ Item {
                     }
                 }
 
+                Loader {
+                    active: plHover.hovered && !plCard.isRenaming && !plGrid.moving && !plGrid.dragging && plCard.plName.length > 0
+                    sourceComponent: VideoToolTip {
+                        target: plTitleTxt
+                        active: true
+                        text: plCard.plName
+                        side: "below"
+                        delay: 500
+                        maxTextWidth: 420
+                    }
+                }
                 HoverHandler { id: plHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
+                    id: plTap
                     onTapped: if (!plCard.isRenaming) root._openPlaylistDetail(plCard.plName)
                 }
             }

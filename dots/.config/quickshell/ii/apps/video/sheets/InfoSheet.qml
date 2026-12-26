@@ -196,8 +196,7 @@ StyledFlickable {
         }
     }
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
+    contentHeight: bodyCol.implicitHeight + 8
 
     Component.onCompleted: root._refresh()
     onSessionChanged: root._refresh()

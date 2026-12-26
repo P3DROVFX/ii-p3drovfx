@@ -122,6 +122,7 @@ class TestVideoLibrary(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         results = [json.loads(line) for line in r.stdout.strip().splitlines() if line.strip()]
         self.assertEqual(len(results), 2, results)
+        results.sort(key=lambda r: r["path"] != str(v1))  # They come as they get ready.
         res = results[0]
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["w"], 160)
@@ -130,13 +131,94 @@ class TestVideoLibrary(unittest.TestCase):
         self.assertTrue(results[1]["ok"], results[1])
         self.assertEqual(results[1]["path"], str(v2))
 
-        # Verify shared gallery_thumbs path and v2:<path>:<mtime> sha1 naming
+        # Same folder as the Gallery, another key: its thumbnails may be black and ignore covers
         st = os.stat(v1)
-        expected_key = hashlib.sha1(f"v2:{v1}:{int(st.st_mtime)}".encode("utf-8", "ignore")).hexdigest()
+        expected_key = hashlib.sha1(f"ii-video-1:{v1}:{int(st.st_mtime)}".encode("utf-8", "ignore")).hexdigest()
         expected_thumb = self.cache / "quickshell" / "gallery_thumbs" / f"{expected_key}.jpg"
         self.assertEqual(res["thumb"], str(expected_thumb))
         self.assertTrue(expected_thumb.is_file())
         self.assertTrue((Path(str(expected_thumb) + ".meta")).is_file())
+
+    def _thumb(self, path):
+        out = subprocess.run([sys.executable, str(LIB_SCRIPT), "thumbs"], input=str(path).encode() + b"\0",
+                             capture_output=True, env=self.env, timeout=30)
+        res = json.loads(out.stdout)
+        self.assertTrue(res["ok"], out.stderr)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", res["thumb"], "-vf", "scale=32:18", "-f", "rawvideo",
+                              "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=10).stdout
+        px = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+        return res, px
+
+    def _ffmpeg(self, *args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True, timeout=30)
+
+    def test_scan_reports_folder_pictures_but_not_adverts(self):
+        for name in ("Show/Folder.jpg", "Show/ad.jpg", "Other/WWW.SITE.COM.jpg"):
+            pic = self.videos / name
+            pic.parent.mkdir(exist_ok=True)
+            pic.write_bytes(b"x")
+        r = self._run("scan", "--folders-json", json.dumps([str(self.videos)]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["folderCovers"], {str(self.videos / "Show"): str(self.videos / "Show/Folder.jpg")})
+
+    def test_damaged_video_is_reported_quickly_without_a_made_up_length(self):
+        v = self.videos / "cut.mp4"
+        _make_tiny_video(v, 4.0)
+        data = v.read_bytes()
+        v.write_bytes(data[len(data) // 3:len(data) // 2])
+        r = self._run("thumbs", stdin_bytes=str(v).encode() + b"\0")
+        res = json.loads(r.stdout)
+        self.assertEqual((res["ok"], res["thumb"], res["dur"], res["w"]), (False, "", 0, 0))
+
+    def test_formats_named_in_the_app_are_the_ones_accepted(self):
+        sys.path.insert(0, str(LIB_SCRIPT.parent))
+        import library
+        js = (LIB_SCRIPT.parents[2] / "apps/video/logic/VideoUtils.js").read_text(encoding="utf-8")
+        for name, accepted in (("SUBTITLE_FORMATS", library.SUBTITLE_EXTS), ("AUDIO_FORMATS", library.AUDIO_EXTS)):
+            shown = json.loads(js.split(f"var {name} = ", 1)[1].split(";", 1)[0])
+            self.assertEqual(["*." + ext for ext in shown], list(accepted))
+
+    def test_black_start_is_skipped(self):
+        # Black for the first 45 % of the video, where a fixed position used to land.
+        v = self.root / "dark start.mp4"
+        self._ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=10:d=18", "-f", "lavfi", "-i",
+                     "testsrc=s=320x180:r=10:d=22", "-filter_complex", "[0][1]concat=n=2", "-g", "10", v)
+        _, px = self._thumb(v)
+        self.assertGreater(sum(sum(p) for p in px) / len(px) / 3, 40)
+
+    def test_embedded_and_sidecar_covers(self):
+        red = self.root / "cover.jpg"
+        blue = self.root / "side.png"
+        self._ffmpeg("-f", "lavfi", "-i", "color=red:s=400x575", "-frames:v", "1", red)
+        self._ffmpeg("-f", "lavfi", "-i", "color=blue:s=640x360", "-frames:v", "1", blue)
+        v = self.root / "with cover.mkv"
+        self._ffmpeg("-f", "lavfi", "-i", "color=green:s=320x180:r=10:d=5", "-attach", red,
+                     "-metadata:s:t", "mimetype=image/jpeg", v)
+        res, px = self._thumb(v)
+        r, g, b = px[len(px) // 2 + 16]
+        self.assertTrue(r > 180 and g < 60 and b < 60, (r, g, b))
+        self.assertEqual((res["w"], res["h"], res["cover"]), (320, 180, True))
+        side = self.root / "side.mp4"
+        self._ffmpeg("-f", "lavfi", "-i", "color=green:s=320x180:r=10:d=5", side)
+        r, g, b = self._thumb(side)[1][100]
+        self.assertTrue(b > 180 and r < 60, (r, g, b))
+
+    def test_thumbs_answers_while_input_stays_open(self):
+        v = self.root / "one.mp4"
+        self._ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=10:d=3", v)
+        proc = subprocess.Popen([sys.executable, str(LIB_SCRIPT), "thumbs"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, env=self.env)
+        try:
+            for path in (v, self.root / "absent.mp4"):
+                proc.stdin.write(str(path).encode() + b"\0")
+                proc.stdin.flush()
+                self.assertEqual(json.loads(proc.stdout.readline())["path"], str(path))
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 0)
+        finally:
+            proc.stdout.close()
+            proc.kill()
+            proc.wait()
 
     def test_prune_only_own_files_oldest_first_and_stamp(self):
         cdir = self.cache / "quickshell" / "gallery_thumbs"

@@ -20,11 +20,82 @@ ApplicationWindow {
 
     // True from the start when a file was passed, so that Home is not built and thrown away.
     property bool _awaitingOpen: String(Quickshell.env("II_VIDEO_OPEN") ?? "").trim().length > 0
+    // The view in memory. Never bound to VideoStore.view: it changes only when the old one has faded out.
+    property string _displayedView: String(Quickshell.env("II_VIDEO_OPEN") ?? "").trim().length > 0 ? "player" : "home"
+    property real _viewOpacity: 1.0
+    property real _viewScale: 1.0
+    property bool _geometryTransition: false
     property bool _syncingVisibility: false
     property string _hyprModeBeforeFs: "0"
     property bool _closingNow: false
     property string _pickerPurpose: ""
     property bool urlSheetOpen: false
+    property real urlSheetProgress: root.urlSheetOpen ? 1.0 : 0.0
+
+    Behavior on urlSheetProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root.urlSheetOpen ? VideoStyle.durationEnter : VideoStyle.durationExit
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.urlSheetOpen ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
+
+    function _focusCurrentView(): void {
+        const page = root._displayedView === "player" ? playerLoader.item : homeLoader.item;
+        if (page)
+            page.forceActiveFocus();
+    }
+
+    function _syncView(): void {
+        const target = VideoStore.view === "player" ? "player" : "home";
+        if (target === "player")
+            root._awaitingOpen = false;
+        if (VideoStyle.reducedMotion || root._geometryTransition || root._closingNow) {
+            viewExitAnim.stop();
+            root._showView(target, false);
+            return;
+        }
+        if (target === root._displayedView) {
+            viewExitAnim.stop();
+            if (root._viewOpacity < 0.999 || Math.abs(root._viewScale - 1.0) > 0.001) {
+                viewEnterAnim.startScale = root._viewScale;
+                viewEnterAnim.restart();
+            }
+            return;
+        }
+        viewEnterAnim.stop();
+        viewExitAnim.exitScale = root._displayedView === "home" ? 0.98 : 1.0;
+        viewExitAnim.restart();
+    }
+
+    function _showView(target: string, animated: bool): void {
+        viewEnterAnim.stop();
+        viewEnterAnim.startScale = target === "player" ? 1.02 : 0.98;
+        root._viewOpacity = animated ? 0.0 : 1.0;
+        root._viewScale = animated ? viewEnterAnim.startScale : 1.0;
+        root._displayedView = target;
+        // Only now: the library must not empty itself while it is still fading out.
+        if (target === "player")
+            VideoLibrary.release();
+        gcTimer.restart();
+        Qt.callLater(root._focusCurrentView);
+        if (animated)
+            viewEnterAnim.restart();
+    }
+
+    function _finishViewExit(): void {
+        root._showView(VideoStore.view === "player" ? "player" : "home", !VideoStyle.reducedMotion && !root._geometryTransition);
+    }
+
+    function _finishViewEnter(): void {
+        const target = VideoStore.view === "player" ? "player" : "home";
+        if (target !== root._displayedView) {
+            root._syncView();
+            return;
+        }
+        Qt.callLater(root._focusCurrentView);
+    }
 
     // Expose dialog/sheet helpers so both home and player pages can invoke them.
     function bringToFront(): void {
@@ -51,20 +122,29 @@ ApplicationWindow {
         root._runPicker("pick-files", Translation.tr("Open video"), "open-files");
     }
 
-    function pickFolder(addToLibrary: bool): void {
-        root._runPicker("pick-folder", Translation.tr("Open folder"), addToLibrary ? "add-folder" : "open-folder");
+    // A folder always goes to the library; playing it whole is a button there.
+    function pickFolder(): void {
+        root._runPicker("pick-folder", Translation.tr("Add folder to library"), "add-folder");
     }
 
     function pickPlaylistFile(): void {
-        root._runPicker("pick-file", Translation.tr("Import playlist"), "import-playlist");
+        root._runPicker("pick-playlist", Translation.tr("Import playlist"), "import-playlist");
     }
 
     function pickSubtitle(): void {
-        root._runPicker("pick-subtitle", Translation.tr("Select subtitle"), "subtitle");
+        root._runPicker("pick-subtitle", Translation.tr("Load subtitle"), "subtitle", true);
     }
 
     function pickAudio(): void {
-        root._runPicker("pick-audio", Translation.tr("Select audio track"), "audio");
+        root._runPicker("pick-audio", Translation.tr("Load audio track"), "audio", true);
+    }
+
+    function pickQueueFiles(): void {
+        root._runPicker("pick-files", Translation.tr("Add videos"), "queue-files", true);
+    }
+
+    function pickQueueFolder(): void {
+        root._runPicker("pick-folder", Translation.tr("Add folder"), "queue-folder", true);
     }
 
     function openUrlSheet(): void {
@@ -73,16 +153,18 @@ ApplicationWindow {
 
     function closeUrlSheet(): void {
         root.urlSheetOpen = false;
-        const page = playerLoader.item ?? homeLoader.item;
-        if (page)
-            page.forceActiveFocus();
+        root._focusCurrentView();
     }
 
-    function _runPicker(cmd: string, dialogTitle: string, purpose: string): void {
+    function _runPicker(cmd: string, dialogTitle: string, purpose: string, besideVideo = false): void {
         if (pickerProc.running)
             return;
         root._pickerPurpose = purpose;
-        pickerProc.command = ["python3", VideoStore.libraryScriptPath, cmd, "--title", dialogTitle];
+        const command = ["python3", VideoStore.libraryScriptPath, cmd, "--title", dialogTitle];
+        const playing = String(VideoStore.current?.path || "");
+        if (besideVideo && playing.startsWith("/"))
+            command.push("--start", playing.slice(0, playing.lastIndexOf("/")) || "/");
+        pickerProc.command = command;
         pickerProc.running = true;
     }
 
@@ -175,6 +257,8 @@ ApplicationWindow {
         target: VideoStore
 
         function onFullscreenChanged() {
+            root._geometryTransition = true;
+            geometrySettleTimer.restart();
             if (root._syncingVisibility)
                 return;
             const wantFs = VideoStore.fullscreen;
@@ -186,12 +270,13 @@ ApplicationWindow {
             root._syncingVisibility = false;
         }
 
+        function onPipChanged() {
+            root._geometryTransition = true;
+            geometrySettleTimer.restart();
+        }
+
         function onViewChanged() {
-            if (VideoStore.view === "player") {
-                root._awaitingOpen = false;
-                VideoLibrary.release();
-            }
-            gcTimer.restart();
+            root._syncView();
         }
 
         function onOpenSerialChanged() {
@@ -234,6 +319,63 @@ ApplicationWindow {
         onTriggered: gc()
     }
 
+    // Avoid running view fade-through while fullscreen or PiP geometry settles.
+    Timer {
+        id: geometrySettleTimer
+        interval: 260
+        repeat: false
+        onTriggered: root._geometryTransition = false
+    }
+
+    SequentialAnimation {
+        id: viewExitAnim
+        property real exitScale: 0.98
+        ParallelAnimation {
+            NumberAnimation {
+                target: root
+                property: "_viewOpacity"
+                to: 0.0
+                duration: Math.max(0, Math.round(VideoStyle.durationExit / 2))
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveExit
+            }
+            NumberAnimation {
+                target: root
+                property: "_viewScale"
+                to: viewExitAnim.exitScale
+                duration: Math.max(0, Math.round(VideoStyle.durationExit / 2))
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveExit
+            }
+        }
+        // Lets the empty frame reach the screen: loading the next view holds back whatever was drawn last.
+        PauseAnimation { duration: 34 }
+        onFinished: root._finishViewExit()
+    }
+
+    ParallelAnimation {
+        id: viewEnterAnim
+        property real startScale: 1.0
+        NumberAnimation {
+            target: root
+            property: "_viewOpacity"
+            to: 1.0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+        NumberAnimation {
+            target: root
+            property: "_viewScale"
+            from: viewEnterAnim.startScale
+            to: 1.0
+            duration: VideoStyle.durationEnter
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: VideoStyle.curveEnter
+        }
+        onFinished: root._finishViewEnter()
+    }
+
     // If II_VIDEO_OPEN pointed to an empty/missing file, fall back to Home.
     Timer {
         id: openFallbackTimer
@@ -261,16 +403,10 @@ ApplicationWindow {
                     return;
                 if (purpose === "open-files") {
                     VideoStore.open(lines, { play: true });
-                } else if (purpose === "open-folder") {
-                    VideoStore.open([lines[0]], { play: true, expand: true });
+                } else if (purpose === "queue-files" || purpose === "queue-folder") {
+                    VideoStore.open(lines, { enqueue: true, play: false });
                 } else if (purpose === "add-folder") {
-                    const current = (VideoStore.opt("folders") || []).slice();
-                    if (current.indexOf(lines[0]) < 0) {
-                        current.push(lines[0]);
-                        VideoStore.set("folders", current);
-                        VideoLibrary.scan(true);
-                    }
-                    VideoLibrary.openFolder(lines[0]);
+                    VideoLibrary.addFolder(lines[0]);
                     VideoStore.view = "home";
                     VideoStore.page = "library";
                 } else if (purpose === "import-playlist") {
@@ -279,11 +415,9 @@ ApplicationWindow {
                     else
                         VideoQueue.importM3u(lines[0]);
                 } else if (purpose === "subtitle") {
-                    if (playerLoader.item && typeof playerLoader.item.loadSubtitleFile === "function")
-                        playerLoader.item.loadSubtitleFile(lines[0]);
+                    playerLoader.item?.playback?.loadSubtitleFile(lines[0]);
                 } else if (purpose === "audio") {
-                    if (playerLoader.item && typeof playerLoader.item.loadAudioFile === "function")
-                        playerLoader.item.loadAudioFile(lines[0]);
+                    playerLoader.item?.playback?.loadAudioFile(lines[0]);
                 }
             }
         }
@@ -296,7 +430,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Shift+O"
-        onActivated: root.pickFolder(false)
+        onActivated: root.pickFolder()
     }
     Shortcut {
         sequence: "Ctrl+L"
@@ -315,9 +449,11 @@ ApplicationWindow {
     Loader {
         id: homeLoader
         anchors.fill: parent
-        active: !root._awaitingOpen && VideoStore.view !== "player"
+        active: !root._awaitingOpen && root._displayedView === "home"
         asynchronous: false
         focus: active
+        opacity: root._viewOpacity
+        scale: root._viewScale
         source: Qt.resolvedUrl("home/HomeShell.qml")
         onLoaded: {
             if (item && "hostWindow" in item)
@@ -326,14 +462,23 @@ ApplicationWindow {
             if (item)
                 item.forceActiveFocus();
         }
+
+        Binding {
+            target: homeLoader.item
+            when: homeLoader.item !== null
+            property: "sheetInset"
+            value: urlSheetLoader.inset
+        }
     }
 
     Loader {
         id: playerLoader
         anchors.fill: parent
-        active: VideoStore.view === "player"
+        active: root._displayedView === "player"
         asynchronous: false
         focus: active
+        opacity: root._viewOpacity
+        scale: root._viewScale
         source: Qt.resolvedUrl("stage/StagePage.qml")
         onLoaded: {
             if (item && "window" in item)
@@ -342,17 +487,43 @@ ApplicationWindow {
             if (item)
                 item.forceActiveFocus();
         }
+
+        Binding {
+            target: playerLoader.item
+            when: playerLoader.item !== null
+            property: "guestSheetOpen"
+            value: root.urlSheetOpen
+        }
+        Binding {
+            target: playerLoader.item
+            when: playerLoader.item !== null
+            property: "guestSheetProgress"
+            value: root.urlSheetProgress
+        }
     }
 
-    // URL input side sheet, built only while open.
+    // URL input side sheet, built only while open or sliding out.
     Loader {
         id: urlSheetLoader
+        readonly property var home: homeLoader.item
+        readonly property real gap: home ? home.pageGap : (root.width < 720 ? 12 : 16)
+        // On Home it stands beside the page, under the top bar; over a video, where the player's own sheet goes.
+        readonly property bool besidePage: Boolean(home) && root.width >= 900
+        readonly property real inset: besidePage ? Math.round(root.urlSheetProgress * (width + gap)) : 0
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
-        width: Math.min(root.width, Math.max(300, Math.min(360, Math.round(root.width * 0.28))))
+        anchors.topMargin: home ? home.sheetTop : gap
+        anchors.bottomMargin: home ? home.sheetBottom : gap
+        anchors.rightMargin: gap
+        width: root.width < 520 ? root.width - gap * 2 : Math.max(320, Math.min(380, Math.round(root.width * 0.28)))
         z: 30
-        active: root.urlSheetOpen
+        active: root.urlSheetOpen || root.urlSheetProgress > 0.01
+        visible: active
+        opacity: root.urlSheetProgress
+        transform: Translate {
+            x: Math.round((1 - root.urlSheetProgress) * (urlSheetLoader.width + urlSheetLoader.gap))
+        }
         asynchronous: false
         source: Qt.resolvedUrl("home/UrlSheet.qml")
         onLoaded: {

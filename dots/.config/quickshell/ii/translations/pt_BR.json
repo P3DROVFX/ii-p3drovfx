@@ -7328,6 +7328,8 @@
     "File content search": "Busca no conteúdo de arquivos",
     "File created": "Arquivo criado",
     "File manager": "Gerenciador de arquivos",
+    "Damaged or incomplete file": "Arquivo danificado ou incompleto",
+    "Formats: %1": "Formatos: %1",
     "File not found": "Arquivo não encontrado",
     "File operation completed": "Operação de arquivo concluída",
     "File results shown": "Resultados de arquivos exibidos",
@@ -20050,5 +20052,11 @@
     "1 video": "1 vídeo",
     "Showing the first %1 of %2 videos.": "Mostrando os primeiros %1 de %2 vídeos.",
     "No videos in this folder.": "Nenhum vídeo nesta pasta.",
-    "At the end of a video": "No fim do vídeo"
+    "At the end of a video": "No fim do vídeo",
+    "Add file": "Adicionar arquivo",
+    "Adjustments": "Ajustes",
+    "Forced": "Forçada",
+    "Commentary": "Comentário",
+    "Add folder to library": "Adicionar pasta à biblioteca",
+    "Battery saver": "Economia de bateria"
 }

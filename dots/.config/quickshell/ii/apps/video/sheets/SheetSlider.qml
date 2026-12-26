@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common.video
 import qs.modules.common.widgets
@@ -24,11 +25,8 @@ Rectangle {
     signal resetRequested()
 
     readonly property bool isModified: Math.abs(root.value - root.defaultValue) > 0.001
-    readonly property real range: Math.max(0.0001, root.to - root.from)
-    readonly property real frac: Math.max(0, Math.min(1, (root.value - root.from) / root.range))
-    readonly property real zeroFrac: root.bipolar ? Math.max(0, Math.min(1, (0 - root.from) / root.range)) : 0
 
-    implicitHeight: 80
+    implicitHeight: 92
     radius: VideoStyle.radiusSmall
     color: VideoStyle.colField
 
@@ -41,8 +39,11 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 8
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.topMargin: 10
+        anchors.bottomMargin: 8
+        spacing: 6
 
         RowLayout {
             Layout.fillWidth: true
@@ -81,103 +82,67 @@ Rectangle {
             }
 
             VideoIconButton {
-                visible: root.isModified
+                visible: opacity > 0.01
+                opacity: root.isModified ? 1.0 : 0.0
+                scale: VideoStyle.reducedMotion ? 1.0 : (root.isModified ? 1.0 : 0.7)
+                Layout.preferredWidth: root.isModified ? 26 : 0
                 size: 26
                 iconSize: 16
                 iconName: "restart_alt"
                 tooltipText: Translation.tr("Reset")
                 onClicked: root.resetRequested()
+
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
+                Behavior on scale {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationSmall
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveSmall
+                    }
+                }
+                Behavior on Layout.preferredWidth {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
             }
         }
 
-        // Custom slider matching VideoSeekBar / VideoVolume look, fully inside card padding
-        Item {
-            id: trackItem
+        StyledSlider {
+            id: slider
             Layout.fillWidth: true
-            Layout.preferredHeight: 22
-            activeFocusOnTab: true
-
-            readonly property real pad: 3
-            readonly property real usableW: Math.max(1, width - pad * 2)
-            readonly property real handleX: pad + root.frac * usableW
-            readonly property real zeroX: pad + root.zeroFrac * usableW
+            implicitHeight: 34
+            configuration: StyledSlider.Configuration.S
+            from: root.from
+            to: root.to
+            stepSize: root.stepSize
+            snapMode: Slider.NoSnap
+            stopIndicatorValues: root.bipolar ? [0] : []
+            usePercentTooltip: false
+            tooltipContent: root.valueText
 
             Accessible.role: Accessible.Slider
             Accessible.name: root.label
 
-            Rectangle {
-                id: trackBg
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: trackItem.pad
-                anchors.rightMargin: trackItem.pad
-                anchors.verticalCenter: parent.verticalCenter
-                height: 6
-                radius: 3
-                color: VideoStyle.colCardTrack
-
-                // Active fill: from neutral zero point when bipolar, otherwise from left
-                Rectangle {
-                    readonly property real startFrac: root.bipolar ? Math.min(root.zeroFrac, root.frac) : 0
-                    readonly property real endFrac: root.bipolar ? Math.max(root.zeroFrac, root.frac) : root.frac
-                    x: parent.width * startFrac
-                    width: Math.max(0, parent.width * (endFrac - startFrac))
-                    height: parent.height
-                    radius: 3
-                    color: VideoStyle.colPrimary
-                }
-
-                // Subtle neutral tick at 0 for bipolar sliders
-                Rectangle {
-                    visible: root.bipolar && Math.abs(root.value) > 0.001
-                    x: Math.round(parent.width * root.zeroFrac - 1)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 2
-                    height: 10
-                    radius: 1
-                    color: VideoStyle.colSubtext
-                }
+            Binding {
+                target: slider
+                property: "value"
+                value: root.value
+                when: !slider.pressed
             }
 
-            // Handle kept inside the 22 px trackItem bounds
-            Rectangle {
-                x: Math.round(trackItem.handleX - width / 2)
-                anchors.verticalCenter: parent.verticalCenter
-                width: sliderArea.pressed ? 6 : 4
-                height: sliderArea.pressed ? 20 : 16
-                radius: width / 2
-                color: VideoStyle.colPrimary
-            }
-
-            MouseArea {
-                id: sliderArea
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                function applyAt(mx) {
-                    const f = Math.max(0, Math.min(1, (mx - trackItem.pad) / trackItem.usableW));
-                    let v = root.from + f * root.range;
-                    if (root.stepSize > 0)
-                        v = Math.round(v / root.stepSize) * root.stepSize;
-                    v = Math.max(root.from, Math.min(root.to, v));
-                    root.valueEdited(v);
-                }
-                onPressed: mouse => applyAt(mouse.x)
-                onPositionChanged: mouse => {
-                    if (pressed)
-                        applyAt(mouse.x);
-                }
-            }
-
-            Keys.onLeftPressed: event => {
-                const v = Math.max(root.from, root.value - (root.stepSize || 1));
-                root.valueEdited(v);
-                event.accepted = true;
-            }
-            Keys.onRightPressed: event => {
-                const v = Math.min(root.to, root.value + (root.stepSize || 1));
-                root.valueEdited(v);
-                event.accepted = true;
-            }
+            onMoved: root.valueEdited(slider.value)
         }
     }
 }

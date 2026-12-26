@@ -1,4 +1,5 @@
 .pragma library
+.import "VideoUtils.js" as Utils
 
 var URL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 
@@ -67,7 +68,7 @@ function _titleFromEntry(path) {
     var name = slash >= 0 ? path.slice(slash + 1) : path;
     var dot = name.lastIndexOf(".");
     var stem = dot > 0 ? name.slice(0, dot) : name;
-    return stem.replace(/[_-]+/g, " ").trim() || name;
+    return Utils.titleFromStem(stem) || name;
 }
 
 // Parses M3U / M3U8 text into [{path, title, dur}]. Handles UTF-8 BOM, CRLF, #EXTINF, relative paths, file://.

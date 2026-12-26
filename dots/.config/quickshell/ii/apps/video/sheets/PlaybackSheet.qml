@@ -35,8 +35,7 @@ StyledFlickable {
         { id: "close", label: Translation.tr("Close player") }
     ]
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
+    contentHeight: bodyCol.implicitHeight + 8
 
     ColumnLayout {
         id: bodyCol
@@ -89,14 +88,9 @@ StyledFlickable {
         }
 
         // A-B loop
-        StyledText {
+        SheetLabel {
             visible: Boolean(root.caps.abLoop)
-            Layout.topMargin: 4
             text: Translation.tr("A–B loop")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
 
         Flow {
@@ -136,13 +130,8 @@ StyledFlickable {
         }
 
         // At the end
-        StyledText {
-            Layout.topMargin: 4
+        SheetLabel {
             text: Translation.tr("At the end")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
 
         SheetSegmented {
@@ -153,14 +142,9 @@ StyledFlickable {
         }
 
         // Chapters
-        StyledText {
+        SheetLabel {
             visible: Boolean(root.caps.chapters) && root.chapters.length > 0
-            Layout.topMargin: 6
             text: Translation.tr("Chapters")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
 
         Repeater {

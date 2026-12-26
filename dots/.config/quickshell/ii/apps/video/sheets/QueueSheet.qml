@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.modules.common.video
 import qs.modules.common.widgets
 import qs.services
@@ -59,7 +59,10 @@ Item {
                 iconName: "add"
                 kind: "tonal"
                 tooltipText: Translation.tr("Add files")
-                onClicked: filesDialogLoader.active = true
+                onClicked: {
+                    if (root.session?.window?.pickQueueFiles)
+                        root.session.window.pickQueueFiles();
+                }
             }
 
             VideoIconButton {
@@ -68,7 +71,10 @@ Item {
                 iconName: "create_new_folder"
                 kind: "tonal"
                 tooltipText: Translation.tr("Add folder")
-                onClicked: folderDialogLoader.active = true
+                onClicked: {
+                    if (root.session?.window?.pickQueueFolder)
+                        root.session.window.pickQueueFolder();
+                }
             }
 
             VideoIconButton {
@@ -117,11 +123,30 @@ Item {
 
         // Inline save-as-playlist input row
         Rectangle {
-            visible: root.savingPlaylist
+            visible: opacity > 0.01
+            opacity: root.savingPlaylist ? 1.0 : 0.0
             Layout.fillWidth: true
-            height: 44
+            Layout.preferredHeight: root.savingPlaylist ? 44 : 0
+            clip: true
             radius: VideoStyle.radiusSmall
             color: VideoStyle.colField
+
+            Behavior on opacity {
+                enabled: !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationFast
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveFast
+                }
+            }
+            Behavior on Layout.preferredHeight {
+                enabled: !VideoStyle.reducedMotion
+                NumberAnimation {
+                    duration: VideoStyle.durationDefault
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: VideoStyle.curveDefault
+                }
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -170,21 +195,75 @@ Item {
             }
         }
 
-        // Queue list with drop area
-        Item {
+        // Queue list with rounded clip and drop area
+        ClippingRectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            color: "transparent"
+            radius: VideoStyle.roundingScale === 0 ? 0 : Math.min(VideoStyle.radiusSmall, 14)
 
             ListView {
                 id: queueList
                 anchors.fill: parent
-                clip: true
                 spacing: 4
-                bottomMargin: 16
+                bottomMargin: 8
                 reuseItems: true
                 model: {
                     const _ = VideoQueue.rev;
                     return VideoQueue.items;
+                }
+
+                add: Transition {
+                    ParallelAnimation {
+                        NumberAnimation {
+                            property: "opacity"
+                            from: 0; to: 1
+                            duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                        NumberAnimation {
+                            property: "scale"
+                            from: 0.96; to: 1
+                            duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationSmall
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveSmall
+                        }
+                    }
+                }
+                remove: Transition {
+                    ParallelAnimation {
+                        NumberAnimation {
+                            property: "opacity"
+                            to: 0
+                            duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationExit
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveExit
+                        }
+                        NumberAnimation {
+                            property: "scale"
+                            to: 0.96
+                            duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationExit
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveExit
+                        }
+                    }
+                }
+                move: Transition {
+                    NumberAnimation {
+                        properties: "x,y"
+                        duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
+                }
+                displaced: Transition {
+                    NumberAnimation {
+                        properties: "x,y"
+                        duration: VideoStyle.reducedMotion ? 0 : VideoStyle.durationDefault
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveDefault
+                    }
                 }
 
                 delegate: Rectangle {
@@ -222,6 +301,15 @@ Item {
                     color: rowCard.isCurrent
                         ? VideoStyle.colSecondaryContainer
                         : (rowHover.hovered ? VideoStyle.colFieldHover : VideoStyle.colField)
+
+                    Behavior on color {
+                        enabled: !VideoStyle.reducedMotion
+                        ColorAnimation {
+                            duration: VideoStyle.durationFast
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveFast
+                        }
+                    }
 
                     HoverHandler { id: rowHover }
 
@@ -336,9 +424,19 @@ Item {
 
             // Empty state
             Column {
-                visible: root.itemCount === 0
+                visible: opacity > 0.01
+                opacity: root.itemCount === 0 ? 1.0 : 0.0
                 anchors.centerIn: parent
                 spacing: 8
+
+                Behavior on opacity {
+                    enabled: !VideoStyle.reducedMotion
+                    NumberAnimation {
+                        duration: VideoStyle.durationFast
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: VideoStyle.curveFast
+                    }
+                }
 
                 MaterialShape {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -380,7 +478,6 @@ Item {
         // Footer: total count and duration
         Rectangle {
             Layout.fillWidth: true
-            Layout.bottomMargin: 16
             height: 36
             radius: VideoStyle.radiusSmall
             color: VideoStyle.colField
@@ -409,41 +506,6 @@ Item {
                     color: VideoStyle.colText
                 }
             }
-        }
-    }
-
-    Loader {
-        id: filesDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            title: Translation.tr("Add videos")
-            fileMode: FileDialog.OpenFiles
-            onAccepted: {
-                const paths = [];
-                for (let i = 0; i < selectedFiles.length; i++)
-                    paths.push(root._localPath(selectedFiles[i]));
-                if (paths.length > 0)
-                    VideoStore.open(paths, { enqueue: true, play: false });
-                filesDialogLoader.active = false;
-            }
-            onRejected: filesDialogLoader.active = false
-            Component.onCompleted: open()
-        }
-    }
-
-    Loader {
-        id: folderDialogLoader
-        active: false
-        sourceComponent: FolderDialog {
-            title: Translation.tr("Add folder")
-            onAccepted: {
-                const p = root._localPath(selectedFolder);
-                if (p)
-                    VideoStore.open([p], { enqueue: true, play: false });
-                folderDialogLoader.active = false;
-            }
-            onRejected: folderDialogLoader.active = false
-            Component.onCompleted: open()
         }
     }
 }

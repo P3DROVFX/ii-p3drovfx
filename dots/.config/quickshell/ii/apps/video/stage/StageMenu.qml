@@ -51,12 +51,24 @@ Item {
     }
 
     anchors.fill: parent
-    visible: root.open
+    property real _openProgress: root.open ? 1.0 : 0.0
+    property int _openSeq: 0
+    visible: root.open || root._openProgress > 0.01
     z: 80
+
+    Behavior on _openProgress {
+        enabled: !VideoStyle.reducedMotion
+        NumberAnimation {
+            duration: root.open ? VideoStyle.durationEnter : VideoStyle.durationExit
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.open ? VideoStyle.curveEnter : VideoStyle.curveExit
+        }
+    }
 
     onOpenChanged: {
         if (root.open) {
             root.currentIndex = -1;
+            root._openSeq++;
             menuCard.forceActiveFocus();
         }
     }
@@ -64,6 +76,7 @@ Item {
     // Outside click dismiss
     MouseArea {
         anchors.fill: parent
+        enabled: root.open
         acceptedButtons: Qt.AllButtons
         onPressed: root.closeRequested()
     }
@@ -75,6 +88,13 @@ Item {
         height: Math.min(root.height - pad * 2, menuCol.implicitHeight + 12)
         x: Math.max(pad, Math.min(root.width - width - pad, root.anchorX))
         y: Math.max(pad, Math.min(root.height - height - pad, root.anchorY))
+        readonly property bool nearRight: root.anchorX > x + width * 0.5
+        readonly property bool nearBottom: root.anchorY > y + height * 0.5
+        transformOrigin: nearRight
+            ? (nearBottom ? Item.BottomRight : Item.TopRight)
+            : (nearBottom ? Item.BottomLeft : Item.TopLeft)
+        opacity: root._openProgress
+        scale: VideoStyle.reducedMotion ? 1.0 : (0.86 + 0.14 * root._openProgress)
         radius: VideoStyle.radiusLarge
         color: VideoStyle.colPill
         focus: root.open
@@ -114,17 +134,59 @@ Item {
                 model: root.items
 
                 Column {
+                    id: rowWrap
                     required property var modelData
                     required property int index
                     width: menuCol.width
                     spacing: 0
 
+                    property real _rowOpacity: (root.open && !VideoStyle.reducedMotion) ? 0.0 : 1.0
+                    property real _rowY: (root.open && !VideoStyle.reducedMotion) ? 6 : 0
+                    readonly property int _seqWatch: root._openSeq
+                    on_SeqWatchChanged: {
+                        if (!root.open || VideoStyle.reducedMotion) {
+                            rowEnterAnim.stop();
+                            rowWrap._rowOpacity = 1.0;
+                            rowWrap._rowY = 0;
+                            return;
+                        }
+                        rowWrap._rowOpacity = 0.0;
+                        rowWrap._rowY = 6;
+                        rowEnterAnim.restart();
+                    }
+
+                    SequentialAnimation {
+                        id: rowEnterAnim
+                        PauseAnimation { duration: Math.min(rowWrap.index, 12) * 15 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: rowWrap
+                                property: "_rowOpacity"
+                                to: 1.0
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveEnter
+                            }
+                            NumberAnimation {
+                                target: rowWrap
+                                property: "_rowY"
+                                to: 0
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveEnter
+                            }
+                        }
+                    }
+
                     AbstractButton {
                         id: rowBtn
                         readonly property var itemData: parent.modelData
                         readonly property int itemIndex: parent.index
+                        readonly property bool isActive: root.currentIndex === rowBtn.itemIndex || rowBtn.hovered
                         width: parent.width
                         height: 36
+                        opacity: rowWrap._rowOpacity
+                        transform: Translate { y: rowWrap._rowY }
                         hoverEnabled: true
                         onHoveredChanged: if (hovered) root.currentIndex = itemIndex
                         onClicked: root.trigger(itemIndex)
@@ -137,7 +199,25 @@ Item {
                             radius: VideoStyle.radiusSmall
                             color: rowBtn.down
                                 ? VideoStyle.colSecondaryContainerActive
-                                : ((root.currentIndex === rowBtn.itemIndex || rowBtn.hovered) ? VideoStyle.colSecondaryContainer : "transparent")
+                                : (rowBtn.isActive ? VideoStyle.colSecondaryContainer : "transparent")
+                            scale: VideoStyle.reducedMotion ? 1.0 : (rowBtn.down ? 0.98 : 1.0)
+
+                            Behavior on color {
+                                enabled: !VideoStyle.reducedMotion
+                                ColorAnimation {
+                                    duration: VideoStyle.durationFast
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveFast
+                                }
+                            }
+                            Behavior on scale {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationSmall
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveSmall
+                                }
+                            }
                         }
 
                         contentItem: RowLayout {
@@ -149,9 +229,39 @@ Item {
                             MaterialSymbol {
                                 text: rowBtn.itemData.icon
                                 iconSize: 20
-                                color: (root.currentIndex === rowBtn.itemIndex || rowBtn.hovered)
+                                fill: rowBtn.isActive ? 1 : 0
+                                transform: Translate {
+                                    x: (VideoStyle.reducedMotion || !rowBtn.isActive) ? 0 : 2
+
+                                    Behavior on x {
+                                        enabled: !VideoStyle.reducedMotion
+                                        NumberAnimation {
+                                            duration: VideoStyle.durationFast
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: VideoStyle.curveFast
+                                        }
+                                    }
+                                }
+                                color: rowBtn.isActive
                                     ? VideoStyle.colOnSecondaryContainer
                                     : VideoStyle.colText
+
+                                Behavior on fill {
+                                    enabled: !VideoStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: VideoStyle.durationFast
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveFast
+                                    }
+                                }
+                                Behavior on color {
+                                    enabled: !VideoStyle.reducedMotion
+                                    ColorAnimation {
+                                        duration: VideoStyle.durationFast
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveFast
+                                    }
+                                }
                             }
 
                             StyledText {
@@ -161,7 +271,7 @@ Item {
                                 font.family: VideoStyle.family
                                 font.pixelSize: 13
                                 font.variableAxes: VideoStyle.axesText
-                                color: (root.currentIndex === rowBtn.itemIndex || rowBtn.hovered)
+                                color: rowBtn.isActive
                                     ? VideoStyle.colOnSecondaryContainer
                                     : VideoStyle.colText
                             }
@@ -172,7 +282,7 @@ Item {
                                 font.family: VideoStyle.family
                                 font.pixelSize: 11
                                 font.variableAxes: VideoStyle.axesText
-                                color: (root.currentIndex === rowBtn.itemIndex || rowBtn.hovered)
+                                color: rowBtn.isActive
                                     ? VideoStyle.colOnSecondaryContainer
                                     : VideoStyle.colSubtext
                                 opacity: 0.78

@@ -35,11 +35,17 @@ Item {
     property bool manualBuildAttempted: false
     property bool confirmClearHistory: false
     property bool hasHybridGpu: false
+    property bool _sectionsEntered: false
 
     Component.onCompleted: {
         VideoEngineSetup.ensure();
         root._refreshSystemInfo();
         root._detectHybridGpu();
+        if (VideoStyle.reducedMotion) {
+            root._sectionsEntered = true;
+        } else {
+            Qt.callLater(function () { root._sectionsEntered = true; });
+        }
     }
 
     function _detectHybridGpu(): void {
@@ -95,11 +101,9 @@ Item {
         desktopNameProc.running = true;
     }
 
-    function _formatAudioDevice(dev: string): string {
-        const s = String(dev || "").trim();
-        if (!s || s === "auto")
-            return Translation.tr("Automatic");
-        return s;
+    VideoAudioOutputs {
+        id: audioNames
+        active: String(VideoStore.opt("audioDevice") || "auto") !== "auto"
     }
 
     function _measureCache(): void {
@@ -191,6 +195,7 @@ Item {
                 sidePad: 12
                 pixelSize: 12
                 kind: selected ? "tonal" : "field"
+                morphOnPress: selected
                 label: opt.label
                 onClicked: cc.picked(String(opt.id))
             }
@@ -318,6 +323,26 @@ Item {
                     y: 0
                     width: columnsWrap.colW
                     spacing: 20
+                    opacity: (root._sectionsEntered || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                    transform: Translate {
+                        y: (root._sectionsEntered || VideoStyle.reducedMotion) ? 0 : 14
+                        Behavior on y {
+                            enabled: !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationEnter
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveEnter
+                            }
+                        }
+                    }
+                    Behavior on opacity {
+                        enabled: !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                    }
 
                     SettingsSection {
                         width: leftCol.width
@@ -483,9 +508,8 @@ Item {
                             ChoiceChips {
                                 value: String(VideoStore.opt("quality"))
                                 options: [
-                                    { id: "fast", label: Translation.tr("Fast") },
-                                    { id: "balanced", label: Translation.tr("Balanced") },
-                                    { id: "high", label: Translation.tr("High") }
+                                    { id: "high", label: Translation.tr("High") },
+                                    { id: "fast", label: Translation.tr("Battery saver") }
                                 ]
                                 onPicked: id => VideoStore.set("quality", id)
                             }
@@ -566,39 +590,16 @@ Item {
                             }
                         }
                         SettingsRow {
-                            id: audioDeviceRow
                             last: true
-                            readonly property var reportedDevices: (root.shell && root.shell.hostWindow && Array.isArray(root.shell.hostWindow.availableAudioDevices)) ? root.shell.hostWindow.availableAudioDevices : []
                             title: Translation.tr("Audio device")
-                            description: audioDeviceRow.reportedDevices.length > 0 ? "" : Translation.tr("Can be changed in the player")
+                            description: Translation.tr("Can be changed in the player")
 
-                            Row {
-                                spacing: 8
-                                ChoiceChips {
-                                    visible: audioDeviceRow.reportedDevices.length > 0
-                                    value: String(VideoStore.opt("audioDevice") || "auto")
-                                    options: {
-                                        const out = [{ id: "auto", label: Translation.tr("Automatic") }];
-                                        const list = audioDeviceRow.reportedDevices;
-                                        for (let i = 0; i < list.length; i++) {
-                                            const d = list[i];
-                                            const id = String(d?.name || "");
-                                            if (!id || id === "auto")
-                                                continue;
-                                            out.push({ id: id, label: String(d?.description || id) });
-                                        }
-                                        return out;
-                                    }
-                                    onPicked: id => VideoStore.set("audioDevice", id)
-                                }
-                                StyledText {
-                                    visible: audioDeviceRow.reportedDevices.length === 0
-                                    text: root._formatAudioDevice(String(VideoStore.opt("audioDevice") || "auto"))
-                                    font.family: VideoStyle.family
-                                    font.pixelSize: 13
-                                    font.variableAxes: VideoStyle.axesStrong
-                                    color: VideoStyle.colSubtext
-                                }
+                            StyledText {
+                                text: audioNames.labelFor(String(VideoStore.opt("audioDevice") || "auto"))
+                                font.family: VideoStyle.family
+                                font.pixelSize: 13
+                                font.variableAxes: VideoStyle.axesStrong
+                                color: VideoStyle.colSubtext
                             }
                         }
                     }
@@ -610,6 +611,26 @@ Item {
                     y: root.twoColumns ? 0 : (leftCol.implicitHeight + columnsWrap.gap)
                     width: columnsWrap.colW
                     spacing: 20
+                    opacity: (root._sectionsEntered || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                    transform: Translate {
+                        y: (root._sectionsEntered || VideoStyle.reducedMotion) ? 0 : 20
+                        Behavior on y {
+                            enabled: !VideoStyle.reducedMotion
+                            NumberAnimation {
+                                duration: VideoStyle.durationEnter + 45
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveEnter
+                            }
+                        }
+                    }
+                    Behavior on opacity {
+                        enabled: !VideoStyle.reducedMotion
+                        NumberAnimation {
+                            duration: VideoStyle.durationEnter + 45
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: VideoStyle.curveEnter
+                        }
+                    }
 
                     SettingsSection {
                         width: rightCol.width
@@ -772,16 +793,39 @@ Item {
                                 implicitHeight: 34
                                 kind: "tonal"
                                 label: Translation.tr("Add folder")
-                                onClicked: if (root.shell) root.shell.openFolder(true)
+                                onClicked: if (root.shell) root.shell.addFolder()
                             }
                         }
 
                         Repeater {
                             model: (VideoStore.opt("folders") || []).length
                             SettingsRow {
+                                id: folderOptRow
                                 required property int index
                                 readonly property string fPath: (VideoStore.opt("folders") || [])[index] || ""
+                                property bool _rowIn: false
                                 title: fPath
+                                opacity: (_rowIn || VideoStyle.reducedMotion) ? 1.0 : 0.0
+                                transform: Translate {
+                                    x: (folderOptRow._rowIn || VideoStyle.reducedMotion) ? 0 : -10
+                                    Behavior on x {
+                                        enabled: !VideoStyle.reducedMotion
+                                        NumberAnimation {
+                                            duration: VideoStyle.durationDefault
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: VideoStyle.curveDefault
+                                        }
+                                    }
+                                }
+                                Behavior on opacity {
+                                    enabled: !VideoStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: VideoStyle.durationFast
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: VideoStyle.curveFast
+                                    }
+                                }
+                                Component.onCompleted: Qt.callLater(function () { folderOptRow._rowIn = true; })
                                 VideoIconButton {
                                     size: 30
                                     iconName: "close"

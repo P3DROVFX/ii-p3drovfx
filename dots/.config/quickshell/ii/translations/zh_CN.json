@@ -4327,6 +4327,8 @@
     "File content search": "File content search",
     "File created": "File created",
     "File manager": "File manager",
+    "Damaged or incomplete file": "文件已损坏或不完整",
+    "Formats: %1": "格式：%1",
     "File not found": "File not found",
     "File operation completed": "File operation completed",
     "File path detector": "File path detector",

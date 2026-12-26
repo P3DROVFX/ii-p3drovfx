@@ -124,7 +124,11 @@ Item {
 
         Behavior on opacity {
             enabled: !VideoStyle.reducedMotion
-            NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
         }
 
         Rectangle {
@@ -175,6 +179,7 @@ Item {
     VideoIconButton {
         visible: opacity > 0.01
         opacity: root.showChrome ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.showChrome ? 1.0 : 0.9)
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: root.btnMargin
@@ -188,7 +193,19 @@ Item {
 
         Behavior on opacity {
             enabled: !VideoStyle.reducedMotion
-            NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
         }
     }
 
@@ -196,6 +213,7 @@ Item {
     VideoIconButton {
         visible: opacity > 0.01
         opacity: root.showChrome ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.showChrome ? 1.0 : 0.9)
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: root.btnMargin
@@ -209,7 +227,19 @@ Item {
 
         Behavior on opacity {
             enabled: !VideoStyle.reducedMotion
-            NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
         }
     }
 
@@ -217,6 +247,7 @@ Item {
     VideoPlayButton {
         visible: opacity > 0.01
         opacity: root.showChrome ? 1.0 : 0.0
+        scale: VideoStyle.reducedMotion ? 1.0 : (root.showChrome ? 1.0 : 0.9)
         anchors.centerIn: parent
         z: 10
         playing: root.isPlaying
@@ -227,19 +258,41 @@ Item {
 
         Behavior on opacity {
             enabled: !VideoStyle.reducedMotion
-            NumberAnimation { duration: VideoStyle.durationFast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
+        Behavior on scale {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationSmall
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveSmall
+            }
         }
     }
 
     // 4 px progress line along bottom edge
     Rectangle {
-        visible: root.showChrome
+        visible: opacity > 0.01
+        opacity: root.showChrome ? 1.0 : 0.0
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 4
         z: 4
         color: VideoStyle.colTrack
+
+        Behavior on opacity {
+            enabled: !VideoStyle.reducedMotion
+            NumberAnimation {
+                duration: VideoStyle.durationFast
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: VideoStyle.curveFast
+            }
+        }
 
         Rectangle {
             anchors.left: parent.left

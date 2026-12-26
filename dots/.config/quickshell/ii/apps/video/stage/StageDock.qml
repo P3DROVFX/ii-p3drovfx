@@ -163,6 +163,15 @@ Item {
                     background: Rectangle {
                         radius: VideoStyle.pill(height)
                         color: parent.hovered ? VideoStyle.colPlainHover : "transparent"
+
+                        Behavior on color {
+                            enabled: !VideoStyle.reducedMotion
+                            ColorAnimation {
+                                duration: VideoStyle.durationFast
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: VideoStyle.curveFast
+                            }
+                        }
                     }
                     contentItem: StyledText {
                         id: endTimeText
@@ -313,10 +322,36 @@ Item {
                         }
 
                         background: Rectangle {
-                            radius: VideoStyle.pill(height)
+                            radius: speedBtn.hovered ? VideoStyle.activeSquare(height) : VideoStyle.pill(height)
                             color: speedBtn.down
                                 ? VideoStyle.colSecondaryContainerActive
                                 : (speedBtn.hovered ? VideoStyle.colSecondaryContainerHover : VideoStyle.colSecondaryContainer)
+                            scale: VideoStyle.reducedMotion ? 1.0 : (speedBtn.down ? 0.95 : 1.0)
+
+                            Behavior on radius {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationDefault
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveDefault
+                                }
+                            }
+                            Behavior on color {
+                                enabled: !VideoStyle.reducedMotion
+                                ColorAnimation {
+                                    duration: VideoStyle.durationFast
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveFast
+                                }
+                            }
+                            Behavior on scale {
+                                enabled: !VideoStyle.reducedMotion
+                                NumberAnimation {
+                                    duration: VideoStyle.durationSmall
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: VideoStyle.curveSmall
+                                }
+                            }
                         }
                         contentItem: StyledText {
                             id: speedText

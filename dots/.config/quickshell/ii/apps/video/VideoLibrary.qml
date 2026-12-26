@@ -13,6 +13,8 @@ Singleton {
     property int active: 0
     property var items: []
     property var folders: []
+    property var _folderCovers: ({})
+    property bool _rescan: false // asked for while another scan was running
     property bool loading: false
     property bool truncated: false
     property int totalCount: 0
@@ -29,6 +31,7 @@ Singleton {
     signal cacheChanged()
 
     property var _thumbs: ({})
+    property var _thumbFailed: ({})
     property var _meta: ({})
     property var _folderMtimes: ({})
     property var _thumbQueue: []
@@ -55,8 +58,12 @@ Singleton {
     }
 
     function scan(force: bool): void {
-        if (root.active <= 0 || scanProc.running)
+        if (root.active <= 0)
             return;
+        if (scanProc.running) {
+            root._rescan = root._rescan || force;
+            return;
+        }
         root.loading = true;
         const userFolders = VideoStore.opt("folders") || [];
         const args = ["python3", VideoStore.libraryScriptPath, "scan", "--max-items", "5000"];
@@ -66,6 +73,22 @@ Singleton {
             args.push("--check-mtimes", JSON.stringify(root._folderMtimes));
         scanProc.command = args;
         scanProc.running = true;
+    }
+
+    function addFolder(path: string): void {
+        const norm = Folders.normalizeDir(path);
+        if (!norm)
+            return;
+        // An empty list stands for the Videos folder: name it, or it would leave the library.
+        const saved = VideoStore.opt("folders") || [];
+        const next = saved.length > 0 ? saved.slice() : ["~/Videos"];
+        const known = (root.folders || []).concat(next).map(f => Folders.normalizeDir(String(f?.path ?? f)));
+        if (known.indexOf(norm) < 0) {
+            next.push(norm);
+            VideoStore.set("folders", next);
+            root.scan(true);
+        }
+        root.openFolder(norm);
     }
 
     function openFolder(path: string): void {
@@ -202,6 +225,17 @@ Singleton {
         return root._thumbs[path] || "";
     }
 
+    // Nothing could be read from it: damaged, or a download that has not finished.
+    function unreadable(path: string): bool {
+        const _ = root.metaRev;
+        return Boolean(root._thumbFailed[path]) && !root._meta[path];
+    }
+
+    // The folder's own picture (folder.jpg, cover.png…), "" when it has none.
+    function folderCover(path: string): string {
+        return root._folderCovers[path] || "";
+    }
+
     function meta(path: string): var {
         const _ = root.metaRev;
         return root._meta[path] || null;
@@ -210,7 +244,7 @@ Singleton {
     function requestThumb(path: string): void {
         if (!path || Utils.isUrl(path))
             return;
-        if (root._thumbs[path] || root._thumbInFlight[path])
+        if (root._thumbs[path] || root._thumbInFlight[path] || root._thumbFailed[path])
             return;
         if (root._thumbQueue.indexOf(path) >= 0)
             return;
@@ -226,20 +260,32 @@ Singleton {
 
     function cancelAllThumbs(): void {
         root._thumbQueue = [];
-        root._thumbInFlight = {};
-        if (thumbProc.running)
+        if (thumbProc.running) {
+            thumbProc.closing = true;
             thumbProc.running = false;
+        } else {
+            root._thumbInFlight = {};
+        }
     }
 
+    // One helper takes paths while there are any and answers each as soon as it is ready.
+    // Few are handed over at a time, so tiles scrolled away can still leave the queue.
     function _pumpThumbs(): void {
-        if (thumbProc.running || root._thumbQueue.length === 0)
+        if (root._thumbQueue.length === 0 || thumbProc.closing)
             return;
-        const batch = root._thumbQueue.splice(0, 8);
-        for (let i = 0; i < batch.length; i++)
-            root._thumbInFlight[batch[i]] = true;
-        thumbProc.pendingBatch = batch;
-        thumbProc.command = ["python3", VideoStore.libraryScriptPath, "thumbs"];
-        thumbProc.running = true;
+        if (!thumbProc.running) {
+            thumbProc.command = ["python3", VideoStore.libraryScriptPath, "thumbs"];
+            thumbProc.stdinEnabled = true;
+            thumbProc.running = true;
+            return;
+        }
+        if (!thumbProc.ready)
+            return;
+        while (root._thumbQueue.length > 0 && Object.keys(root._thumbInFlight).length < 6) {
+            const path = root._thumbQueue.shift();
+            root._thumbInFlight[path] = true;
+            thumbProc.write(path + "\0");
+        }
     }
 
     function pruneCache(ifOlderThanDay: bool): void {
@@ -272,6 +318,8 @@ Singleton {
         root.truncated = false;
         root.totalCount = 0;
         root._thumbs = ({});
+        root._thumbFailed = ({});
+        root._folderCovers = ({});
         root._meta = ({});
         root._folderMtimes = ({});
         root._scannedOnce = false;
@@ -297,6 +345,8 @@ Singleton {
                     const list = Array.isArray(data.items) ? data.items : [];
                     root.items = list;
                     root.folders = Array.isArray(data.folders) ? data.folders : [];
+                    root._folderCovers = data.folderCovers || ({});
+                    root._thumbFailed = ({});
                     root.truncated = Boolean(data.truncated);
                     root.totalCount = Number(data.totalCount || list.length);
                     if (data.folderMtimes && typeof data.folderMtimes === "object")
@@ -308,7 +358,7 @@ Singleton {
                         if (it.thumb)
                             tm[it.path] = it.thumb;
                         if (it.dur > 0 || it.w > 0 || it.h > 0)
-                            mm[it.path] = { dur: it.dur || 0, w: it.w || 0, h: it.h || 0 };
+                            mm[it.path] = { dur: it.dur || 0, w: it.w || 0, h: it.h || 0, cover: Boolean(it.cover) };
                     }
                     root._thumbs = tm;
                     root._meta = mm;
@@ -320,48 +370,65 @@ Singleton {
             }
         }
         onExited: code => {
+            if (root._rescan) {
+                root._rescan = false;
+                Qt.callLater(root.scan, true);
+            }
             if (code !== 0)
                 root.loading = false;
         }
     }
 
-    // One-shot worker for visible thumbnails; exits as soon as stdin closes.
+    // Lives only while thumbnails are missing.
     Process {
         id: thumbProc
-        property var pendingBatch: []
+        property bool ready: false
+        property bool closing: false
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
-                const s = String(line || "").trim();
-                if (!s)
-                    return;
+                let r = null;
                 try {
-                    const r = JSON.parse(s);
-                    if (r.path) {
-                        delete root._thumbInFlight[r.path];
-                        if (r.thumb) {
-                            root._thumbs[r.path] = r.thumb;
-                            root._thumbsMadeThisSession = true;
-                        }
-                        if (r.dur > 0 || r.w > 0 || r.h > 0)
-                            root._meta[r.path] = { dur: r.dur || 0, w: r.w || 0, h: r.h || 0 };
-                        root.metaRev = root.metaRev + 1;
-                    }
+                    r = JSON.parse(line);
                 } catch (e) {}
+                if (!r || !r.path)
+                    return;
+                delete root._thumbInFlight[r.path];
+                if (r.thumb) {
+                    root._thumbs[r.path] = r.thumb;
+                    root._thumbsMadeThisSession = true;
+                } else {
+                    root._thumbFailed[r.path] = true;
+                }
+                if (r.dur > 0 || r.w > 0 || r.h > 0)
+                    root._meta[r.path] = { dur: r.dur || 0, w: r.w || 0, h: r.h || 0, cover: Boolean(r.cover) };
+                root.metaRev = root.metaRev + 1;
+                root._pumpThumbs();
+                if (root._thumbQueue.length === 0 && Object.keys(root._thumbInFlight).length === 0) {
+                    thumbProc.closing = true;
+                    thumbProc.stdinEnabled = false;
+                }
             }
         }
         onStarted: {
-            const payload = pendingBatch.join("\0") + "\0";
-            write(payload);
-            stdinEnabled = false;
+            ready = true;
+            root._pumpThumbs();
+            if (Object.keys(root._thumbInFlight).length === 0) {
+                closing = true;
+                stdinEnabled = false;
+            }
         }
         onExited: {
-            for (let i = 0; i < pendingBatch.length; i++)
-                delete root._thumbInFlight[pendingBatch[i]];
-            pendingBatch = [];
-            stdinEnabled = true;
+            // Whatever it left unanswered made it fail: not again in this session.
+            if (!closing) {
+                for (const path in root._thumbInFlight)
+                    root._thumbFailed[path] = true;
+            }
+            root._thumbInFlight = {};
+            ready = false;
+            closing = false;
             if (root._thumbQueue.length > 0 && root.active > 0) {
-                root._pumpThumbs();
+                Qt.callLater(root._pumpThumbs);
             } else if (root._thumbsMadeThisSession && !root._prunedThisSession) {
                 root._prunedThisSession = true;
                 root.pruneCache(true);

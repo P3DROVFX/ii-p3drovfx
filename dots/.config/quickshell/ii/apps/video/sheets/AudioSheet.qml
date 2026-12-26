@@ -1,12 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import qs.modules.common.video
 import qs.modules.common.widgets
 import qs.services
+import ".."
 import qs.video
+import "../logic/VideoUtils.js" as Utils
 
 StyledFlickable {
     id: root
@@ -17,43 +18,22 @@ StyledFlickable {
     readonly property var caps: root.session ? root.session.caps : ({})
     readonly property var tracks: (root.engine && root.engine.audioTracks) ? root.engine.audioTracks : []
     readonly property int activeTrack: root.engine ? Number(root.engine.audioTrack || 0) : 0
-    property var deviceList: {
-        const raw = (root.engine && root.engine.audioDevices) ? root.engine.audioDevices : [];
-        const out = [{ name: "auto", description: Translation.tr("Automatic") }];
-        for (let i = 0; i < raw.length; i++) {
-            const d = raw[i];
-            const nm = String(d?.name ?? "");
-            if (!nm || nm === "auto")
-                continue;
-            out.push({ name: nm, description: String(d?.description || nm) });
-        }
-        return out;
-    }
     readonly property string activeDevice: root.engine ? String(root.engine.audioDevice || "auto") : "auto"
     readonly property bool boostOn: Boolean(VideoStore.opt("boost"))
+    readonly property bool hasAdjustments: Boolean(root.caps.audioDelay || root.caps.normalize || root.caps.boost)
 
-    contentHeight: bodyCol.implicitHeight + 16
-    clip: true
-
-    function _cleanMeta(v: var): string {
-        const s = String(v ?? "").trim();
-        if (!s || /^\d+$/.test(s) || s.toLowerCase() === "und")
-            return "";
-        return s;
+    VideoAudioOutputs {
+        id: audioOutputs
+        engine: root.engine
+        active: Boolean(root.caps.audioDevices)
     }
 
-    function _refreshDevices(): void {
-        if (root.engine && root.caps.audioDevices && typeof root.engine.refreshAudioDevices === "function")
-            root.engine.refreshAudioDevices();
-    }
-
-    Component.onCompleted: root._refreshDevices()
-    onEngineChanged: root._refreshDevices()
+    contentHeight: bodyCol.implicitHeight + 12
 
     ColumnLayout {
         id: bodyCol
         width: root.width
-        spacing: 6
+        spacing: 8
 
         SheetRow {
             visible: !root.caps.audioDelay && !root.caps.normalize
@@ -65,70 +45,37 @@ StyledFlickable {
             wrapValue: true
         }
 
-        SheetRow {
+        TrackSection {
             visible: Boolean(root.caps.tracks)
             Layout.fillWidth: true
-            clickable: true
-            iconName: "upload_file"
-            caption: Translation.tr("External file")
-            valueText: Translation.tr("Load audio track…")
-            onClicked: audioDialogLoader.active = true
-        }
-
-        StyledText {
-            visible: Boolean(root.caps.tracks) && root.tracks.length > 0
-            Layout.topMargin: 6
-            text: Translation.tr("Tracks")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
-        }
-
-        Repeater {
-            model: root.caps.tracks ? root.tracks : []
-
-            SheetRow {
-                required property var modelData
-                required property int index
-                readonly property int tid: Number(modelData?.id ?? 0)
-                readonly property string lang: root._cleanMeta(modelData?.lang)
-                readonly property string tTitle: root._cleanMeta(modelData?.title)
-                readonly property string codec: root._cleanMeta(modelData?.codec)
-                readonly property int ch: Number(modelData?.channels ?? 0)
-                readonly property string langName: lang ? VideoStyle.languageName(lang) : ""
-                readonly property string displayTitle: langName || tTitle || Translation.tr("Track %1").arg(tid > 0 ? tid : (index + 1))
-                readonly property string meta: {
-                    const parts = [];
-                    if (tTitle && tTitle.toLowerCase() !== lang.toLowerCase() && tTitle.toLowerCase() !== langName.toLowerCase())
-                        parts.push(tTitle);
-                    if (codec)
-                        parts.push(codec.toUpperCase());
-                    if (ch > 0)
-                        parts.push(Translation.tr("%1 ch").arg(ch));
-                    return parts.join(" · ");
-                }
-
-                Layout.fillWidth: true
-                clickable: true
-                selected: root.activeTrack === tid
-                iconName: "audiotrack"
-                valueText: displayTitle
-                subText: meta
-                onClicked: {
-                    if (!root.engine)
-                        return;
-                    root.engine.selectAudioTrack(tid);
-                    if (root.session)
-                        root.session.saveFilePref({ audioTrack: tid });
-                }
+            sectionTitle: Translation.tr("Tracks")
+            kind: "audio"
+            tracks: root.tracks
+            activeTrack: root.activeTrack
+            canAddFile: Boolean(root.caps.tracks)
+            addLabel: Translation.tr("Add file")
+            addFormats: Utils.AUDIO_FORMATS
+            onAddFileRequested: {
+                if (root.session?.window?.pickAudio)
+                    root.session.window.pickAudio();
             }
+            onTrackSelected: tid => {
+                if (!root.engine)
+                    return;
+                root.engine.selectAudioTrack(tid);
+                if (root.session)
+                    root.session.saveFilePref({ audioTrack: tid });
+            }
+        }
+
+        SheetLabel {
+            visible: root.hasAdjustments
+            text: Translation.tr("Adjustments")
         }
 
         SheetStepper {
             visible: Boolean(root.caps.audioDelay)
             Layout.fillWidth: true
-            Layout.topMargin: 6
             iconName: "schedule"
             label: Translation.tr("Sync delay")
             value: root.engine ? Number(root.engine.audioDelay || 0) : 0
@@ -179,59 +126,39 @@ StyledFlickable {
             }
         }
 
-        StyledText {
-            visible: Boolean(root.caps.audioDevices) && root.deviceList.length > 0
-            Layout.topMargin: 6
+        SheetLabel {
+            visible: Boolean(root.caps.audioDevices) && audioOutputs.outputs.length > 0
             text: Translation.tr("Output device")
-            font.family: VideoStyle.family
-            font.pixelSize: 12
-            font.variableAxes: VideoStyle.axesStrong
-            color: VideoStyle.colSubtext
         }
 
-        Repeater {
-            model: root.caps.audioDevices ? root.deviceList : []
+        ColumnLayout {
+            visible: Boolean(root.caps.audioDevices) && audioOutputs.outputs.length > 0
+            Layout.fillWidth: true
+            spacing: 4
 
-            SheetRow {
-                required property var modelData
-                readonly property string devName: String(modelData?.name ?? "auto")
-                readonly property string devDesc: String(modelData?.description ?? devName)
-                Layout.fillWidth: true
-                clickable: true
-                selected: root.activeDevice === devName
-                iconName: "speaker"
-                elideMode: Text.ElideMiddle
-                valueText: devDesc
-                onClicked: {
-                    if (root.engine) root.engine.audioDevice = devName;
-                    VideoStore.set("audioDevice", devName);
-                }
-            }
-        }
-    }
+            Repeater {
+                model: root.caps.audioDevices ? audioOutputs.outputs : []
 
-    Loader {
-        id: audioDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            title: Translation.tr("Load audio track")
-            nameFilters: ["Audio (*.mka *.flac *.wav *.mp3 *.aac *.opus *.ogg)", "All files (*)"]
-            onAccepted: {
-                const s = String(selectedFile || "");
-                let p = s;
-                if (s.indexOf("file://") === 0) {
-                    try {
-                        p = decodeURIComponent(s.slice(7));
-                    } catch (e) {
-                        p = s.slice(7);
+                SheetRow {
+                    required property var modelData
+                    readonly property string devName: String(modelData?.name ?? "auto")
+                    readonly property string devLabel: String(modelData?.label || devName)
+                    readonly property string devDetail: String(modelData?.detail ?? "")
+                    readonly property string devIcon: String(modelData?.icon || "speaker")
+                    Layout.fillWidth: true
+                    compact: true
+                    clickable: true
+                    selected: root.activeDevice === devName
+                    iconName: devIcon
+                    elideMode: Text.ElideMiddle
+                    valueText: devLabel
+                    subText: devDetail
+                    onClicked: {
+                        if (root.engine) root.engine.audioDevice = devName;
+                        VideoStore.set("audioDevice", devName);
                     }
                 }
-                if (p && root.session)
-                    root.session.loadAudioFile(p);
-                audioDialogLoader.active = false;
             }
-            onRejected: audioDialogLoader.active = false
-            Component.onCompleted: open()
         }
     }
 }
