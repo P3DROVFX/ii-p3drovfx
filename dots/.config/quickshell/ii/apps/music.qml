@@ -104,7 +104,8 @@ Scope {
             const p = root.placement.split(" ");
             if (p.length === 5) Quickshell.execDetached([root.placeScript, "set", String(Quickshell.processId), ...p]);
             else if (Config.options?.musicApp?.openFloating ?? true)
-                Quickshell.execDetached([root.placeScript, "center", String(Quickshell.processId)]);
+                Quickshell.execDetached([root.placeScript, "center", String(Quickshell.processId),
+                    String(Math.round(root.window.width)), String(Math.round(root.window.height))]);
         }
         root.window.raise();
         root.window.requestActivate();
