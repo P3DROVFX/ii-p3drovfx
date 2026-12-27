@@ -24,6 +24,7 @@ Singleton {
     readonly property var sections: [
         "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "musicApp", "userProfile",
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
+        "mediaDownloader.proxy", "mediaDownloader.rateLimit", "mediaDownloader.extraArgs", // read-only: ii Music reuses shell yt-dlp network settings
         "calendar", "calendarApp", "modes.enable", "modes.modes", "todo.provider", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access
         "phone.contacts.favoriteIds", // read-only: who comes first in the Calendar's people strip

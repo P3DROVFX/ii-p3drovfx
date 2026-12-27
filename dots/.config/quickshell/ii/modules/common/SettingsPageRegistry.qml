@@ -327,7 +327,7 @@ Singleton {
             "icon": "album",
             "component": "modules/settings/configs/MediaMusicConfig.qml",
             "subPages": ["widgets/MusicRecognitionConfig.qml", "widgets/LyricsConfig.qml", "widgets/MediaDownloaderConfig.qml"],
-            "aliases": ["Core Services", "Media Integrations", "Media Downloader", "Music", "Lyrics", "yt-dlp"]
+            "aliases": ["Core Services", "Media Integrations", "Media Downloader", "Music", "Music Downloads", "ii Music Downloads", "Download music", "MP3", "FLAC", "Opus", "M4A", "OGG", "Lyrics", "yt-dlp"]
         },
         {
             "id": "languageTime",
