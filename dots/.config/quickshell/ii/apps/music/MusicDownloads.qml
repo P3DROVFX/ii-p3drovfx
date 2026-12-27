@@ -17,6 +17,8 @@ Singleton {
 
     readonly property string defaultPath: FileUtils.trimFileProtocol(`${Directories.home}/Music/ii-music`)
     readonly property string toastGroup: "music-download"
+    // Its own group: the progress notices replace one another and would hide it at once.
+    readonly property string noticeGroup: "music-download-notice"
     readonly property int maxCollectionPages: 25
     readonly property int maxCollectionTracks: 1000
     readonly property string schemaPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/ytmusic/download_options.json`)
@@ -473,12 +475,12 @@ Singleton {
             if (partial) {
                 MusicStore.toast(
                     Translation.tr("Only loaded %1 songs from “%2” (some pages failed)").arg(root.pendingSetupTracks.length).arg(title),
-                    "warning", "info", "", null, root.toastGroup
+                    "warning", "info", "", null, root.noticeGroup
                 );
             } else if (capped) {
                 MusicStore.toast(
                     Translation.tr("Only loaded the first %1 songs from “%2”").arg(root.pendingSetupTracks.length).arg(title),
-                    "warning", "info", "", null, root.toastGroup
+                    "warning", "info", "", null, root.noticeGroup
                 );
             }
             root.setupTracksReady(root.pendingSetupTracks, false);
@@ -677,12 +679,12 @@ Singleton {
             if (partial) {
                 MusicStore.toast(
                     Translation.tr("Could not load the rest of “%1” — downloading %2 songs loaded so far").arg(title).arg(tracks.length),
-                    "warning", "info", "", null, root.toastGroup
+                    "warning", "info", "", null, root.noticeGroup
                 );
             } else if (capped) {
                 MusicStore.toast(
                     Translation.tr("“%1” exceeded the download limit — downloading the first %2 songs").arg(title).arg(tracks.length),
-                    "warning", "info", "", null, root.toastGroup
+                    "warning", "info", "", null, root.noticeGroup
                 );
             }
             root._checkSpaceAndEnqueue(item, kind, title, tracks, prefsSnapshot, Boolean(skipLowPrompt));

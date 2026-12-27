@@ -12,6 +12,8 @@ ColumnLayout {
 
     property bool showQueue: false
     property bool showViewButton: false
+    // Narrow window: the buttons keep only their icon, so the song name still fits.
+    readonly property bool compact: root.width < MusicStyle.topBarCompactWidth
 
     function kindLabel(kind): string {
         if (kind === "album") return Translation.tr("Album");
@@ -81,14 +83,29 @@ ColumnLayout {
                     font.weight: Font.DemiBold
                     font.features: MusicStyle.tabular
                 }
+                MusicIconButton {
+                    visible: root.compact
+                    kind: "tonal"
+                    symbol: "cancel"
+                    label: Translation.tr("Cancel")
+                    onClicked: MusicDownloads.cancelCurrent()
+                }
+                MusicIconButton {
+                    visible: root.compact && root.showViewButton
+                    kind: "filled"
+                    symbol: "history"
+                    label: Translation.tr("View")
+                    onClicked: MusicDownloads.openPanel()
+                }
                 MusicButton {
+                    visible: !root.compact
                     kind: "tonal"
                     symbol: "cancel"
                     label: Translation.tr("Cancel")
                     onClicked: MusicDownloads.cancelCurrent()
                 }
                 MusicButton {
-                    visible: root.showViewButton
+                    visible: !root.compact && root.showViewButton
                     kind: "filled"
                     symbol: "history"
                     label: Translation.tr("View")

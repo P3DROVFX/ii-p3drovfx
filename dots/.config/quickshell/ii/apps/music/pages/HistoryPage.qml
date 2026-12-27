@@ -97,6 +97,16 @@ MusicPage {
         return parts.join(" · ");
     }
 
+    // The active download card appears after the page opens and makes the header taller:
+    // a page that was at the top stays there.
+    property real _lastOriginY: 0
+    onOriginYChanged: {
+        if (root.pendingY <= 0 && root.contentY <= root._lastOriginY + 2)
+            root.positionViewAtBeginning();
+        root._lastOriginY = root.originY;
+    }
+    Component.onCompleted: root._lastOriginY = root.originY
+
     listRows: root.listeningTab
         ? ((!MusicSources.online || onlineQuery.ok) ? root.listeningTracks : [])
         : MusicDownloads.history

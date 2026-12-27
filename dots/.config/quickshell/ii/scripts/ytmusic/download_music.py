@@ -11,6 +11,7 @@ Never logs cookies, session headers, or signed stream URLs.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -77,6 +78,8 @@ _cancelled = False
 
 def _on_signal(signum: int, _frame: Any) -> None:
     global _cancelled
+    if _cancelled:
+        return  # already unwinding: a second signal must not interrupt the cleanup
     _cancelled = True
     raise KeyboardInterrupt
 
@@ -702,9 +705,36 @@ def run_job(job: dict[str, Any]) -> int:
     return 0 if (downloaded > 0 or skipped > 0) else 1
 
 
+def run_guarded() -> int:
+    """Run the job in a child that outlives the app long enough to clean up.
+
+    Quitting ii Music kills its direct children outright, before the staging dir can be
+    removed. The parent only relays signals; when it is killed, the kernel sends the child
+    SIGTERM, which cancels the download the normal way.
+    """
+    guard = os.getpid()
+    signals = (signal.SIGINT, signal.SIGTERM)
+    signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    child = os.fork()
+    if child == 0:
+        for signum in signals:
+            signal.signal(signum, _on_signal)
+        pr_set_pdeathsig = 1
+        ctypes.CDLL(None).prctl(pr_set_pdeathsig, signal.SIGTERM)
+        if os.getppid() != guard:
+            return 130
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+            return main()
+        except KeyboardInterrupt:
+            return 130
+    for signum in signals:
+        signal.signal(signum, lambda received, _frame: os.kill(child, received))
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+
+
 def main() -> int:
-    signal.signal(signal.SIGINT, _on_signal)
-    signal.signal(signal.SIGTERM, _on_signal)
     raw = sys.stdin.readline()
     if not raw.strip():
         emit("error", reason="empty_job")
@@ -721,4 +751,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_guarded())
