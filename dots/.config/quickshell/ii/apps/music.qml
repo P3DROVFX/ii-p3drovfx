@@ -103,6 +103,8 @@ Scope {
             MusicStore.renewHome();
             const p = root.placement.split(" ");
             if (p.length === 5) Quickshell.execDetached([root.placeScript, "set", String(Quickshell.processId), ...p]);
+            else if (Config.options?.musicApp?.openFloating ?? true)
+                Quickshell.execDetached([root.placeScript, "center", String(Quickshell.processId)]);
         }
         root.window.raise();
         root.window.requestActivate();

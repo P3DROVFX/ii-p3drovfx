@@ -4,6 +4,7 @@
 # It taps the app's own stream, so other apps' sound stays out; with no such stream it waits for
 # one (never falling back to the microphone). Without pw-record, cava listens to the whole output.
 set -u
+exec 9>&-
 node=$1
 bands=$2
 command -v cava >/dev/null || exit 127

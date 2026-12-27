@@ -13,6 +13,26 @@ if [[ $1 == get ]]; then
     echo "${rest:-}"
     exit
 fi
+if [[ $1 == center ]]; then
+    address=
+    for _ in {1..40}; do
+        read -r address floating _ _ w h <<<"$(find_window "$2")" || true
+        [[ -z $address ]] || break
+        sleep 0.05
+    done
+    [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || exit 0
+    window="window = 'address:$address'"
+    [[ $floating == true ]] || hyprctl dispatch "hl.dsp.window.float({ action = 'set', $window })" >/dev/null 2>&1 || true
+    if ! hyprctl dispatch "hl.dsp.window.center({ $window })" 2>/dev/null | grep -qi '^ok'; then
+        read -r mx my mw mh <<<"$(hyprctl -j monitors | jq -r 'first(.[] | select(.focused) // .[0]) | "\(.x) \(.y) \(.width / .scale | floor) \(.height / .scale | floor)"')" || true
+        if [[ ${mx:-} =~ ^-?[0-9]+$ && ${w:-} =~ ^[0-9]+$ && ${h:-} =~ ^[0-9]+$ ]]; then
+            tx=$((mx + (mw - w) / 2))
+            ty=$((my + (mh - h) / 2))
+            hyprctl dispatch "hl.dsp.window.move({ x = $tx, y = $ty, exact = true, $window })" >/dev/null 2>&1 || true
+        fi
+    fi
+    exit
+fi
 for value in "$4" "$5" "$6" "$7"; do [[ $value =~ ^-?[0-9]+$ ]] || exit 0; done
 address=
 for _ in {1..40}; do
