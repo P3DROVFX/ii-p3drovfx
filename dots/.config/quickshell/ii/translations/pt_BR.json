@@ -20114,5 +20114,8 @@
     "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Desative para usar a largura e as cores de borda escritas em ~/.config/hypr/custom/general.lua.",
     "Use my icon pack": "Usar meu pacote de ícones",
     "Drawing files and folders with %1": "Arquivos e pastas com os ícones de %1",
-    "Draw files and folders with the icon pack your desktop is using": "Mostrar arquivos e pastas com o pacote de ícones em uso no sistema"
+    "Draw files and folders with the icon pack your desktop is using": "Mostrar arquivos e pastas com o pacote de ícones em uso no sistema",
+    "Last: %1": "Último: %1",
+    "Allow": "Permitir",
+    "Open in terminal": "Abrir no terminal"
 }

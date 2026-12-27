@@ -16,6 +16,7 @@ import sys
 import time
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_status_hook.py")
+INTERACTIVE_HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_permission_hook.py")
 SETTINGS = os.path.expanduser("~/.claude/settings.json")
 
 # Every event the island needs to tell working from waiting from asking. The tool events
@@ -37,15 +38,31 @@ EVENTS = {
 }
 
 
+# Synchronous interactive hooks: allow/deny tool permissions & answer AskUserQuestion
+# directly from the Dynamic Island (fail-open if the monitor is not running).
+INTERACTIVE_EVENTS = (
+    ("PermissionRequest", "*"),
+    ("PreToolUse", "AskUserQuestion"),
+)
+
+
 def command():
     return "python3 %s" % HOOK
 
 
-def is_ours(entry):
+def interactive_command():
+    return "python3 %s" % INTERACTIVE_HOOK
+
+
+def _has_script(entry, script_name):
     for hook in entry.get("hooks", []) or []:
-        if "claude_status_hook.py" in str(hook.get("command", "")):
+        if script_name in str(hook.get("command", "")):
             return True
     return False
+
+
+def is_ours(entry):
+    return _has_script(entry, "claude_status_hook.py") or _has_script(entry, "claude_permission_hook.py")
 
 
 def load():
@@ -73,7 +90,7 @@ def install(settings):
     added = []
     for event, matcher in EVENTS.items():
         entries = hooks.setdefault(event, [])
-        if any(is_ours(entry) for entry in entries):
+        if any(_has_script(entry, "claude_status_hook.py") for entry in entries):
             continue
         entry = {
             "hooks": [{
@@ -89,6 +106,22 @@ def install(settings):
             entry["matcher"] = matcher
         entries.append(entry)
         added.append(event)
+
+    for event, matcher in INTERACTIVE_EVENTS:
+        entries = hooks.setdefault(event, [])
+        if any(_has_script(entry, "claude_permission_hook.py")
+               and entry.get("matcher") == matcher for entry in entries):
+            continue
+        entry = {
+            "matcher": matcher,
+            "hooks": [{
+                "type": "command",
+                "command": interactive_command(),
+                "timeout": 120,
+            }]
+        }
+        entries.append(entry)
+        added.append("%s(interactive:%s)" % (event, matcher))
     return added
 
 

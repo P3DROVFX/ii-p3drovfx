@@ -56,6 +56,7 @@ KNOWN_AGENTS = {
     "goose": ("Goose", "google-gemini-symbolic.svg"),
     "codex": ("Codex", "openai-symbolic.svg"),
     "commandcode": ("Command Code", "openai-symbolic.svg"),
+    "agy": ("Antigravity", "material-symbols_antigravity.svg"),
     "antigravity-cli": ("Antigravity", "material-symbols_antigravity.svg"),
 }
 
@@ -110,12 +111,14 @@ DESKTOP_LOG_TAIL_BYTES = 512 * 1024
 # A hook session reports real state changes, so it is read back promptly; the
 # cost is a listdir and a few small reads.
 INTERVAL_WITH_HOOKS = 1.0
+INTERVAL_WITH_ACTIVE_HOOKS = 0.5
 
 # ── The hook path ───────────────────────────────────────────────────────────────
-# Where claude_status_hook.py leaves one file per live session. On tmpfs, so a reboot
+# Where status hooks leave one file per live session. On tmpfs, so a reboot
 # clears it; a dead pid or a stale file is pruned here as well.
 HOOK_STATE_DIR = os.path.join(
     os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "quickshell", "ai-status")
+MONITOR_PID_FILE = os.path.join(HOOK_STATE_DIR, ".monitor.pid")
 
 # A turn ending is said once, in the island's centre, for this long. The session then
 # rests beside it - its last status and how long the turn took - until the next prompt
@@ -136,6 +139,7 @@ ENDED_STATES = ("done", "interrupted")
 # activity to an interrupt: it takes the island's centre and stays there.
 HOOK_STATES = {
     "working":      {"show": True,  "attention": False},
+    "thinking":     {"show": True,  "attention": False},
     "tool":         {"show": True,  "attention": False},
     "asking":       {"show": True,  "attention": True},
     "needsAction":  {"show": True,  "attention": True},
@@ -448,20 +452,31 @@ def hook_agents(sessions, now):
         announce = state in ENDED_STATES and 0 <= (now - ended) <= ANNOUNCE_SECONDS
         key = str(record.get("agent") or "claude")
         name, icon = KNOWN_AGENTS.get(key, ("AI Agent", "google-gemini-symbolic.svg"))
+        pending = record.get("pendingRequest")
+        if not isinstance(pending, dict) or not pending.get("id"):
+            pending = None
+        else:
+            expires_at = float(pending.get("expiresAt") or 0)
+            if expires_at > 0 and now > expires_at:
+                pending = None
+        needs_attention = rule["attention"] or (pending is not None)
         entry = {
             "id": "%s_%s" % (key, record.get("sessionId") or record.get("pid")),
             "pid": int(record.get("pid") or 0),
             "name": name,
             "icon": icon,
-            "source": "cli",
+            "source": str(record.get("source") or "cli"),
             "state": state,
             "tool": str(record.get("tool") or ""),
-            "requiresAttention": rule["attention"],
+            "toolDetail": str(record.get("toolDetail") or ""),
+            "lastTool": str(record.get("lastTool") or ""),
+            "lastToolDetail": str(record.get("lastToolDetail") or ""),
+            "requiresAttention": needs_attention,
             "announce": announce,
             # A turn that just ended leads for the moment it is announced, ahead of the
             # sessions still working: it is the one the island is talking about. After
             # that it is the least urgent thing there.
-            "priority": 0 if rule["attention"] else (
+            "priority": 0 if needs_attention else (
                 5 if announce else (20 if rule["show"] == "rest" else 10)),
             "sessionId": str(record.get("sessionId") or ""),
             "cwd": str(record.get("cwd") or ""),
@@ -469,6 +484,8 @@ def hook_agents(sessions, now):
             "tokensOut": int(record.get("tokensOut") or 0),
             "model": str(record.get("model") or ""),
         }
+        if pending is not None:
+            entry["pendingRequest"] = pending
         # Usage lands on every assistant message, while hook events can be a tool call
         # apart; read live, the counters move with the CLI's own footer rather than
         # jumping a minute late.
@@ -941,7 +958,8 @@ def reported_shape(agents):
     are excluded for the same reason - they are carried on every line regardless, and
     the island reads them without rebuilding its widgets."""
     return sorted((agent["id"], agent["state"], agent.get("tool", ""),
-                   agent.get("requiresAttention", False)) for agent in agents)
+                   agent.get("requiresAttention", False),
+                   (agent.get("pendingRequest") or {}).get("id", "")) for agent in agents)
 
 
 def merge(hooked, inferred, sessions=(), proc_root="/proc"):
@@ -975,49 +993,75 @@ def merge(hooked, inferred, sessions=(), proc_root="/proc"):
                      and not any(agent["id"].startswith(key) for key in anonymous)]
 
 
+def _write_monitor_pid():
+    try:
+        os.makedirs(HOOK_STATE_DIR, exist_ok=True)
+        with open(MONITOR_PID_FILE, "w") as handle:
+            handle.write("%d\n" % os.getpid())
+    except OSError:
+        pass
+
+
+def _remove_monitor_pid():
+    try:
+        if os.path.isfile(MONITOR_PID_FILE):
+            with open(MONITOR_PID_FILE, "r") as handle:
+                if handle.read().strip() == str(os.getpid()):
+                    os.remove(MONITOR_PID_FILE)
+    except OSError:
+        pass
+
+
 def main():
     tracker = AgentTracker()
     desktop_tracker = DesktopTracker()
     desktop_focus = DesktopFocus()
     last_shape = None
     last_payload = None
-    while True:
-        desktops = {}
-        try:
-            now = time.time()
-            sessions = read_hook_sessions(now)
-            hooked = hook_agents(sessions, now)
-            candidates = scan_candidates(desktops=desktops)
-            monotonic = time.monotonic()
-            # Forgetting the app while a Code session is shown also drops a verdict in
-            # progress, so coming back to a chat starts from a fresh baseline.
-            apps = group_desktop_apps(desktops) \
-                if desktops and not desktop_focus.code_session_shown() else {}
-            inferred = tracker.sample(candidates, monotonic) \
-                + desktop_tracker.sample(apps, monotonic)
-            agents = merge(hooked, inferred, sessions)
-            shape = reported_shape(agents)
-            payload = json.dumps({"agents": agents})
-            # Token counts move without the shape changing, so a line is also written
-            # when only they did - but only then, never on the runtime alone.
-            if shape != last_shape or (shape and payload != last_payload):
-                last_shape = shape
-                last_payload = payload
-                print(payload, flush=True)
-        except BrokenPipeError:
-            sys.exit(0)
-        except Exception as error:  # keep the stream alive; the island degrades quietly
+    _write_monitor_pid()
+    try:
+        while True:
+            desktops = {}
             try:
-                print(json.dumps({"agents": [], "error": str(error)}), flush=True)
+                now = time.time()
+                sessions = read_hook_sessions(now)
+                hooked = hook_agents(sessions, now)
+                candidates = scan_candidates(desktops=desktops)
+                monotonic = time.monotonic()
+                # Forgetting the app while a Code session is shown also drops a verdict in
+                # progress, so coming back to a chat starts from a fresh baseline.
+                apps = group_desktop_apps(desktops) \
+                    if desktops and not desktop_focus.code_session_shown() else {}
+                inferred = tracker.sample(candidates, monotonic) \
+                    + desktop_tracker.sample(apps, monotonic)
+                agents = merge(hooked, inferred, sessions)
+                shape = reported_shape(agents)
+                payload = json.dumps({"agents": agents})
+                # Token counts and tool details move without the shape changing, so a line
+                # is also written when only they did - but only then, never on runtime alone.
+                if shape != last_shape or (shape and payload != last_payload):
+                    last_shape = shape
+                    last_payload = payload
+                    print(payload, flush=True)
             except BrokenPipeError:
                 sys.exit(0)
-            candidates = []
-            sessions = []
-        # A hook session is worth watching closely; with nothing at all, back off.
-        if sessions:
-            time.sleep(INTERVAL_WITH_HOOKS)
-        else:
-            time.sleep(INTERVAL_WITH_CANDIDATES if candidates or desktops else INTERVAL_IDLE)
+            except Exception as error:  # keep the stream alive; the island degrades quietly
+                try:
+                    print(json.dumps({"agents": [], "error": str(error)}), flush=True)
+                except BrokenPipeError:
+                    sys.exit(0)
+                candidates = []
+                sessions = []
+                hooked = []
+            # A hook session is worth watching closely; with nothing at all, back off.
+            if sessions:
+                has_active = any((a.get("startedAtEpoch") or 0) > 0 or a.get("requiresAttention")
+                                 for a in hooked)
+                time.sleep(INTERVAL_WITH_ACTIVE_HOOKS if has_active else INTERVAL_WITH_HOOKS)
+            else:
+                time.sleep(INTERVAL_WITH_CANDIDATES if candidates or desktops else INTERVAL_IDLE)
+    finally:
+        _remove_monitor_pid()
 
 
 if __name__ == "__main__":
