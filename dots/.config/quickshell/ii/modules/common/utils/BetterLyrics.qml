@@ -335,6 +335,12 @@ Item {
         return parsed;
     }
 
+    function _hasRealTiming(lines) {
+        if (!lines || lines.length === 0)
+            return false;
+        return lines.some(l => (Number(l.time) > 0) || (Number(l.endTime) > 0) || (l.words && l.words.length > 0));
+    }
+
     function syncedLyricIndexForPosition(positionSeconds) {
         if (!root.lines || root.lines.length === 0)
             return -1;
@@ -531,8 +537,9 @@ Item {
         const cached = cache.get(root.queryKey);
         if (!cached)
             return false;
-        root.fetchedLines = cached.lines || [];
-        root.plainLyricsText = cached.plainLyrics || "";
+        const rawLines = cached.lines || [];
+        root.fetchedLines = root._hasRealTiming(rawLines) ? rawLines : [];
+        root.plainLyricsText = cached.plainLyrics || rawLines.map(l => l.text).join("\n");
         root.loading = false;
         root.error = "";
         root.loadedKey = root.fetchKey;
@@ -597,14 +604,15 @@ Item {
                         if (ttml && ttml.length > 0) {
                             const parsedLines = root.parseTtmlLyrics(ttml);
                             if (parsedLines && parsedLines.length > 0) {
-                                root.fetchedLines = parsedLines;
+                                const syncedLines = root._hasRealTiming(parsedLines) ? parsedLines : [];
+                                root.fetchedLines = syncedLines;
                                 root.plainLyricsText = parsedLines.map(l => l.text).join("\n");
                                 root.loading = false;
                                 root.error = "";
                                 root.loadedKey = requestKey;
 
                                 cache.put(root.queryKey, {
-                                    lines: parsedLines,
+                                    lines: syncedLines,
                                     plainLyrics: root.plainLyricsText
                                 });
                                 return;
