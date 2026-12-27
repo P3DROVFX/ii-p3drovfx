@@ -22,7 +22,8 @@ Singleton {
     // sizes, dock height). Add a path when a reused widget needs it; anything else
     // stays out of the app's heap.
     readonly property var sections: [
-        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "userProfile",
+        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "musicApp", "userProfile",
+        "mediaDownloader.proxy", "mediaDownloader.rateLimit", "mediaDownloader.extraArgs", // read-only: ii Music reuses shell yt-dlp network settings
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "modes.enable", "modes.modes", "todo.provider", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access

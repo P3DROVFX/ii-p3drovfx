@@ -73,6 +73,13 @@ Item {
             if (canPlayItem)
                 g1.push({ icon: "play_arrow", label: Translation.tr("Play"), run: () => MusicStore.playContainer(it, it.title) });
             g1.push({ icon: "open_in_new", label: Translation.tr("Open"), run: () => MusicStore.activate(it, null, 0, it.title) });
+            if (MusicDownloads.canDownloadCollection(it))
+                g1.push({
+                    icon: "download",
+                    label: it.type === "album" ? Translation.tr("Download album") : Translation.tr("Download playlist"),
+                    badge: MusicDownloads.isDownloading ? Translation.tr("Queue") : "",
+                    run: () => MusicDownloads.requestDownload(it)
+                });
         }
         if (track && sameSource && canMutateItem && (!isOnlineItem || MusicStore.signedIn) && it.type !== "episode")
             g2.push({ icon: "playlist_add", label: Translation.tr("Add to playlist"), run: () => MusicStore.openSheet("addToPlaylist", { item: it }) });
@@ -83,6 +90,14 @@ Item {
         if (ctx === "player" && track && isOnlineItem && sameSource && MusicStore.caps.saveSong && it.type !== "episode" && !it.isEpisode) {
             const kept = MusicStore.songSavedState(it.videoId) === "yes";
             g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });
+        }
+        if (track && MusicDownloads.canDownloadTrack(it)) {
+            g2.push({
+                icon: "download",
+                label: Translation.tr("Download song"),
+                badge: MusicDownloads.isDownloading ? Translation.tr("Queue") : "",
+                run: () => MusicDownloads.requestDownload(it)
+            });
         }
         if (!track && isOnlineItem && sameSource && it.type === "album" && MusicStore.caps.saveAlbum && it.browseId)
             g2.push({ icon: "library_add", label: Translation.tr("Save to library"), run: () => MusicStore.toggleSaved(it.browseId) });
@@ -118,6 +133,14 @@ Item {
             g4.push({ icon: "minimize", label: Translation.tr("Minimize to the tray"), shortcut: "Ctrl B", run: () => MusicStore.background = true });
             g4.push({ icon: "fullscreen", label: Translation.tr("Ambient mode"), shortcut: "F", run: () => MusicStore.ambientOpen = true });
             g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });
+            if (MusicDownloads.isDownloading) {
+                g4.push({
+                    icon: "cancel",
+                    label: Translation.tr("Cancel download"),
+                    danger: true,
+                    run: () => MusicDownloads.cancel()
+                });
+            }
             g4.push({ icon: MusicPlayer.muted ? "volume_up" : "volume_off", label: MusicPlayer.muted ? Translation.tr("Unmute") : Translation.tr("Mute"), shortcut: "M", run: () => MusicPlayer.toggleMute() });
             g4.push({ icon: "stop", label: Translation.tr("Stop"), run: () => MusicPlayer.clear() });
         }

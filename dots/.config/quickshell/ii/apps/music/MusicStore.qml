@@ -1709,6 +1709,7 @@ Singleton {
         sessionSaveTimer.stop();
         sessionPositionTimer.stop();
         MusicStats.shutdown();
+        MusicDownloads.shutdown();
         if (saveTimer.running) flush();
         else saveSession(false, true);
     }

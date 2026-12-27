@@ -19,6 +19,7 @@ QtObject {
     property bool showModes: true
     property bool showVolume: true
     property bool showStop: true
+    property bool showDownload: true
 
     signal expandRequested()
 
@@ -35,6 +36,7 @@ QtObject {
         && root.playingSourceKind === MusicSources.current
         && MusicSources.canRemoteMutate(root.playingSourceKind)
         && (root.playingSourceKind !== "online" || !!MusicStore.caps?.like)
+    readonly property bool canDownload: root.showDownload && MusicDownloads.canDownloadTrack(root.track)
     readonly property bool isLiked: root.track ? MusicStore.likeState(root.track) === "yes" : false
     readonly property bool shuffled: !!MusicPlayer.shuffled
     readonly property string repeatMode: MusicPlayer.repeatMode || "off"
@@ -94,6 +96,22 @@ QtObject {
                 icon: root.isLiked ? "heart_minus" : "favorite",
                 label: root.isLiked ? Translation.tr("Remove like") : Translation.tr("Like"),
                 run: () => MusicStore.toggleLike(root.track)
+            });
+        }
+        if (root.canDownload) {
+            gTrack.push({
+                icon: "download",
+                label: Translation.tr("Download song"),
+                badge: MusicDownloads.isDownloading ? Translation.tr("Queue") : "",
+                run: () => MusicDownloads.requestDownload(root.track)
+            });
+        }
+        if (MusicDownloads.isDownloading) {
+            gTrack.push({
+                icon: "cancel",
+                label: Translation.tr("Cancel download"),
+                danger: true,
+                run: () => MusicDownloads.cancel()
             });
         }
         if (root.showModes) {

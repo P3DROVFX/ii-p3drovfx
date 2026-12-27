@@ -245,12 +245,16 @@ MusicPage {
         }
 
         MusicHero {
+            id: sourceLibHero
             width: parent.width
             spec: MusicStyle.heroSpec.library
             caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name
             title: Translation.tr("Library")
-            side: RowLayout {
-                spacing: MusicStyle.gap
+            side: GridLayout {
+                id: sourceLibSideGrid
+                columns: width < 360 ? 1 : 2
+                columnSpacing: MusicStyle.gap
+                rowSpacing: MusicStyle.gap
                 MusicShortcutCard {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
@@ -261,6 +265,31 @@ MusicPage {
                     fill: MusicStyle.colPrimaryContainer
                     foreground: MusicStyle.colOnPrimaryContainer
                     onClicked: MusicNav.go("liked")
+                }
+                MusicShortcutCard {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: Translation.tr("Downloads")
+                    subtitle: MusicDownloads.activeCount > 0
+                        ? Translation.tr("%1 downloading").arg(MusicDownloads.activeCount)
+                        : Translation.tr("Saved offline")
+                    symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"
+                    shape: "Cookie9Sided"
+                    fill: MusicStyle.colSecondaryContainer
+                    foreground: MusicStyle.colOnSecondaryContainer
+                    onClicked: MusicNav.go("downloads")
+                }
+                MusicShortcutCard {
+                    Layout.fillWidth: true
+                    Layout.columnSpan: sourceLibSideGrid.columns
+                    Layout.preferredWidth: 1
+                    title: Translation.tr("History")
+                    subtitle: Translation.tr("Played & downloaded")
+                    symbol: "history"
+                    shape: "Clover4Leaf"
+                    fill: MusicStyle.colTertiaryContainer
+                    foreground: MusicStyle.colOnTertiaryContainer
+                    onClicked: MusicNav.go("history")
                 }
             }
             MusicButton {
@@ -280,6 +309,22 @@ MusicPage {
                 symbol: "create_new_folder"
                 label: Translation.tr("Add folder")
                 onClicked: MusicSources.addFolder()
+            }
+            MusicButton {
+                visible: sourceLibHero.narrow
+                kind: "tonal"
+                symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"
+                label: MusicDownloads.activeCount > 0
+                    ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)
+                    : Translation.tr("Downloads")
+                onClicked: MusicNav.go("downloads")
+            }
+            MusicButton {
+                visible: sourceLibHero.narrow
+                kind: "tonal"
+                symbol: "history"
+                label: Translation.tr("History")
+                onClicked: MusicNav.go("history")
             }
         }
 

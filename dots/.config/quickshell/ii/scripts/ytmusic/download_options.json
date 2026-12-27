@@ -1,0 +1,46 @@
+{
+  "defaults": {
+    "configured": false,
+    "mediaType": "audio",
+    "audioFormat": "mp3",
+    "audioBitrate": 320,
+    "videoResolution": 720,
+    "organization": "subfolder",
+    "writeM3u": false,
+    "embedMetadata": true,
+    "embedCoverArt": true
+  },
+  "mediaTypes": [
+    { "id": "audio", "label": "Audio only", "icon": "audiotrack" },
+    { "id": "video", "label": "Video (MP4)", "icon": "movie" }
+  ],
+  "audioFormats": [
+    { "id": "mp3", "label": "MP3", "lossy": true, "vbrBytesPerSec": 30625 },
+    { "id": "m4a", "label": "M4A", "lossy": true, "vbrBytesPerSec": 24000 },
+    { "id": "opus", "label": "Opus", "lossy": true, "vbrBytesPerSec": 20000 },
+    { "id": "ogg", "label": "OGG", "lossy": true, "vbrBytesPerSec": 24000 },
+    { "id": "flac", "label": "FLAC", "lossy": false, "bytesPerSec": 112500 },
+    { "id": "best", "label": "Best", "lossy": false, "bytesPerSec": 20000 }
+  ],
+  "audioBitrates": [
+    { "value": 0, "label": "Best" },
+    { "value": 320, "label": "320 kbps" },
+    { "value": 192, "label": "192 kbps" },
+    { "value": 128, "label": "128 kbps" }
+  ],
+  "videoResolutions": [
+    { "value": 480, "label": "480p", "bytesPerSec": 125000 },
+    { "value": 720, "label": "720p", "bytesPerSec": 250000 },
+    { "value": 1080, "label": "1080p", "bytesPerSec": 500000 },
+    { "value": 1440, "label": "1440p", "bytesPerSec": 1000000 },
+    { "value": 2160, "label": "4K (2160p)", "bytesPerSec": 2000000 },
+    { "value": 0, "label": "Best", "bytesPerSec": 750000 }
+  ],
+  "organizations": [
+    { "id": "subfolder", "label": "Subfolder per collection", "icon": "create_new_folder" },
+    { "id": "flat", "label": "Flat folder", "icon": "folder" }
+  ],
+  "lowSpaceReserveBytes": 209715200,
+  "minFreeBytes": 10485760,
+  "defaultTrackSeconds": 210
+}

@@ -60,7 +60,7 @@ Rectangle {
     readonly property bool sliderShown: !root.isCompact
         && root.showVolume
         && root.width - root.sideFor(true, !root.modesShown || root.sourceDiffers) * 2 - root.transportWidth >= MusicStyle.playerSeekMinWidth
-    readonly property bool moreShown: !root.modesShown || !root.sliderShown || root.sourceDiffers
+    readonly property bool moreShown: !root.modesShown || !root.sliderShown || root.sourceDiffers || !!root.cur
     readonly property real transportWidth: root.modesShown ? root.modesTransportWidth : root.baseTransportWidth
     readonly property real sideReserve: root.sideFor(root.sliderShown, root.moreShown)
     readonly property bool isCompact: root.width - root.sideFor(false, true) * 2 - root.baseTransportWidth < MusicStyle.playerSeekFloor
