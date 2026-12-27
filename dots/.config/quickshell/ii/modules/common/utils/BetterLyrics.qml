@@ -318,7 +318,9 @@ Item {
                 const bgText = decodeXmlEntities(frag.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
                 if (!bgText)
                     continue;
-                const bgStart = bgWords.length > 0 ? bgWords[0].begin : (time + 0.01 * (b + 1));
+                // Untimed parents keep 0: an offset would sort every background line to the end.
+                const parentTimed = beginMatch || words.length > 0;
+                const bgStart = bgWords.length > 0 ? bgWords[0].begin : (parentTimed ? time + 0.01 * (b + 1) : time);
                 const bgEnd = bgWords.length > 0 ? bgWords[bgWords.length - 1].end : endTime;
                 parsed.push({
                     time: bgStart,
@@ -333,6 +335,13 @@ Item {
 
         parsed.sort((a, b) => a.time - b.time);
         return parsed;
+    }
+
+    function _hasRealTiming(lines) {
+        if (!lines || lines.length === 0)
+            return false;
+        // A background line's small start offset is synthetic (parseTtmlLyrics), so it proves nothing.
+        return lines.some(l => (Number(l.time) > 0 && !l.isBackground) || (Number(l.endTime) > 0) || (l.words && l.words.length > 0));
     }
 
     function syncedLyricIndexForPosition(positionSeconds) {
@@ -531,8 +540,9 @@ Item {
         const cached = cache.get(root.queryKey);
         if (!cached)
             return false;
-        root.fetchedLines = cached.lines || [];
-        root.plainLyricsText = cached.plainLyrics || "";
+        const rawLines = cached.lines || [];
+        root.fetchedLines = root._hasRealTiming(rawLines) ? rawLines : [];
+        root.plainLyricsText = cached.plainLyrics || rawLines.map(l => l.text).join("\n");
         root.loading = false;
         root.error = "";
         root.loadedKey = root.fetchKey;
@@ -597,14 +607,15 @@ Item {
                         if (ttml && ttml.length > 0) {
                             const parsedLines = root.parseTtmlLyrics(ttml);
                             if (parsedLines && parsedLines.length > 0) {
-                                root.fetchedLines = parsedLines;
+                                const syncedLines = root._hasRealTiming(parsedLines) ? parsedLines : [];
+                                root.fetchedLines = syncedLines;
                                 root.plainLyricsText = parsedLines.map(l => l.text).join("\n");
                                 root.loading = false;
                                 root.error = "";
                                 root.loadedKey = requestKey;
 
                                 cache.put(root.queryKey, {
-                                    lines: parsedLines,
+                                    lines: syncedLines,
                                     plainLyrics: root.plainLyricsText
                                 });
                                 return;
