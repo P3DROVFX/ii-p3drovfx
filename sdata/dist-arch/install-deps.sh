@@ -74,11 +74,18 @@ v implicitize_old_dependencies
 install-local-pkgbuild() {
   local location=$1
   local installflags=$2
+  local skip_build=${3:-}
 
   x pushd $location
 
   source ./PKGBUILD
   x yay -S --sudoloop $installflags --asdeps "${depends[@]}"
+  if [[ "$skip_build" == "deps-only" ]]; then
+    # The package itself is already replaced by another package, but its
+    # dependencies are still needed, so stop before the build and install.
+    x popd
+    return 0
+  fi
   # man makepkg:
   # -A, --ignorearch: Ignore a missing or incomplete arch field in the build script.
   # -s, --syncdeps: Install missing dependencies using pacman. When build-time or run-time dependencies are not found, pacman will try to resolve them.
@@ -103,9 +110,12 @@ for i in "${metapkgs[@]}"; do
   # commit, replaces this legacy package (it conflicts with quickshell and
   # quickshell-git, which this package also provides). When it is already
   # installed, rebuilding the legacy pin is redundant and its install step
-  # would clash with the patched Quickshell, so skip it.
+  # would clash with the patched Quickshell, so skip the build but still
+  # install the dependencies: quickshell-ii-git does not pull in the
+  # illogical-impulse extras (qt6-5compat, qt6-positioning, and others).
   if [[ $i == */illogical-impulse-quickshell-git ]] && pacman -Qq quickshell-ii-git >/dev/null 2>&1; then
-    printf "${STY_YELLOW}[$0]: Skipping illogical-impulse-quickshell-git: quickshell-ii-git is already installed.${STY_RST}\n"
+    printf "${STY_YELLOW}[$0]: Skipping illogical-impulse-quickshell-git build: quickshell-ii-git is already installed. Installing only its dependencies.${STY_RST}\n"
+    v install-local-pkgbuild "$i" "$metainstallflags" deps-only
     continue
   fi
   v install-local-pkgbuild "$i" "$metainstallflags"
