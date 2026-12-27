@@ -5,6 +5,8 @@ Mirrors the Gallery app's thumbnail strategy:
 - Reuses `scripts/gallery/gallery_helper thumbs-batch` (multi-threaded C++/Qt6 QImageReader)
   for ultra-fast image downscaling when available, with Pillow/ffmpeg fallback.
 - Uses `ffmpegthumbnailer` (or `ffmpeg` fallback) for video frame extraction.
+- Uses `ffmpeg` for the cover art embedded in audio files; an empty cache file marks
+  the ones without a cover, so they are not opened again on every visit.
 - Caches 320px JPEGs in `~/.cache/quickshell/fm_thumbs/<sha1>.jpg` keyed by
   `v1:<path>:<mtime_sec>` so repeated folder visits are instant (<1 ms) and
   QML never decodes full-res 24MP images into RAM.
@@ -101,6 +103,24 @@ def make_video_thumb(src: str, dst: Path, size: int) -> bool:
     return False
 
 
+def make_audio_cover(src: str, dst: Path, size: int) -> bool:
+    tmp = dst.with_suffix(".tmp.jpg")
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:v:0", "-vf", f"scale={size}:{size}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={size}:{size}", "-q:v", "4", "-frames:v", "1", str(tmp)],
+            capture_output=True, timeout=8,
+        )
+        if r.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+            tmp.replace(dst)
+            return True
+        if b"matches no streams" in r.stderr:
+            dst.touch()
+    except Exception:
+        pass
+    tmp.unlink(missing_ok=True)
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("--items-json", default="[]")
@@ -124,11 +144,12 @@ def main() -> int:
     result: dict[str, str] = {}
     todo_images: list[tuple[str, Path]] = []
     todo_videos: list[tuple[str, Path]] = []
+    todo_audio: list[tuple[str, Path]] = []
 
     for it in items:
         p = str(it.get("path") or "")
         k = str(it.get("kind") or "")
-        if not p or k not in ("image", "video"):
+        if not p or k not in ("image", "video", "audio"):
             continue
         # Sent for files behind a network, where asking again is a round trip each.
         mtime_sec = int(it.get("mtime") or 0)
@@ -142,6 +163,11 @@ def main() -> int:
         dst = cdir / f"{thumb_key(p, mtime_sec)}.jpg"
         if dst.is_file() and dst.stat().st_size > 0:
             result[p] = str(dst)
+            continue
+
+        if k == "audio":
+            if not dst.is_file():
+                todo_audio.append((p, dst))
             continue
 
         # 2. Reuse Gallery's existing disk thumbnail cache if already generated!
@@ -182,14 +208,16 @@ def main() -> int:
         except Exception:
             pass
 
-    # Fallback thread pool for remaining images + videos (bounded to 4 workers)
-    if todo_images or todo_videos:
+    # Fallback thread pool for remaining images + videos + audio covers (bounded to 4 workers)
+    if todo_images or todo_videos or todo_audio:
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
             futs = {}
             for p, dst in todo_images:
                 futs[ex.submit(make_image_thumb_py, p, dst, size)] = (p, dst)
             for p, dst in todo_videos:
                 futs[ex.submit(make_video_thumb, p, dst, size)] = (p, dst)
+            for p, dst in todo_audio:
+                futs[ex.submit(make_audio_cover, p, dst, size)] = (p, dst)
             for fut in concurrent.futures.as_completed(futs):
                 p, dst = futs[fut]
                 try:

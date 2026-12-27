@@ -379,9 +379,11 @@ ColumnLayout {
     Item {
         visible: !root.isDir && !root.isImage && !root.isVideo
         Layout.fillWidth: true
-        implicitHeight: 210
+        // Cover art is square: the whole of it shows, instead of a strip across the middle.
+        implicitHeight: itemThumb.hasCover ? width : 210
 
         FileThumb {
+            id: itemThumb
             anchors.fill: parent
             item: root.item
             thumbBucket: 320

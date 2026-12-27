@@ -17,7 +17,7 @@ import "../FileManagerLangs.js" as Langs
  *
  * Supports all 26 prototype file kinds including 12 SpecialThumbs, 60+ language
  * and design brand SVG logos (via zero-Canvas QtQuick.Shapes), and fast
- * disk-cached quantized thumbnails for images and videos.
+ * disk-cached quantized thumbnails for images, videos and the cover art of audio files.
  */
 ClippingRectangle {
     id: root
@@ -44,6 +44,8 @@ ClippingRectangle {
     readonly property var brandInfo: kind === "design" ? Langs.brandOf(root.fileName) : null
     readonly property bool isImage: kind === "image" && String(root.item?.path ?? "").length > 0
     readonly property bool isVideo: kind === "video" && String(root.item?.path ?? "").length > 0
+    readonly property bool isAudio: kind === "audio" && String(root.item?.path ?? "").length > 0
+    readonly property bool hasCover: root.isAudio && root.cachedThumb.length > 0
     readonly property bool isSpecial: (
         kind === "markdown" || kind === "rom" || kind === "font" || kind === "model" ||
         kind === "ebook" || kind === "calendar" || kind === "contact" || kind === "database" ||
@@ -58,7 +60,7 @@ ClippingRectangle {
     }
 
     // Behind a network the original is a download: these tiles wait for their thumbnail.
-    readonly property bool isNetworkMedia: (isImage || isVideo) && !isUsbMediaPath
+    readonly property bool isNetworkMedia: (isImage || isVideo || isAudio) && !isUsbMediaPath
         && FileManagerService.isNetworkPath(String(root.item?.path ?? ""))
     readonly property bool wantsThumb: isNetworkMedia && cachedThumb.length === 0
     function askThumb(): void {
@@ -70,7 +72,7 @@ ClippingRectangle {
 
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
-        return (isImage || isVideo) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
+        return (isImage || isVideo || isAudio) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
     }
     readonly property string mediaSource: {
         if (cachedThumb.length > 0)
@@ -85,7 +87,7 @@ ClippingRectangle {
     }
 
     color: {
-        if (root.isImage || (root.isVideo && root.cachedThumb.length > 0))
+        if (root.isImage || root.hasCover || (root.isVideo && root.cachedThumb.length > 0))
             return FileManagerStyle.colSurfaceHigh;
         if (root.packMode)
             return "transparent";
@@ -164,7 +166,7 @@ ClippingRectangle {
         height: root.artHeight
         scale: root.miniScale ? (root.minDim / 104.0) : 1.0
         transformOrigin: Item.Center
-        active: !root.isImage && !root.isVideo && !root.simpleMode && !root.packMode
+        active: !root.isImage && !root.isVideo && !root.hasCover && !root.simpleMode && !root.packMode
         visible: active
         sourceComponent: {
             switch (root.kind) {
