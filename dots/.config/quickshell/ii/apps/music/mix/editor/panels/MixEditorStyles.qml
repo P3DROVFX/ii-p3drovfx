@@ -1,4 +1,4 @@
-// Horizontal strip of 17 transition style cards with real MixSeam thumbnails.
+// Horizontal strip of transition style cards with real MixSeam thumbnails.
 // Selected card morphs to primary pill; auto-scrolls to keep the active style visible.
 import QtQuick
 import QtQuick.Layouts
@@ -16,7 +16,7 @@ Item {
 
     readonly property var styleDefs: [
         { id: "custom",        label: Translation.tr("By hand"), about: Translation.tr("The curves you drew") },
-        { id: "auto",          label: "Auto", about: Translation.tr("Chosen from tempo, key and energy") },
+        { id: "auto",          label: "Auto", about: Translation.tr("Chosen by listening to how A ends and B begins") },
         { id: "club_overlap",  label: "Club Overlap", about: Translation.tr("Long overlap, bass swaps halfway, a touch of reverb") },
         { id: "blend",         label: "Blend", about: Translation.tr("Soft three-band blend, no filter") },
         { id: "rise",          label: "Rise", about: Translation.tr("B opens up while A thins out, bass swaps at the end") },
@@ -29,6 +29,26 @@ Item {
         { id: "melt",          label: "Melt", about: Translation.tr("16 bars, A sinks into a deep filter and reverb") },
         { id: "dissolve",      label: "Dissolve", about: Translation.tr("A thins out and washes away in reverb") },
         { id: "slam",          label: "Slam", about: Translation.tr("One-bar cut with an echo tail") },
+        { id: "echo_drop",     label: "Echo Drop", about: Translation.tr("A leaves in an echo and B hits on the beat") },
+        { id: "roll_drop",     label: "Beat Roll", about: Translation.tr("The beat repeats faster until B drops") },
+        { id: "riser_drop",    label: "Riser", about: Translation.tr("Tension and noise until the bass of B arrives") },
+        { id: "brake_drop",    label: "Vinyl Brake", about: Translation.tr("A stops like a record and B starts") },
+        { id: "pump_blend",    label: "Pump", about: Translation.tr("A pumps with the beat while B comes in") },
+        { id: "loop_out",      label: "Loop Out", about: Translation.tr("The last bar of A loops and fades away") },
+        { id: "loop_tease",    label: "Loop Tease", about: Translation.tr("A loop of B teases before it is let go") },
+        { id: "bass_swap",     label: "Bass Swap", about: Translation.tr("Both songs stay up and only the bass changes hands") },
+        { id: "handoff",       label: "Handoff", about: Translation.tr("A darkens and leaves in echoes while B comes in without bass") },
+        { id: "dub_out",       label: "Dub Out", about: Translation.tr("A leaves in dark echoes that feed on themselves") },
+        { id: "phase_ride",    label: "Phaser", about: Translation.tr("A phaser carries A away over the beat of B") },
+        { id: "gate_out",      label: "Gate", about: Translation.tr("A is chopped on the beat until B takes over") },
+        { id: "radio_in",      label: "Radio In", about: Translation.tr("B starts like a small radio and opens up") },
+        { id: "crush_out",     label: "Crush", about: Translation.tr("A breaks up into digital grit") },
+        { id: "wash_out",      label: "Wash Out", about: Translation.tr("A stops and its reverb rings under B") },
+        { id: "freeze_out",    label: "Freeze", about: Translation.tr("The last chord of A hangs while B comes in") },
+        { id: "spinback_drop", label: "Spinback", about: Translation.tr("The record is pulled back and B hits") },
+        { id: "snare_drop",    label: "Snare Build", about: Translation.tr("A snare roll builds up to the drop of B") },
+        { id: "impact_drop",   label: "Impact", about: Translation.tr("A cuts out and a deep hit brings B in") },
+        { id: "swell_in",      label: "Swell", about: Translation.tr("A reversed swell pulls B in") },
         { id: "fade",          label: "Fade", about: Translation.tr("Plain fade, no beat matching") },
         { id: "no_transition", label: Translation.tr("Hard cut"), about: Translation.tr("B comes in the moment A ends") },
         { id: "no_mix",        label: Translation.tr("No mix"), about: Translation.tr("Both songs play in full") }

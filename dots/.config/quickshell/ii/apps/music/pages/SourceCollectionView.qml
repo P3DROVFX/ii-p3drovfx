@@ -7,10 +7,8 @@ import qs.music
 
 // Collection view for Local and Server albums & playlists.
 // Supports sourcePlaylist actions: "add", "remove", "delete".
-MusicPage {
+MixCollectionPage {
     id: root
-    property bool album: false
-    readonly property string collectionId: args.id || ""
     readonly property string srcId: {
         if (collectionId.startsWith("local:")) return "local";
         if (collectionId.startsWith("jf-")) {
@@ -39,10 +37,14 @@ MusicPage {
     readonly property var rawTracks: collection?.tracks || []
     readonly property int totalCount: !album && collection ? Number(collection.totalCount ?? rawTracks.length) : rawTracks.length
     readonly property int unavailableCount: !album && collection ? Number(collection.unavailableCount ?? 0) : 0
-    readonly property string title: collection?.title || args.title || ""
+    title: collection?.title || args.title || ""
     readonly property string cover: collection?.thumbnail || ""
     readonly property real totalSeconds: rawTracks.reduce((sum, t) => sum + (Number(t.durationSeconds || t.duration || 0)), 0)
-    property string sort: initialView.sort || "order"
+    sourceCollection: true
+    showRemove: root.canEditPlaylist
+    removePending: root.mutating
+    onRemoveRequested: track => root.removeTrack(track.videoId, track.entryId || "")
+    raw: root.rawTracks.filter(t => MusicSources.isTrackPlayable(t))
     property bool addingSongs: false
     property string addFilter: ""
     property bool mutating: false
@@ -61,7 +63,13 @@ MusicPage {
         return rel;
     }
 
-    readonly property var tracks: {
+    tracks: {
+        void MusicMix.stateVersion;
+        if (root.mixEnabled) {
+            // Keep offline entries removable without making them part of a seam.
+            return MusicMix.orderedTracks(root.mixPlaylistId, root.raw)
+                .concat(rawTracks.filter(t => !MusicSources.isTrackPlayable(t)));
+        }
         const list = rawTracks.slice();
         if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
         else if (sort === "artist") list.sort((a, b) => (a.artist || "").localeCompare(b.artist || ""));
@@ -151,53 +159,28 @@ MusicPage {
     }
 
     listRows: root.tracks
-    delegate: RowLayout {
-        id: rowWrap
-        readonly property var modelData: root.rowData[index] ?? ({})
-        required property int index
-        width: root.width
-        spacing: MusicStyle.gapTiny
-
-        MusicTrackRow {
-            Layout.fillWidth: true
-            item: rowWrap.modelData
-            itemIndex: rowWrap.index
-            count: root.tracks.length
-            numbered: true
-            showCover: !root.album
-            showAlbum: !root.album
-            badge: rowWrap.modelData?.localCopy
-                ? Translation.tr("Local")
-                : (rowWrap.modelData?.format ? String(rowWrap.modelData.format).toUpperCase() : "")
-            onActivated: {
-                const playIdx = root.playableIndexFor(rowWrap.index);
-                if (playIdx < 0) {
-                    MusicStore.toast(
-                        rowWrap.modelData?.available === false
-                            ? Translation.tr("This song is not available")
-                            : Translation.tr("Unavailable while offline"),
-                        "cloud_off", "info", "", null
-                    );
-                    return;
-                }
-                MusicPlayer.playCollection(root.playableTracks, playIdx, root.title, root.album ? "album" : "playlist", root.collectionId);
-            }
+    onPlayFromIndex: idx => {
+        const playIdx = root.playableIndexFor(idx);
+        if (playIdx < 0) {
+            MusicStore.toast(root.tracks[idx]?.available === false
+                ? Translation.tr("This song is not available") : Translation.tr("Unavailable while offline"),
+                "cloud_off", "info", "", null);
+            return;
         }
+        root.playPlayable(playIdx);
+    }
 
-        MusicIconButton {
-            visible: root.canEditPlaylist
-            symbol: "remove_circle_outline"
-            label: Translation.tr("Remove from playlist")
-            kind: "layer"
-            size: MusicStyle.iconButtonSmall
-            isEnabled: root.canEditPlaylist && !root.mutating
-            onClicked: root.removeTrack(rowWrap.modelData.videoId, rowWrap.modelData.entryId || "")
-        }
+    function playPlayable(playIdx: int): void {
+        if (root.mixEnabled)
+            MusicPlayer.playMixedCollection(root.mixPlaylistId, root.playableTracks, playIdx, root.title, "playlist", null);
+        else
+            MusicPlayer.playCollection(root.playableTracks, playIdx, root.title, root.album ? "album" : "playlist", root.collectionId);
     }
 
     header: Column {
         width: root.width
-        spacing: MusicStyle.gapSmall
+        spacing: MusicStyle.gap
+        bottomPadding: MusicStyle.gap
 
         SourceStateBanner {
             width: parent.width
@@ -206,6 +189,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.album
+            minHeight: root.album ? MusicStyle.heroSpec.album.min : 0
             caption: root.album ? (root.rawTracks.length === 1 ? Translation.tr("Single") : Translation.tr("Album")) : Translation.tr("Playlist")
             title: root.title
             meta: {
@@ -240,8 +224,14 @@ MusicPage {
                 label: Translation.tr("Play")
                 onClicked: {
                     if (!root.anyPlayable) return;
-                    MusicPlayer.playCollection(root.playableTracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId);
+                    root.playPlayable(0);
                 }
+            }
+            MixPlaylistPill {
+                visible: MusicMix.enabled && !root.album && (root.raw.length > 1 || root.mixEnabled)
+                checked: root.mixEnabled
+                compact: root.width < 680
+                onToggled: root.toggleMixState()
             }
             MusicIconButton {
                 visible: root.tracks.length > 1
@@ -359,9 +349,33 @@ MusicPage {
             }
         }
 
+        MixStatusBanners {
+            id: mixBanners
+            width: parent.width
+            visible: !root.album && (root.mixEnabled || root.mixWantedUnavailable)
+            playlistId: root.mixPlaylistId
+            tracks: root.raw
+            own: root.canEditPlaylist
+            mixWanted: root.mixEnabled || root.mixWantedUnavailable
+            showDepsCard: !MusicMix.available && (root.mixEnabled || root.mixWantedUnavailable)
+            showNeed2: root.mixEnabled && MusicMix.available && root.raw.length < 2
+            onMixerReady: root.mixerBecameReady()
+            onAddSongsRequested: root.addingSongs = true
+        }
+
+        // Mix toolbar (replaced by the 64px analysing banner while analysing)
+        MixToolbar {
+            width: parent.width
+            visible: root.mixEnabled && MusicMix.available && root.raw.length >= 2 && !root.isAnalyzing && !mixBanners.analysisShown
+            playlistId: root.mixPlaylistId
+            playlistTitle: root.title
+            tracks: root.raw
+            compact: root.listWidth < 680
+        }
+
         MusicChipRow {
             width: parent.width
-            visible: root.rawTracks.length > 1
+            visible: !root.mixEnabled && root.rawTracks.length > 1
             items: [
                 { id: "order", label: Translation.tr("Default order") },
                 { id: "title", label: Translation.tr("Title") },

@@ -3,12 +3,27 @@ import QtQuick
 import qs.music
 
 // The map of the relief Now Playing (shaders/relief.frag): a contour field in the theme colour
-// that drifts and breathes with the music, and the cover on its summit. It is drawn into a
+// that drifts and breathes with the music, and the cover on its summit. While one song gives way
+// to another there are two summits, and the colours of the second spread like ink from a corner
+// (`spread`). It is drawn into a
 // texture that changes only on step(), so other animations of the page cost it nothing; the
 // same texture, blurred once, is what every ReliefGlass shows.
 Item {
     id: root
-    property string coverUrl: ""
+    property var cover: null             // ReliefCover.texture
+    property var cover2: root.cover
+    property color baseColor2: root.baseColor
+    property color inkColor2: root.inkColor
+    property bool loading: false         // a cover is fading in
+    property vector2d peak2: Qt.vector2d(0, 0)
+    property real peakRadius2: 1
+    property real focusRadius2: 1
+    property real rise: 1                // height of each summit, 0 under the ground
+    property real rise2: 0
+    property real spread: 0
+    property vector2d origin: Qt.vector2d(width, 0)
+    property color baseColor: MusicStyle.reliefBase
+    property color inkColor: MusicStyle.reliefInk
     property bool playing: false
     property var bands: []               // MusicSpectrum, 0..1
     property bool heard: false
@@ -21,8 +36,18 @@ Item {
     property real grain: 1               // size of the land forms, grows with the page
     property bool ready: false
     property bool ticking: false         // step() is being called
-    readonly property bool settling: root.pulse > 0.004 || root.beat > 0.004 || root.swells.y > 0 || root.swells.w > 0 || covers.fading
+    readonly property bool settling: root.pulse > 0.004 || root.beat > 0.004 || root.swells.y > 0 || root.swells.w > 0 || root.loading
     readonly property alias blurred: blurSource
+    // How far the ink is over a place of the page (0..1), for what stands there.
+    function wetAt(at: point): real {
+        if (root.spread <= 0) return 0;
+        const way = Math.hypot(at.x - root.origin.x, at.y - root.origin.y) / Math.max(1, Math.hypot(root.width, root.height));
+        const x = Math.max(0, Math.min(1, (root.spread * 1.8 - 0.4 - way + 0.07) / 0.14));
+        return x * x * (3 - 2 * x);
+    }
+    function blend(a: color, b: color, t: real): color {
+        return t <= 0 ? a : t >= 1 ? b : Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1);
+    }
 
     // What the map hears: `level` and `pulse` (bass) are slow, `beat` is each hit, up at once
     // and gone before the next. A strong hit also sends a swell outwards from the cover.
@@ -112,6 +137,19 @@ Item {
         field.focusRadius = root.focusRadius;
         field.calm = root.calm;
         field.footStart = root.footStart;
+        field.peak2 = root.peak2;
+        field.peakRadius2 = Math.max(1, root.peakRadius2);
+        field.focusRadius2 = Math.max(1, root.focusRadius2);
+        field.rise = root.rise;
+        field.rise2 = root.rise2;
+        field.spread = root.spread;
+        field.origin = root.origin;
+        field.cover = root.cover;
+        field.cover2 = root.cover2;
+        field.baseColor = root.baseColor;
+        field.inkColor = root.inkColor;
+        field.baseColor2 = root.baseColor2;
+        field.inkColor2 = root.inkColor2;
     }
     function moved(): void { if (!root.ticking) Qt.callLater(root.apply); }
     onPeakChanged: root.moved()
@@ -119,9 +157,13 @@ Item {
     onFocusRadiusChanged: root.moved()
     onCalmChanged: root.moved()
     onFootStartChanged: root.moved()
+    onSpreadChanged: root.moved()
+    onRiseChanged: root.moved()
+    onCoverChanged: root.moved()
+    onBaseColorChanged: root.moved()
+    onInkColorChanged: root.moved()
     onTickingChanged: root.moved()
     Component.onCompleted: {
-        first.url = root.coverUrl;
         root.ready = true;
         root.apply();
     }
@@ -129,7 +171,8 @@ Item {
     ShaderEffect {
         id: field
         anchors.fill: parent
-        property var cover: coverSource
+        property var cover: null
+        property var cover2: null
         property real time: 0
         property real pulse: 0
         property real beat: 0
@@ -141,11 +184,18 @@ Item {
         property vector2d resolution: Qt.vector2d(width, height)
         property vector2d peak
         property vector4d calm
-        property color baseColor: MusicStyle.reliefBase
-        property color inkColor: MusicStyle.reliefInk
+        property color baseColor
+        property color inkColor
+        property color baseColor2
+        property color inkColor2
+        property vector2d peak2
+        property vector2d origin
+        property real peakRadius2: 1
+        property real focusRadius2: 1
+        property real rise: 1
+        property real rise2: 0
+        property real spread: 0
         fragmentShader: Qt.resolvedUrl("shaders/relief.frag.qsb")
-        Behavior on baseColor { enabled: MusicStyle.animate; ColorAnimation { duration: 400 } }
-        Behavior on inkColor { enabled: MusicStyle.animate; ColorAnimation { duration: 400 } }
     }
     ShaderEffectSource {
         id: page
@@ -172,84 +222,5 @@ Item {
         sourceItem: blur
         hideSource: true
         visible: false
-    }
-
-    // The covers, one over the other while the new one comes in.
-    Item {
-        id: covers
-        property int current: 0
-        readonly property bool fading: fade.running
-        width: 640
-        height: 640
-        function show(url: string): void {
-            const below = covers.current === 0 ? first : second, above = covers.current === 0 ? second : first;
-            // Changed again before it arrived: the one on screen stays below.
-            if (!below.settled && above.settled) { below.url = url; return; }
-            fade.stop();
-            above.opacity = 0;
-            above.z = 1;
-            below.z = 0;
-            below.opacity = 1;
-            above.url = url;
-            covers.current = 1 - covers.current;
-            covers.reveal();
-        }
-        function reveal(): void {
-            const above = covers.current === 0 ? first : second;
-            if (!above.settled || above.opacity === 1) return;
-            if (!MusicStyle.animate) { above.opacity = 1; return; }
-            fade.target = above;
-            fade.restart();
-        }
-        NumberAnimation {
-            id: fade
-            property: "opacity"
-            to: 1
-            duration: 300
-            easing.type: Easing.OutCubic
-        }
-        Art { id: first }
-        Art { id: second; opacity: 0 }
-    }
-    onCoverUrlChanged: if (root.ready) covers.show(root.coverUrl)
-    ShaderEffectSource {
-        id: coverSource
-        width: covers.width
-        height: covers.height
-        sourceItem: covers
-        hideSource: true
-        visible: false
-    }
-    component Art: Item {
-        id: art
-        property string url: ""
-        property bool small: true          // the resized address; some servers only have the full one
-        readonly property string full: MusicStyle.normalizeImageUrl(art.url)
-        readonly property string sized: MusicStyle.thumb(art.url, 720)
-        readonly property bool missing: art.full.length === 0 || (image.status === Image.Error && (!art.small || art.sized === art.full))
-        readonly property bool settled: art.missing || image.status === Image.Ready
-        anchors.fill: parent
-        onUrlChanged: art.small = true
-        onSettledChanged: covers.reveal()
-        Rectangle {
-            anchors.fill: parent
-            color: MusicStyle.colTertiaryContainer
-            MusicIcon {
-                anchors.centerIn: parent
-                symbol: "music_note"
-                size: 260
-                color: MusicStyle.colOnTertiaryContainer
-            }
-        }
-        Image {
-            id: image
-            anchors.fill: parent
-            visible: status === Image.Ready
-            source: art.small ? art.sized : art.full
-            sourceSize: Qt.size(720, 720)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            onStatusChanged: if (status === Image.Error && art.small && art.sized !== art.full) art.small = false
-        }
     }
 }

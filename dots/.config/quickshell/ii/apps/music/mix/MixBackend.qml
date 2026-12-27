@@ -12,8 +12,10 @@ QtObject {
     property bool daemonReady: false
     property bool available: true
     property var missingDependencies: []
-    property string dependencyMessage: ""
-    property string dependencyInstallHint: ""
+    // From scripts/ytmusic/mix_install.py: {distro, distroName, options: [{id, label, command, kind, extras}]}.
+    property var installPlan: ({})
+    property bool rechecking: false
+    property var _recheckCb: null
     property bool rubberbandAvailable: false
     property bool closing: false
     property int _nextId: 1
@@ -47,8 +49,13 @@ QtObject {
             for (const id of Object.keys(root._pending)) {
                 root._finish(id, { ok: false, error: "mix_daemon_exited" });
             }
+            root._recheckDone();
             root.disconnected();
         }
+    }
+
+    function turnOff(): void {
+        if (daemonProc.running) daemonProc.running = false;
     }
 
     function request(payload, cb): void {
@@ -100,25 +107,30 @@ QtObject {
         root.available = isAvail;
         if (deps && typeof deps === "object") {
             root.missingDependencies = Array.isArray(deps.missingRequired) ? deps.missingRequired.slice() : [];
-            root.dependencyMessage = String(deps.message || "");
-            root.dependencyInstallHint = String(deps.installHint || "");
-        } else if (!isAvail) {
-            root.dependencyMessage = Translation.tr("Mixer disabled: missing optional dependencies (numpy, scipy, ffmpeg).");
+            root.installPlan = deps.install && typeof deps.install === "object" ? deps.install : ({});
         }
     }
 
-    function notifyUnavailable(): void {
+    function unavailableText(): string {
         const miss = Array.from(root.missingDependencies || []).map(String);
-        const msg = miss.length > 0
+        return miss.length > 0
             ? Translation.tr("Mix needs %1 to work").arg(miss.join(", "))
             : Translation.tr("The mixer could not start");
-        MusicStore.toast(msg, "warning", "info", "", null);
+    }
+
+    function notifyUnavailable(): void {
+        MusicStore.toast(root.unavailableText(), "warning", "info",
+            Translation.tr("How to install"), () => {
+                MusicStore.nowPlayingOpen = false;
+                MusicNav.go("preferences", { tab: "audio" });
+            });
     }
 
     function _handleEvent(msg): void {
         if (msg.event === "ready") {
             if (msg.dependencies || msg.available !== undefined)
                 root._applyDependencies(msg.dependencies, msg.available);
+            root._recheckDone();
             root.request({ op: "ping" }, res => {
                 if (res.ok && res.data) {
                     root.rubberbandAvailable = !!res.data.rubberband;
@@ -130,19 +142,25 @@ QtObject {
         root.received(msg);
     }
 
-    function reprobe(cb): void {
-        if (root.closing) {
-            if (cb) cb({ ok: false, error: "closing" });
-            return;
-        }
-        root.request({ op: "ping" }, res => {
-            if (res.ok && res.data) {
-                root.rubberbandAvailable = !!res.data.rubberband;
-                if (res.data.dependencies || res.data.available !== undefined)
-                    root._applyDependencies(res.data.dependencies, res.data.available);
-            }
-            if (cb) cb(res);
+    // Looks for the packages again: the daemon starts over and reports through a new
+    // "ready" event. cb(available).
+    function recheck(cb): void {
+        if (root.closing || root.rechecking) return;
+        root.rechecking = true;
+        root._recheckCb = cb || null;
+        root.request({ op: root.available ? "ping" : "recheckDependencies" }, res => {
+            if (res.ok && res.data?.restarting) return;
+            if (res.ok && res.data) root._applyDependencies(res.data.dependencies, res.data.available);
+            root._recheckDone();
         });
+    }
+
+    function _recheckDone(): void {
+        if (!root.rechecking) return;
+        root.rechecking = false;
+        const cb = root._recheckCb;
+        root._recheckCb = null;
+        if (cb) cb(root.available);
     }
 
     function shutdown(): void {

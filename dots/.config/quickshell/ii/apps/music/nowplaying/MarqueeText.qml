@@ -24,6 +24,18 @@ Item {
     property int litWords: 0
     property real ratio: 0
     property real cut: 9                    // clear on each side of the handle
+    // A stretch of the text underlined, 0…1 in reading order (where the next song is mixed in).
+    property real markFrom: -1
+    property real markTo: -1
+    readonly property var marks: {
+        if (!root.layout || root.markFrom < 0) return [];
+        const a = Layout.locate(root.layout, root.markFrom), b = Layout.locate(root.layout, Math.max(root.markFrom, root.markTo)), out = [];
+        for (let i = a.line; i <= b.line; i++) {
+            const line = root.layout.lines[i], from = i === a.line ? a.x : 0, to = i === b.line ? b.x : line.ink;
+            out.push({ x: from, width: Math.max(6, to - from), y: line.baseline });
+        }
+        return out;
+    }
 
     readonly property var tokens: Layout.tokenize(root.text)
     property var layout: null
@@ -98,6 +110,19 @@ Item {
         transform: Scale { xScale: stretch }
     }
 
+    Repeater {
+        model: root.marks
+        Rectangle {
+            required property var modelData
+            readonly property real space: root.layout ? root.layout.pitch - root.layout.cap : 0
+            x: modelData.x
+            y: modelData.y + Math.max(2, (space - height) / 2)
+            width: modelData.width
+            height: Math.max(4, Math.min(10, space * 0.5))
+            radius: height / 2
+            color: root.ink
+        }
+    }
     Repeater {
         model: root.layout ? root.layout.lines : []
         Item {

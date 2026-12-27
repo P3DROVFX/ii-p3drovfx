@@ -13,6 +13,9 @@ QtObject {
     property int playbackSession: 0
     property bool loadingTrack: false
     property bool active: false
+    // The song playing is being fetched for the mixer; the normal player goes on meanwhile.
+    property bool preparing: false
+    property int _prepareTicket: 0
     property string activePlaylistId: ""
     property bool inTransition: false
     property real transitionProgress: 0.0
@@ -29,6 +32,7 @@ QtObject {
     property real vuR: 0.0
 
     // ── Live DJ Deck Performance Controls ────────────────────────────────────
+    property bool npDeskOpen: false
     property bool djDeckOpen: false
     property real liveEqLow: 1.0
     property real liveEqMid: 1.0
@@ -41,16 +45,42 @@ QtObject {
     signal playbackEnded()
     signal playbackError(string detail)
 
+    // Where the engine's song is in the queue now: rows may have moved since it sent this.
+    function _rowOf(msg): int {
+        const queue = MusicPlayer.queue;
+        const matches = i => {
+            const row = queue.get(i);
+            return msg.uid ? row.uid === msg.uid : row.videoId === msg.videoId;
+        };
+        const index = Number(msg.index ?? -1);
+        if (index >= 0 && index < queue.count && matches(index)) return index;
+        for (let i = 0; i < queue.count; i++) if (matches(i)) return i;
+        return -1;
+    }
+
+    function prepare(track, cb): void {
+        const ticket = ++root._prepareTicket;
+        root.preparing = true;
+        root.backend.request({ op: "prepare", videoId: String(track.videoId), localPath: track.localPath || track.path || "" }, res => {
+            if (ticket !== root._prepareTicket) return;
+            root.preparing = false;
+            cb(res);
+        });
+    }
+    function cancelPrepare(): void {
+        ++root._prepareTicket;
+        root.preparing = false;
+    }
+
     function receive(msg): void {
         const ev = msg.event;
         if (msg.session != null && msg.session !== root.playbackSession) return;
         if (ev === "status") {
-            if (!root.active || msg.index < 0 || msg.index >= MusicPlayer.queue.count) return;
-            const row = MusicPlayer.queue.get(msg.index);
-            if ((msg.uid && row.uid !== msg.uid) || (msg.videoId && row.videoId !== msg.videoId)) return;
+            if (!root.active) return;
+            const idx = root._rowOf(msg);
+            if (idx < 0) return;
             const posMs = Number(msg.position || 0) * 1000;
             const durMs = Number(msg.duration || 0) * 1000;
-            const idx = typeof msg.index === "number" ? msg.index : -1;
             root.inTransition = !!msg.inTransition;
             root.transitionProgress = Number(msg.transitionProgress || 0);
             if (typeof msg.playbackRate === "number" && msg.playbackRate > 0)
@@ -72,7 +102,7 @@ QtObject {
             root.activeFromId = msg.active ? String(msg.fromVideoId || "") : "";
             root.activeToId = msg.active ? String(msg.toVideoId || "") : "";
         } else if (ev === "trackChanged") {
-            const idx = typeof msg.index === "number" ? msg.index : -1;
+            const idx = root._rowOf(msg);
             const vid = String(msg.videoId || "");
             const posMs = Number(msg.position || 0) * 1000;
             const durMs = Number(msg.duration || 0) * 1000;
@@ -172,7 +202,9 @@ QtObject {
         })).filter(t => t.videoId.length > 0);
 
         root.preview.stop();
-        if (root.active) root.backend.request({ op: "stop" }, null);
+        root.cancelPrepare();
+        // What plays goes on until the new song is ready.
+        const keep = root.active;
         const session = ++root.playbackSession;
         root.loadingTrack = true;
         root.active = true;
@@ -184,13 +216,14 @@ QtObject {
         root.playbackRate = root.liveTempoScale;
         root.backend.request({ op: "volume", value: MusicStore.volume }, null);
         root.backend.request({ op: "muted", value: MusicStore.muted }, null);
+        root.backend.request({ op: "normalize", value: MusicStore.normalize }, null);
         root.backend.request({
             op: "setLiveControl",
             eqLow: root.liveEqLow, eqMid: root.liveEqMid, eqHigh: root.liveEqHigh,
             filter: root.liveFilter, fxPad: root.liveFxPad, tempoScale: root.liveTempoScale
         }, null);
         root.backend.request({
-            op: "playQueue", session: session,
+            op: "playQueue", session: session, keep: keep,
             startSec: Math.max(0, startMs / 1000), paused: paused,
             repeatOne: MusicPlayer.repeatMode === "one" || MusicStore.sleepAtTrackEnd,
             playlistId: playlistId,
@@ -221,6 +254,7 @@ QtObject {
 
     function stopPlayback(): void {
         const playing = root.active;
+        root.cancelPrepare();
         ++root.playbackSession;
         root.loadingTrack = false;
         root.active = false;

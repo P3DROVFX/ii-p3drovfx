@@ -533,7 +533,9 @@ Item {
         clip: true
 
         readonly property real ph: root.ed.previewTimeline
-        readonly property real phX: Math.max(2, Math.min(width - 2, root.overlapW > 0 ? (root.overlapStartX + ph * root.overlapW) : (width * 0.5 + (ph - 0.5) * 300)))
+        // A cut is drawn with 2 bars per quarter of the track, the unit of the timeline there.
+        readonly property real unitW: root.ed.bars > 0 ? root.overlapW : root.trackW * 0.25
+        readonly property real phX: root.overlapStartX + ph * unitW
 
         Rectangle {
             x: parent.phX - 1.5
@@ -558,9 +560,11 @@ Item {
                 font.weight: 750
                 color: MusicStyle.colBackground
                 text: {
-                    if (parent.parent.ph < 0) return Translation.tr("before");
-                    if (parent.parent.ph > 1) return Translation.tr("after");
-                    const b = Math.floor(parent.parent.ph * Math.max(1, root.ed.bars) * 4);
+                    // Outside the mix, the time in the song that is sounding; inside, bar and beat.
+                    const ph = parent.parent.ph;
+                    if (ph < 0) return MusicStyle.formatTime(1000 * Math.max(0, root.ed.outCueSec + ph * root.ed.windowSecA));
+                    if (root.ed.bars <= 0 || ph >= 1) return MusicStyle.formatTime(1000 * Math.max(0, root.ed.inCueSec + ph * root.ed.windowSecB));
+                    const b = Math.floor(ph * root.ed.bars * 4);
                     return (Math.floor(b / 4) + 1) + "." + ((b % 4) + 1);
                 }
             }

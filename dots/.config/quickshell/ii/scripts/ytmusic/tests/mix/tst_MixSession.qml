@@ -67,6 +67,18 @@ TestCase {
         editor.undo();
         verify(!editor.draft.curves.vol_a);
     }
+    function test_manual_cue_leaves_auto() {
+        editor.open(pair("a"));
+        const res = reply(2);
+        res.data.transition.mode = "auto";
+        transport.requests[0].cb(res);
+        editor.patch({ in_start_sec: 6 }, true, true);
+        compare(editor.draft.mode, "custom");
+        compare(editor.draft.inCueSec, 6);
+        editor.undo();
+        compare(editor.draft.mode, "auto");
+        compare(editor.draft.inCueSec, 2);
+    }
     function test_history_and_save() {
         editor.open(pair("a"));
         transport.requests[0].cb(reply(8));

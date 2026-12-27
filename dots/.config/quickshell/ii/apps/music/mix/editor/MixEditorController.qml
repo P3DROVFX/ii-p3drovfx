@@ -83,9 +83,14 @@ QtObject {
     readonly property real beatSecA: 60.0 / Math.max(40.0, root.bpmA)
     readonly property real beatSecB: 60.0 / Math.max(40.0, root.bpmB)
     readonly property real windowSecA: Math.max(0.5, (root.bars > 0 ? root.bars : 2) * 4.0 * root.beatSecA)
-    readonly property real windowSecB: (root.beatmatchMode !== "off" && root.bars > 0)
-        ? Math.max(0.5, root.bars * 4.0 * root.beatSecB)
-        : root.windowSecA * root.speedB
+    // How much of B plays during the mix: its own bars, counted in half or double time when
+    // that is how the engine matches it, or the length of the mix when the two are not synced.
+    readonly property var tempoMatch: MixLogic.effectiveBpmMatch(root.bpmA * root.speedA, root.bpmB * root.speedB)
+    readonly property bool tempoSynced: root.beatmatchMode !== "off" && root.bars > 0
+        && Math.max(tempoMatch.a, tempoMatch.b) / Math.min(tempoMatch.a, tempoMatch.b) - 1 <= 0.15
+    readonly property real windowSecB: root.tempoSynced
+        ? Math.max(0.5, root.bars * 240.0 * root.speedB / root.tempoMatch.b)
+        : root.windowSecA * root.speedB / root.speedA
     readonly property int alignmentErrorMs: root._computeAlignmentErrorMs()
     readonly property bool beatsAligned: Math.abs(root.alignmentErrorMs) <= 12
     readonly property var harmony: MixLogic.harmonyInfo(root.analysisA?.camelot || root.fromTrack?.camelot || "", root.analysisB?.camelot || root.toTrack?.camelot || "")

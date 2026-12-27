@@ -3,6 +3,7 @@ import Quickshell.Io
 import qs.modules.common
 import qs.services
 import qs.music
+import "PaletteCache.js" as PaletteCache
 
 // Colours of the cover Now Playing, made from the cover (Tocando agora — capa): samples the
 // dominant colour on a small canvas and generates an isolated Material 3 scheme via Matugen
@@ -165,8 +166,6 @@ Item {
 
     // Isolated Matugen palette cache (stores both dark and light modes per seed+scheme).
     readonly property int maxCacheEntries: 64
-    property var paletteCache: ({})
-    property var paletteCacheOrder: []
     property var failedPaletteKeys: ({})
     property var generatedPalette: null
     property string activePaletteKey: ""
@@ -197,8 +196,45 @@ Item {
         root.generatedPalette = null;
     }
 
+    // `blend`: a new palette eases over from the one on screen, in few steps (the whole app
+    // follows it).
+    property bool blend: false
+    property var shownRoles: root.activeRoles
+    property var _fromRoles: null
+    property var _toRoles: null
+    property real _blendAt: 1
+    property int _blendStep: Math.round(root._blendAt * 18)
+    function showRoles(): void {
+        const next = root.activeRoles;
+        blendAnim.stop();
+        if (!root.blend || !MusicStyle.animate || !next || !root._toRoles) {
+            root._toRoles = next;
+            root.shownRoles = next;
+            return;
+        }
+        root._fromRoles = root.shownRoles;
+        root._toRoles = next;
+        root._blendAt = 0;
+        blendAnim.start();
+    }
+    function blendRoles(): void {
+        const a = root._fromRoles, b = root._toRoles, t = root._blendStep / 18;
+        if (!a || !b) return;
+        if (t >= 1) { root.shownRoles = b; return; }
+        const out = {};
+        for (const name in b) {
+            const x = Qt.color(a[name] || b[name]), y = Qt.color(b[name]);
+            out[name] = root.rgbToHex((x.r + (y.r - x.r) * t) * 255, (x.g + (y.g - x.g) * t) * 255, (x.b + (y.b - x.b) * t) * 255);
+        }
+        root.shownRoles = out;
+    }
+    onActiveRolesChanged: root.showRoles()
+    on_BlendStepChanged: if (blendAnim.running || root._blendStep >= 18) root.blendRoles()
+    Component.onCompleted: root.showRoles()
+    NumberAnimation { id: blendAnim; target: root; property: "_blendAt"; to: 1; duration: MusicStyle.npPaletteFade; easing.type: Easing.InOutQuad }
+
     function activeRole(name: string): string {
-        const roles = root.activeRoles;
+        const roles = root.shownRoles;
         const value = roles ? roles[name] : "";
         return (typeof value === "string" && value.length > 0) ? value : "";
     }
@@ -210,16 +246,7 @@ Item {
 
     function cachePut(key: string, entry: var): void {
         if (!key || !entry) return;
-        const nextCache = Object.assign({}, root.paletteCache);
-        const nextOrder = root.paletteCacheOrder.filter(k => k !== key);
-        nextCache[key] = entry;
-        nextOrder.push(key);
-        while (nextOrder.length > root.maxCacheEntries) {
-            const evicted = nextOrder.shift();
-            delete nextCache[evicted];
-        }
-        root.paletteCache = nextCache;
-        root.paletteCacheOrder = nextOrder;
+        PaletteCache.put(key, entry, root.maxCacheEntries);
     }
 
     function markFailed(key: string): void {
@@ -256,7 +283,7 @@ Item {
             root.clearPendingPalette();
             return;
         }
-        const cached = root.paletteCache[key];
+        const cached = PaletteCache.get(key);
         if (cached) {
             root.clearPendingPalette();
             root.activePaletteKey = key;
@@ -331,7 +358,7 @@ Item {
             }
 
             if (root.paletteGenerationEnabled && root.pendingKey && root.pendingKey !== doneKey && root.pendingKey === root.paletteKey) {
-                const cached = root.paletteCache[root.pendingKey];
+                const cached = PaletteCache.get(root.pendingKey);
                 if (cached) {
                     root.activePaletteKey = root.pendingKey;
                     root.generatedPalette = cached;

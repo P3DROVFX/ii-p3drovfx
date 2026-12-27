@@ -366,18 +366,19 @@ Item {
             }
             MusicButton {
                 id: queueMixBtn
-                readonly property bool lit: MusicMix.playback.active
+                readonly property bool lit: MusicMix.playback.active || MusicMix.playback.preparing
+                visible: MusicMix.enabled
                 kind: lit ? "filled" : "tonal"
                 size: MusicStyle.buttonHeightSmall
                 padX: root.compactControls ? root.iconOnlyPadX : MusicStyle.buttonPadSmall
                 symbol: "join_inner"
                 label: root.compactControls ? "" : Translation.tr("Mix")
                 tooltip: !MusicMix.available
-                    ? (MusicMix.dependencyMessage.length > 0 ? MusicMix.dependencyMessage : Translation.tr("Mixer unavailable: missing optional dependencies"))
+                    ? MusicMix.backend.unavailableText()
                     : (lit
                         ? Translation.tr("Turn off Mix mode in the queue")
                         : Translation.tr("Turn on DJ transitions in the queue"))
-                isEnabled: list.count > 1 && (lit || MusicMix.available)
+                isEnabled: list.count > 0
                 colBackground: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainer")
                 colBackgroundHover: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerHover")
                 colBackgroundActive: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerActive")

@@ -19,7 +19,7 @@ ShaderEffect {
     property var behind: root.map.blurred
     property vector2d size: Qt.vector2d(width, height)
     property vector4d corners: Qt.vector4d(topLeft, topRight, bottomRight, bottomLeft)
-    readonly property color glass: MusicStyle.reliefGlass
+    property color glass: MusicStyle.reliefGlass
     property vector4d tint: Qt.vector4d(glass.r, glass.g, glass.b, glass.a)
     vertexShader: Qt.resolvedUrl("shaders/reliefGlass.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/reliefGlass.frag.qsb")

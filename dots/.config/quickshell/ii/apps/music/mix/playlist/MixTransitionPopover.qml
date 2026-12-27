@@ -22,7 +22,7 @@ ColumnLayout {
     readonly property var savedTr: {
         void MusicMix.stateVersion;
         return (root.playlistId && root.fromId && root.toId)
-            ? MusicMix.transitionFor(root.playlistId, root.fromId, root.toId)
+            ? MusicMix.shownTransition(root.playlistId, root.fromId, root.toId)
             : null;
     }
     readonly property var disp: MixLogic.transitionDisplay(root.savedTr)

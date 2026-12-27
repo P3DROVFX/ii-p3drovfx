@@ -20,14 +20,7 @@ Item {
     // Phone widths: Music/Video as icons, so the top row keeps its buttons on screen.
     readonly property bool compactTop: width < MusicStyle.npCoverCompactTop
 
-    readonly property string caption: {
-        const parts = [];
-        const album = String(cur?.album || "").trim();
-        if (album && album !== cur?.title) parts.push(album);
-        if (np.isSourceTrack && np.techBadgeText) parts.push(np.techBadgeText);
-        return parts.join(" · ");
-    }
-
+    readonly property NowPlayingTurn turn: np.turn
 
     // ── Top: where it plays from · Music/Video · lyrics · queue · menu ───────
     RowLayout {
@@ -108,6 +101,14 @@ Item {
         }
         NowPlayingCoverGlass {
             pal: root.pal
+            visible: !root.np.sheetMode && root.np.deskTab.length > 0
+            symbol: root.np.deskEntry.symbol
+            label: MusicMix.playback.active ? Translation.tr("Live desk") : root.np.deskEntry.label
+            lit: root.np.deskOpen
+            onClicked: root.np.showTab(root.np.deskEntry.id)
+        }
+        NowPlayingCoverGlass {
+            pal: root.pal
             id: more
             symbol: "more_vert"
             label: Translation.tr("More options")
@@ -116,6 +117,75 @@ Item {
     }
 
     // ── Foot: caption, title + artist + like, seek, controls ─────────────────
+    // One name for each of the two songs, both standing on the artist line. In a mix they are
+    // side by side, each under its half of the page.
+    component Name: NowPlayingTurnItem {
+        id: name
+        turn: root.turn
+        readonly property real half: names.width / 2 - 14
+        width: names.width
+        height: title.y + title.height + (artist.visible ? MusicStyle.gapSmall + artist.height : 0)
+        homeY: names.height - height
+        travel: Math.max(first.inkWidth, second.inkWidth) + 48
+        readonly property real inkWidth: Math.max(title.contentWidth, artist.width, caption.visible ? Math.min(caption.implicitWidth, width) : 0)
+        pairX: coming ? names.width / 2 + 14 : 0
+        pairScale: Math.min(0.72, half / 1.08 / Math.max(1, title.contentWidth, artist.width, caption.shownWidth))
+        sway: 0.08
+        transformOrigin: Item.BottomLeft
+        MusicText {
+            id: caption
+            readonly property real shownWidth: visible ? Math.min(implicitWidth, half) : 0
+            readonly property real half: name.half / 0.72
+            width: root.turn.paired ? Math.min(parent.width, half) : parent.width
+            visible: text.length > 0
+            text: root.np.captionOf(name.song.track).toLocaleUpperCase()
+            elide: Text.ElideRight
+            color: root.pal.sub
+            font.pixelSize: MusicStyle.textCaptionSize
+            font.weight: Font.Bold
+            font.letterSpacing: 2
+        }
+        ReliefTitle {
+            id: title
+            y: caption.visible ? caption.implicitHeight + 6 : 0
+            width: parent.width
+            text: name.song.track?.title || ""
+            maxLines: 1
+            maxSize: MusicStyle.npCoverTitle
+            minSize: MusicStyle.npCoverTitleMin
+            lineRatio: MusicStyle.npCoverTitleLine / MusicStyle.npCoverTitle
+            family: MusicStyle.fontMain
+            axes: MusicStyle.axesDisplay
+            tracking: 0
+            bearing: 0
+            ink: root.pal.ink
+        }
+        MusicArtistLinks {
+            id: artist
+            y: title.y + title.height + MusicStyle.gapSmall
+            width: Math.min(implicitWidth, parent.width)
+            visible: hasLinks || fallbackText.length > 0
+            artists: MusicNav.artistsOf(name.song.track)
+            fallbackText: MusicStore.subtitle(name.song.track)
+            color: root.pal.ink
+            hoverColor: root.pal.ink
+            pixelSize: MusicStyle.npCoverArtist
+            weight: MusicStyle.dockTitleWeight
+            lineHeight: MusicStyle.npCoverArtistLine
+        }
+    }
+    NowPlayingMixPill {
+        np: root.np
+        turn: root.turn
+        // On the front that crosses the page.
+        x: Math.max(0, Math.min(root.width - width, root.width * (1 - root.turn.ease(-0.05, 1)) - width / 2))
+        y: root.height * 0.3
+        bg: root.pal.accent
+        bgHover: root.pal.accent
+        bgActive: root.pal.accent
+        ink: root.pal.accentInk
+    }
+
     ColumnLayout {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -124,52 +194,16 @@ Item {
         anchors.bottomMargin: MusicStyle.npCoverPad
         spacing: 0
 
-        MusicText {
-            Layout.fillWidth: true
-            visible: text.length > 0
-            text: root.caption.toLocaleUpperCase()
-            elide: Text.ElideRight
-            color: root.pal.sub
-            font.pixelSize: MusicStyle.textCaptionSize
-            font.weight: Font.Bold
-            font.letterSpacing: 2
-        }
         RowLayout {
             Layout.fillWidth: true
             spacing: MusicStyle.gapLarge
-            ColumnLayout {
+            Item {
+                id: names
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignBottom
-                spacing: 0
-                MusicText {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 2
-                    text: root.cur?.title || ""
-                    textFormat: Text.PlainText
-                    axes: MusicStyle.axesDisplay
-                    color: root.pal.ink
-                    font.pixelSize: MusicStyle.npCoverTitle
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: MusicStyle.npCoverTitleMin
-                    // Fitting shrinks the glyphs, not the box: sit them on the artist line.
-                    verticalAlignment: Text.AlignBottom
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: Math.round(fontInfo.pixelSize * MusicStyle.npCoverTitleLine / MusicStyle.npCoverTitle)
-                }
-                MusicArtistLinks {
-                    Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.gapSmall
-                    visible: hasLinks || fallbackText.length > 0
-                    artists: MusicNav.artistsOf(root.cur)
-                    fallbackText: root.cur?.artist || ""
-                    color: root.pal.ink
-                    hoverColor: root.pal.ink
-                    pixelSize: MusicStyle.npCoverArtist
-                    weight: MusicStyle.dockTitleWeight
-                    lineHeight: MusicStyle.npCoverArtistLine
-                }
+                Layout.preferredHeight: Math.max(first.height, second.height)
+                Name { id: first; song: root.turn.one }
+                Name { id: second; song: root.turn.two }
             }
             MusicIconButton {
                 visible: !!root.np.playingId && root.np.sameSource && (root.np.isSourceTrack || MusicStore.caps.like)
@@ -258,7 +292,8 @@ Item {
             MusicSeekBar {
                 Layout.fillWidth: true
                 Layout.preferredHeight: MusicStyle.npCoverWaveHeight
-                positionMs: MusicPlayer.positionMs
+                positionMs: root.turn.ratio * MusicPlayer.durationMs
+                gliding: root.turn.turning
                 durationMs: MusicPlayer.durationMs
                 mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
                 mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0

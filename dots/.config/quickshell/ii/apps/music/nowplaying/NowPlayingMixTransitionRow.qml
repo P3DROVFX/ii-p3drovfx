@@ -21,7 +21,7 @@ Rectangle {
     readonly property string fromId: String(root.fromTrack?.videoId || "")
     readonly property string toId: String(root.toTrack?.videoId || "")
     readonly property var tr: (root.playlistId && root.fromId && root.toId)
-        ? MusicMix.transitionFor(root.playlistId, root.fromId, root.toId) : null
+        ? MusicMix.shownTransition(root.playlistId, root.fromId, root.toId) : null
     readonly property var disp: MixLogic.transitionDisplay(root.tr)
     readonly property var seam: MixLogic.seamCurves(root.tr, MusicMix.backend.catalog)
     readonly property bool isNoMix: root.seam.kind === "nomix"
@@ -30,7 +30,7 @@ Rectangle {
     readonly property string presetName: String(root.disp.preset || "auto")
     readonly property var analysisA: root.fromId ? MusicMix.analysis.analysisOf(root.fromId) : null
     readonly property var analysisB: root.toId ? MusicMix.analysis.analysisOf(root.toId) : null
-    readonly property var harmony: MixLogic.harmonyInfo(root.analysisA?.camelot || "", root.analysisB?.camelot || "")
+    readonly property var harmony: MixLogic.pairHarmony(root.tr, root.analysisA?.camelot || "", root.analysisB?.camelot || "")
     readonly property var volCurves: ({ a: root.seam.volA, b: root.seam.volB, interp: root.seam.interp })
     readonly property string labelText: root.isNoMix
         ? Translation.tr("No mix")
@@ -43,6 +43,8 @@ Rectangle {
     readonly property string harmonyText: {
         const hid = root.harmony?.id || "";
         if (hid === "harmonic") return Translation.tr("Harmonic");
+        if (hid === "matched") return Translation.tr("Key matched");
+        if (hid === "drop") return Translation.tr("Tempo change");
         if (hid === "energy") return Translation.tr("Energy shift");
         if (hid === "clash") return Translation.tr("Dissonant");
         return "";

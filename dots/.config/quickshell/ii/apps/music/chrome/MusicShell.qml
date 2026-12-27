@@ -13,11 +13,13 @@ Rectangle {
     id: root
     // MusicWindow paints the background, once.
     color: "transparent"
-    // Cover, marquee and curtain Now Playing: the current cover's palette themes the whole app (every
+    // Cover, marquee, curtain and relief Now Playing: the current cover's palette themes the whole app (every
     // MusicStyle colour) and the player itself. Sampled once, here.
     NowPlayingPalette {
         id: coverPalette
-        coverUrl: MusicStore.npArtColors ? (MusicPlayer.current?.coverUrl || "") : ""
+        // Between two songs, the one that takes the page over.
+        coverUrl: MusicStore.npArtColors ? (MusicStyle.leadCover || MusicPlayer.current?.coverUrl || "") : ""
+        blend: true
     }
     Binding {
         target: MusicStyle
@@ -287,7 +289,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
         height: sheetHost.topInset
-        coverUrl: np && np.coverStyle ? (np.cur?.coverUrl || "") : ""
+        turn: np && np.coverStyle ? np.turn : null
         surface: np ? np.coverPalette.surface : "black"
         pageHeight: root.height
         offsetY: 0
@@ -756,11 +758,9 @@ Rectangle {
     Loader {
         id: npLoader
         anchors.fill: parent
-        // Marquee and curtain bring their own head and cover the app's too; live mixes always do
-        // (and stay full-window until the exit fade finishes, preventing the 45 px header jump).
-        readonly property bool mixFullScreen: MusicMix.playback.inTransition || Boolean(item?.mixStageCovering)
-        anchors.topMargin: (MusicStore.npFullPage || mixFullScreen) ? 0 : sheetHost.topInset
-        z: mixFullScreen ? 25 : 15
+        // Marquee, curtain and relief bring their own head and cover the app's too.
+        anchors.topMargin: MusicStore.npFullPage ? 0 : sheetHost.topInset
+        z: 15
         active: MusicStore.nowPlayingOpen || item !== null
         sourceComponent: MusicNowPlaying {
             npPal: coverPalette

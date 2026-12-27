@@ -22,7 +22,7 @@ Singleton {
     readonly property var npStyles: ["classic", "cover", "clean", "marquee", "curtain", "relief"]
     // Styles that theme the app from the cover, and those that take the whole window (their
     // own head instead of the app's; they open on the player, not on the last tab).
-    readonly property bool npArtColors: ["cover", "marquee", "curtain"].includes(npStyle)
+    readonly property bool npArtColors: ["cover", "marquee", "curtain", "relief"].includes(npStyle)
     readonly property bool npFullPage: ["marquee", "curtain", "relief"].includes(npStyle)
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
@@ -31,6 +31,10 @@ Singleton {
     property alias volume: prefs.volume
     property alias muted: prefs.muted
     property alias autoplay: prefs.autoplay
+    property alias mixer: prefs.mixer                  // the mixer is optional, off until chosen
+    property alias mixAlways: prefs.mixAlways          // like shuffle: stays on for whatever plays
+    property alias mixOrder: prefs.mixOrder            // songs that fit each other go together
+    property alias mixTaste: prefs.mixTaste            // "smooth" | "club" | "wild"
     property alias normalize: prefs.normalize          // level the volume between tracks
     property alias miniCorner: prefs.miniCorner        // topLeft | topRight | bottomLeft | bottomRight
     property bool miniOpen: false
@@ -1746,6 +1750,10 @@ Singleton {
             property bool muted: false
             property bool autoplay: true
             property bool normalize: true
+            property bool mixer: false
+            property bool mixAlways: true
+            property bool mixOrder: true
+            property string mixTaste: "club"
             property real episodeSpeed: 1
             property string miniCorner: "bottomRight"
             property bool closeToTray: false

@@ -98,7 +98,9 @@ QtObject {
     function patch(changes, recordUndo, waveChanged): void {
         if (!root.draft || root.saving) return;
         if (recordUndo !== false) root.pushUndoSnapshot();
-        root.replaceDraft(Object.assign({}, root.draft, changes), !!waveChanged, false);
+        // A manual cue, loop or length must survive the next Auto recalculation.
+        const manual = root.draft.mode === "auto" ? { mode: "custom", preset_name: "custom" } : {};
+        root.replaceDraft(Object.assign({}, root.draft, manual, changes), !!waveChanged, false);
     }
 
     function applyPreset(name: string): void {

@@ -120,6 +120,7 @@ ShellRoot {
         if (test.catalogData) {
             MusicMix.backend.catalog = test.catalogData;
         }
+        MusicStore.mixer = true;
         const amap = Fix.analysisMap();
         MusicMix.analysis.analysisMap = amap;
         MusicMix.analysis.analysisVersion++;
@@ -153,8 +154,7 @@ ShellRoot {
         if (cn.startsWith("dock")) MusicStore.homeStyle = "dock";
         if (cn === "no_deps") {
             MusicMix.backend.available = false;
-            MusicMix.backend.missingDependencies = ["rubberband", "ffmpeg"];
-            MusicMix.backend.dependencyMessage = Translation.tr("Mixer disabled: missing optional dependencies (numpy, scipy, ffmpeg).");
+            MusicMix.backend.missingDependencies = ["scipy"];
         }
 
         // Mix-armed state for desk, player, narrow, and dock cases (matches prototype frames)
@@ -194,17 +194,22 @@ ShellRoot {
             MusicNav.go("liked", {});
         } else if (cn.startsWith("np_")) {
             MusicNav.go("home", {});
-            MusicStore.npStyle = "relief";
+            MusicStore.npStyle = Quickshell.env("MUSIC_NP_STYLE") || "relief";
             MusicMix.playback.active = true;
             MusicMix.playback.activePlaylistId = "PL_codar";
             MusicStore.nowPlayingOpen = true;
-            if (cn === "np_mix") {
+            if (cn === "np_mix" || cn === "np_mix_desk") {
                 MusicMix.playback.inTransition = true;
                 MusicMix.playback.transitionProgress = 0.46;
                 MusicMix.playback.activeFromId = ord[0].videoId;
                 MusicMix.playback.activeToId = ord[1].videoId;
                 MusicMix.playback.activeTransitionPreset = "blend";
                 MusicStore.nowPlayingTab = "";
+                if (cn === "np_mix_desk") {
+                    MusicMix.playback.liveFilter = -0.46;
+                    MusicMix.playback.liveFxPad = "echo_34";
+                    MusicMix.playback.npDeskOpen = true;
+                }
             } else if (cn === "np_queue") {
                 MusicMix.playback.inTransition = false;
                 MusicStore.nowPlayingTab = "queue";
@@ -215,7 +220,10 @@ ShellRoot {
                 MusicStore.nowPlayingTab = "lyrics";
             } else {
                 MusicStore.nowPlayingTab = "";
+                MusicMix.playback.npDeskOpen = cn === "np_solo_desk";
             }
+        } else if (cn === "preferences") {
+            MusicNav.go("preferences", { tab: "audio" });
         } else if (cn === "desk" || cn === "desk_mixing") {
             MusicNav.go("home", {});
             MusicNav.go("playlist", { id: "PL_codar", title: "Para codar" });

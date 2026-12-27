@@ -96,7 +96,7 @@ FocusScope {
     // Background fill (blocks clicks to underlying page)
     Rectangle {
         anchors.fill: parent
-        color: MusicStyle.colBackground
+        color: MusicStyle.colPage
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons

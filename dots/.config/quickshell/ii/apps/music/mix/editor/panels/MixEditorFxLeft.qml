@@ -1,5 +1,5 @@
 // Left panel for Effects tool: Effect 1/2 slot selector, summary of both decks'
-// FX chain, 9 effect family tiles, and variant/subdivision chips for the active family.
+// FX chain, effect family tiles, and variant/subdivision chips for the active family.
 import QtQuick
 import QtQuick.Layouts
 import qs.modules.common.widgets
@@ -24,7 +24,8 @@ Rectangle {
         { id: "reverb",  label: "Reverb",                  icon: "waves",      variants: [
             { id: "reverb_out_center", label: Translation.tr("In the center") },
             { id: "reverb_cut_end",    label: Translation.tr("Cut at end") },
-            { id: "reverb_out_end",    label: Translation.tr("Fade at end") }
+            { id: "reverb_out_end",    label: Translation.tr("Fade at end") },
+            { id: "freeze",            label: Translation.tr("Freeze") }
         ]},
         { id: "echo",    label: Translation.tr("Echo"),    icon: "graphic_eq", variants: [
             { id: "echo_12_cut_end", label: Translation.tr("½ cut") },
@@ -32,31 +33,46 @@ Rectangle {
             { id: "echo_34_cut_end", label: Translation.tr("¾ cut") },
             { id: "echo_34_out_end", label: Translation.tr("¾ out") },
             { id: "echo_1_cut_end",  label: Translation.tr("1 cut") },
-            { id: "echo_1_out_end",  label: Translation.tr("1 out") }
+            { id: "echo_1_out_end",  label: Translation.tr("1 out") },
+            { id: "dub_echo",        label: "Dub" }
         ]},
         { id: "delay",   label: "Delay",                   icon: "timer",      variants: [
             { id: "delay_12", label: "½" },
             { id: "delay_34", label: "¾" }
         ]},
         { id: "noise",   label: Translation.tr("Noise"),   icon: "blur_on",    variants: [
-            { id: "noise_out_end", label: Translation.tr("Rises at end") }
+            { id: "noise_out_end", label: Translation.tr("Rises at end") },
+            { id: "downlifter",    label: Translation.tr("Falls") },
+            { id: "swell",         label: Translation.tr("Reversed") }
         ]},
         { id: "volume",  label: "Pump",                    icon: "compress",   variants: [
             { id: "volume_pump_18",     label: "⅛" },
             { id: "volume_pump_116",    label: "1/16" },
             { id: "volume_pump_1",      label: Translation.tr("1 beat") },
             { id: "volume_pump_12_inv", label: Translation.tr("½ inverted") },
-            { id: "volume_pump_1_inv",  label: Translation.tr("1 inverted") }
+            { id: "volume_pump_1_inv",  label: Translation.tr("1 inverted") },
+            { id: "gate_116",           label: "Gate" }
         ]},
         { id: "roll",    label: "Loop",                    icon: "repeat",     variants: [
             { id: "roll_14", label: "¼" },
-            { id: "roll_18", label: Translation.tr("Rise ⅛") }
+            { id: "roll_18", label: Translation.tr("Rise ⅛") },
+            { id: "roll_build", label: "½ → 1/16" }
         ]},
         { id: "flanger", label: "Flanger",                 icon: "air",        variants: [
-            { id: "flanger", label: Translation.tr("Sweep") }
+            { id: "flanger", label: Translation.tr("Sweep") },
+            { id: "phaser",  label: "Phaser" }
         ]},
         { id: "vinyl",   label: Translation.tr("Vinyl"),   icon: "album",      variants: [
-            { id: "vinyl_brake", label: Translation.tr("Brake platter") }
+            { id: "vinyl_brake", label: Translation.tr("Brake platter") },
+            { id: "spinback",    label: "Spinback" }
+        ]},
+        { id: "hit",     label: Translation.tr("Hits"),    icon: "bolt",       variants: [
+            { id: "impact",      label: Translation.tr("Impact") },
+            { id: "snare_build", label: Translation.tr("Snare build") }
+        ]},
+        { id: "lofi",    label: "Lo-fi",                   icon: "radio",      variants: [
+            { id: "radio",    label: Translation.tr("Radio") },
+            { id: "bitcrush", label: "Bitcrush" }
         ]}
     ]
 
@@ -159,7 +175,7 @@ Rectangle {
             }
         }
 
-        // 9 effect tiles
+        // Effect tiles
         RowLayout {
             Layout.fillWidth: true
             spacing: MusicStyle.mixGroupGap

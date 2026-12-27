@@ -33,6 +33,9 @@ AbstractButton {
     property string leadText: ""          // service rank; empty lead when numbered without it
     property bool useIndexNumber: true
     property string trend: ""             // up | down | new | same, only when the service says
+    property bool removable: false        // own playlist: its remove button, inside the card
+    property bool removeEnabled: true
+    signal removeRequested()
     signal activated()
     signal bpmClicked(var trackItem, Item anchorItem)
     signal moveRequested(int fromIndex, int toIndex)
@@ -548,6 +551,16 @@ AbstractButton {
                     onClicked: MusicStore.openMenu(root.menuContext, Object.assign({}, root.item, root.menuExtra || {}), more, 0, 0, root.itemIndex)
                 }
             }
+        }
+        MusicIconButton {
+            objectName: "trackRowRemove"
+            visible: root.removable
+            symbol: "remove_circle_outline"
+            label: Translation.tr("Remove from playlist")
+            size: MusicStyle.iconButtonSmall
+            iconPx: root.mixMode ? 22 : MusicStyle.iconNormal
+            isEnabled: root.removeEnabled
+            onClicked: root.removeRequested()
         }
     }
 }

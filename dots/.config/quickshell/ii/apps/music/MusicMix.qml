@@ -16,8 +16,9 @@ Singleton {
     readonly property MixBackend backend: MixBackend {
         onReceived: msg => {
             switch (msg.event) {
-            case "ready": root.ensureLyricsOffsetsLoaded(); break;
+            case "ready": root._sendTaste(); root.ensureLyricsOffsetsLoaded(); break;
             case "analysisReady":
+            case "analysisError":
             case "analysisProgress": root.analysis.receive(msg); break;
             case "exportProgress": root.files.receive(msg); break;
             case "previewStatus":
@@ -50,7 +51,27 @@ Singleton {
         playlists: root
     }
     readonly property bool available: backend.available
-    readonly property string dependencyMessage: backend.dependencyMessage
+    readonly property string taste: MusicStore.mixTaste
+    onTasteChanged: if (root.backend.daemonReady) root._sendTaste();
+    function _sendTaste(): void {
+        root.backend.request({ op: "mixStyle", value: root.taste }, null);
+        root.analysis.forgetPlans();
+    }
+    // The user's choice in Preferences. Off, nothing of the mixer shows or runs.
+    readonly property bool enabled: MusicStore.mixer
+    onEnabledChanged: {
+        if (root.enabled) {
+            root.backend.recheck(null);
+            return;
+        }
+        MusicPlayer.leaveMix();
+        root.playback.cancelPrepare();
+        root.editor.close();
+        root.playback.djDeckOpen = false;
+        root.reorderPreviewOpen = false;
+        root.preview.stop();
+        root.backend.turnOff();
+    }
     readonly property bool editorOpen: editor.opened
 
     function notifyUnavailable(): void { root.backend.notifyUnavailable(); }
@@ -160,7 +181,11 @@ Singleton {
     }
 
     function isMixEnabled(playlistId: string): bool {
-        return Boolean(root.stateOf(playlistId).mixEnabled);
+        return root.enabled && Boolean(root.stateOf(playlistId).mixEnabled);
+    }
+
+    function isMixOff(playlistId: string): bool {
+        return playlistId.length > 0 && Boolean(root.stateOf(playlistId).mixOff);
     }
 
     function hasCustomOrder(playlistId: string): bool {
@@ -168,8 +193,25 @@ Singleton {
         return Array.isArray(st.customOrder) && st.customOrder.length > 0;
     }
 
+    function playlistOrderIds(playlistId: string): var {
+        const raw = root._rawTracks[playlistId];
+        if (raw?.length) return root.orderedTracks(playlistId, raw).map(t => t.videoId);
+        const st = root.stateOf(playlistId);
+        return st.customOrder?.length ? st.customOrder : st.originalOrder;
+    }
+
+    // A previously saved order can span more than the first page of a query.
+    function savedOrderSize(playlistId: string): int {
+        const st = root.stateOf(playlistId);
+        return Math.max(st.originalOrder?.length || 0, st.customOrder?.length || 0);
+    }
+
     function ensurePlaylistLoaded(playlistId: string, tracks): void {
-        if (!playlistId) return;
+        if (!playlistId || !root.enabled) return;
+        if (Array.isArray(tracks) && tracks.length > 0) {
+            root._rawTracks[playlistId] = tracks.slice();
+            root._arrangeSoon.restart();
+        }
         if (root.playlistStates[playlistId] !== undefined) {
             root._loadedPlaylists[playlistId] = true;
             if (root.isMixEnabled(playlistId) && Array.isArray(tracks) && tracks.length > 0)
@@ -194,8 +236,11 @@ Singleton {
             root.playlistStates = next;
             root.stateVersion++;
             root.playlistStateChanged(playlistId);
-            if (res.data.mixEnabled && Array.isArray(tracks) && tracks.length > 0)
-                root.analysis.analyzePlaylist(playlistId, tracks);
+            const latest = root._rawTracks[playlistId] || tracks;
+            if (res.data.mixEnabled && latest?.length) {
+                root.analysis.analyzePlaylist(playlistId, latest);
+                root._arrangeSoon.restart();
+            }
         });
     }
 
@@ -227,15 +272,19 @@ Singleton {
         }
         const cur = Object.assign({}, root.stateOf(playlistId));
         cur.mixEnabled = Boolean(enabled);
+        // Turned off here while everything else mixes: only this one is left alone.
+        cur.mixOff = !enabled && playlistId !== "queue" && MusicStore.mixAlways;
         if (enabled && (!cur.originalOrder || cur.originalOrder.length === 0) && Array.isArray(tracks)) {
             cur.originalOrder = tracks.map(t => String(t?.videoId || "")).filter(Boolean);
         }
         root._commitState(playlistId, cur, null);
         if (enabled && Array.isArray(tracks) && tracks.length > 0) {
+            if (playlistId !== "queue" && !root.playback.active) root._rawTracks[playlistId] = root._rawTracks[playlistId] || tracks.slice();
+            root._arrangeSoon.restart();
             root.analysis.analyzePlaylist(playlistId, tracks);
         }
         // The set that is playing right now starts mixing from where it is.
-        if (enabled && !root.playback.active && MusicPlayer.hasTrack && MusicPlayer.queue.count >= 2
+        if (enabled && !root.playback.active && !root.playback.preparing && MusicPlayer.hasTrack && MusicPlayer.queue.count >= 2
                 && String(MusicPlayer.current?.sourceId || "") === playlistId) {
             MusicPlayer.startMix(playlistId, Math.max(0, MusicPlayer.currentIndex), MusicPlayer.positionMs, !MusicPlayer.isPlaying);
         }
@@ -264,6 +313,66 @@ Singleton {
         if (!st.mixEnabled || !Array.isArray(st.customOrder) || st.customOrder.length === 0)
             return list;
         return MixLogic.applySavedOrder(list, st.customOrder);
+    }
+
+    // ── Automatic order ──
+    // Once the songs of a set are known, they are put so that each goes with the next. An order
+    // made by hand always wins, and "Undo" keeps the set as it was.
+    property var _rawTracks: ({})
+    property var _arranged: ({})
+    readonly property Timer _arrangeSoon: Timer { interval: 1500; onTriggered: root._arrangeSets() }
+    readonly property Connections _arrangeWatch: Connections {
+        target: root.analysis
+        function onProgressVersionChanged(): void { root._arrangeSoon.restart(); }
+        function onAnalysisVersionChanged(): void { root._arrangeSoon.restart(); }
+    }
+    function _arrangeSets(): void {
+        if (!root.enabled || !MusicStore.mixOrder) return;
+        for (const pid of Object.keys(root._rawTracks)) {
+            const st = root.playlistStates[pid];
+            const raw = root._rawTracks[pid];
+            const progress = root.analysis.progressOf(pid);
+            if (!st?.mixEnabled || st.orderByHand || (root.hasCustomOrder(pid) && !st.autoOrder) || raw.length < 3 || progress?.active) continue;
+            if (root.playback.activePlaylistId === pid && root.playback.inTransition) {
+                root._arrangeSoon.restart();
+                continue;
+            }
+            const known = raw.filter(t => root.analysis.analysisMap[t.videoId]?.bpm > 0).length;
+            const stamp = JSON.stringify(raw.map(t => [t.videoId, root.analysis.analysisMap[t.videoId]?.bpm,
+                root.analysis.analysisMap[t.videoId]?.schemaVersion]));
+            if (known < 3 || root._arranged[pid] === stamp) continue;
+            root._arranged[pid] = stamp;
+            // Freeze the played prefix. An analysis finishing during playback
+            // must not move unplayed songs behind the current song.
+            const ordered = root.orderedTracks(pid, raw);
+            const playing = MusicPlayer.current?.sourceId === pid && !MusicPlayer.shuffled;
+            const at = MusicPlayer.currentIndex;
+            const index = !playing ? -1 : ordered[at]?.videoId === MusicPlayer.current.videoId
+                ? at : ordered.findIndex(t => t.videoId === MusicPlayer.current.videoId);
+            const prefix = index > 0 ? ordered.slice(0, index).map(t => t.videoId) : [];
+            if (ordered.length - prefix.length < 3) continue;
+            root.requestOrder(pid, ordered.slice(prefix.length), "smooth", index >= 0, plan => {
+                if ((index >= 0 && MusicPlayer.current?.videoId !== ordered[index].videoId)
+                        || (root.playback.activePlaylistId === pid && root.playback.inTransition)) {
+                    delete root._arranged[pid];
+                    root._arrangeSoon.restart();
+                    return;
+                }
+                plan.videoIds = prefix.concat(plan.videoIds);
+                const cur = Object.assign({}, root.stateOf(pid));
+                if (!MusicStore.mixOrder || !cur.mixEnabled || cur.orderByHand || root._arranged[pid] !== stamp) return;
+                const first = !cur.autoOrder;
+                if (JSON.stringify(plan.videoIds) === JSON.stringify(root.orderedTracks(pid, raw).map(t => t.videoId))) return;
+                if (!cur.originalOrder?.length) cur.originalOrder = raw.map(t => String(t.videoId));
+                cur.customOrder = plan.videoIds.slice();
+                cur.transitions = (cur.transitions || []).filter(t => t.mode !== "auto");
+                cur.autoOrder = true;
+                root._commitState(pid, cur, null);
+                if (first) MusicStore.toast(Translation.tr("Songs arranged so they go together"), "auto_awesome", "success",
+                    Translation.tr("Undo"), () => root.restoreOriginalOrder(pid));
+            }, () => delete root._arranged[pid]);
+            return;     // one at a time; the next pass takes the others
+        }
     }
 
     function openReorderPreview(playlistId: string, rawTracks, anchorVideoId: string): bool {
@@ -296,20 +405,21 @@ Singleton {
     function commitSmartReorder(playlistId: string, rawTracks, plan): void {
         if (!playlistId || !plan || !Array.isArray(plan.videoIds) || plan.videoIds.length < 2) return;
         const cur = Object.assign({}, root.stateOf(playlistId));
-        const snaps = Object.assign({}, root._undoSnapshots);
-        snaps[playlistId] = {
-            prevCustomOrder: Array.isArray(cur.customOrder) ? cur.customOrder.slice() : [],
-            prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
-        };
-        root._undoSnapshots = snaps;
+        root._rememberOrder(playlistId, cur);
 
         if (!Array.isArray(cur.originalOrder) || cur.originalOrder.length === 0) {
             cur.originalOrder = (rawTracks || []).map(t => String(t?.videoId || "")).filter(Boolean);
         }
         cur.mixEnabled = true;
         cur.customOrder = plan.videoIds.slice();
+        cur.orderByHand = true;
+        cur.autoOrder = false;
 
-        cur.transitions = plan.transitions;
+        // An edited seam can become non-adjacent. Keep it for undo or a later drag.
+        const saved = (cur.transitions || []).filter(t => t.mode !== "auto");
+        cur.transitions = (plan.transitions || []).slice();
+        for (const tr of saved)
+            cur.transitions = MixLogic.upsertTransition(cur.transitions, tr);
         root._commitState(playlistId, cur, null);
 
         const st = plan.stats || {};
@@ -364,11 +474,24 @@ Singleton {
         });
     }
 
+    function _rememberOrder(playlistId: string, cur): void {
+        const snaps = Object.assign({}, root._undoSnapshots);
+        snaps[playlistId] = {
+            prevCustomOrder: (cur.customOrder || []).slice(),
+            prevTransitions: (cur.transitions || []).slice(),
+            autoOrder: Boolean(cur.autoOrder),
+            orderByHand: Boolean(cur.orderByHand)
+        };
+        root._undoSnapshots = snaps;
+    }
+
     function undoReorder(playlistId: string): void {
         const snap = root._undoSnapshots[playlistId];
         if (!snap) return;
         const cur = Object.assign({}, root.stateOf(playlistId));
         cur.customOrder = snap.prevCustomOrder || [];
+        cur.autoOrder = snap.autoOrder;
+        cur.orderByHand = snap.orderByHand;
         if (Array.isArray(snap.prevTransitions)) cur.transitions = snap.prevTransitions;
         const snaps = Object.assign({}, root._undoSnapshots);
         delete snaps[playlistId];
@@ -389,12 +512,7 @@ Singleton {
         if (ids.length < 2 || from >= ids.length || to >= ids.length) return;
 
         const cur = Object.assign({}, root.stateOf(playlistId));
-        const snaps = Object.assign({}, root._undoSnapshots);
-        snaps[playlistId] = {
-            prevCustomOrder: Array.isArray(cur.customOrder) ? cur.customOrder.slice() : [],
-            prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
-        };
-        root._undoSnapshots = snaps;
+        root._rememberOrder(playlistId, cur);
 
         if (!Array.isArray(cur.originalOrder) || cur.originalOrder.length === 0) {
             cur.originalOrder = list.map(t => String(t?.videoId || "")).filter(Boolean);
@@ -402,6 +520,8 @@ Singleton {
         const [moved] = ids.splice(from, 1);
         ids.splice(to, 0, moved);
         cur.mixEnabled = true;
+        cur.orderByHand = true;
+        cur.autoOrder = false;
         cur.customOrder = ids;
         root._commitState(playlistId, cur, null);
         MusicStore.toast(Translation.tr("Song moved in the set"), "swap_vert", "success", Translation.tr("Undo"), () => root.undoReorder(playlistId));
@@ -411,13 +531,10 @@ Singleton {
         if (!playlistId) return;
         const cur = Object.assign({}, root.stateOf(playlistId));
         if (!Array.isArray(cur.customOrder) || cur.customOrder.length === 0) return;
-        const snaps = Object.assign({}, root._undoSnapshots);
-        snaps[playlistId] = {
-            prevCustomOrder: cur.customOrder.slice(),
-            prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
-        };
-        root._undoSnapshots = snaps;
+        root._rememberOrder(playlistId, cur);
         cur.customOrder = [];
+        cur.orderByHand = true;
+        cur.autoOrder = false;
         root._commitState(playlistId, cur, null);
         MusicStore.toast(
             Translation.tr("Original order is back"),
@@ -433,6 +550,19 @@ Singleton {
     function transitionFor(playlistId: string, fromId: string, toId: string): var {
         const st = root.stateOf(playlistId);
         return MixLogic.findTransition(st, fromId, toId);
+    }
+
+    // The same, with what the mixer will do by itself where nothing was set by hand.
+    function shownTransition(playlistId: string, fromId: string, toId: string): var {
+        const saved = root.transitionFor(playlistId, fromId, toId);
+        if (saved && saved.mode !== "auto") return saved;
+        const plan = fromId && toId ? root.analysis.planOf(fromId, toId) : null;
+        if (!plan) return saved;
+        return {
+            mode: "auto", preset_name: "auto", resolved_preset: plan.preset, bars: plan.bars,
+            key_shift_b: plan.keyShift, keyDistance: plan.keyDistance, synced: plan.synced, curves: plan.curves,
+            from_track_id: fromId, to_track_id: toId
+        };
     }
 
     function transitionLabelFor(playlistId: string, fromId: string, toId: string): string {
@@ -585,12 +715,7 @@ Singleton {
     function importFromPath(playlistId: string, sourcePath: string): void {
         if (!playlistId || !sourcePath) return;
         const cur = root.stateOf(playlistId);
-        const snaps = Object.assign({}, root._undoSnapshots);
-        snaps[playlistId] = {
-            prevCustomOrder: Array.isArray(cur.customOrder) ? cur.customOrder.slice() : [],
-            prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
-        };
-        root._undoSnapshots = snaps;
+        root._rememberOrder(playlistId, cur);
         root.backend.request({ op: "importPlaylistMix", playlistId: playlistId, sourcePath: sourcePath }, res => {
             if (res.ok && res.data?.state) {
                 const map = Object.assign({}, root.playlistStates);

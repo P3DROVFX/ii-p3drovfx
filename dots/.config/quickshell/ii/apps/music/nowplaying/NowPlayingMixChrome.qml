@@ -7,7 +7,7 @@ import qs.music
 import "../mix/ui"
 
 // Shared top bar and bottom transport chrome for the Mix full-page Now Playing screens
-// (NowPlayingMixStage, NowPlayingMixQueue, NowPlayingMixLyrics).
+// (NowPlayingMixQueue, NowPlayingMixLyrics).
 Item {
     id: root
 
@@ -157,7 +157,8 @@ Item {
                         Accessible.checked: selected
                         onClicked: {
                             if (modelData.id === "desk") {
-                                MusicMix.playback.djDeckOpen = true;
+                                MusicMix.playback.npDeskOpen = true;
+                                root.tabPicked("");
                             } else {
                                 root.tabPicked(selected ? "" : modelData.id);
                             }

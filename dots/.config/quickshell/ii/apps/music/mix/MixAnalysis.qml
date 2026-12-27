@@ -17,7 +17,9 @@ QtObject {
             const vid = String(msg.videoId || "");
             if (vid && msg.summary) {
                 const next = Object.assign({}, root.analysisMap);
+                const before = next[vid];
                 next[vid] = msg.summary;
+                if (before) root.forgetPlans();
                 root.analysisMap = next;
                 root.analysisVersion++;
                 if (root.analysisErrors[vid]) {
@@ -59,6 +61,43 @@ QtObject {
         void root.analysisVersion;
         if (!videoId) return null;
         return root.analysisMap[videoId] || null;
+    }
+
+    // ── What the automatic mixer will do between two songs ──
+    property var plans: ({})
+    property int plansVersion: 0
+    property var _wantedPlans: ({})
+    property int _plansTicket: 0
+
+    function planOf(fromId: string, toId: string): var {
+        void root.plansVersion;
+        const key = fromId + "->" + toId;
+        const plan = root.plans[key];
+        if (plan) return plan;
+        if (root.analysisOf(fromId) && root.analysisOf(toId) && !root._wantedPlans[key]) {
+            root._wantedPlans[key] = [fromId, toId];
+            Qt.callLater(root._askPlans);
+        }
+        return null;
+    }
+    function _askPlans(): void {
+        const pairs = Object.values(root._wantedPlans).filter(p => Array.isArray(p)).slice(0, 200);
+        if (pairs.length === 0 || !root.backend.available) return;
+        for (const p of pairs) root._wantedPlans[p[0] + "->" + p[1]] = true;
+        const ticket = root._plansTicket;
+        root.backend.request({ op: "autoPlans", pairs: pairs }, res => {
+            if (ticket !== root._plansTicket) return;
+            for (const p of pairs) delete root._wantedPlans[p[0] + "->" + p[1]];
+            if (!res.ok || !res.data?.plans) return;
+            root.plans = Object.assign({}, root.plans, res.data.plans);
+            root.plansVersion++;
+        });
+    }
+    function forgetPlans(): void {
+        ++root._plansTicket;
+        root._wantedPlans = ({});
+        root.plans = ({});
+        root.plansVersion++;
     }
 
     function progressOf(playlistId: string): var {

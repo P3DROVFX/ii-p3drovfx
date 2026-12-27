@@ -176,7 +176,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: MusicStyle.colBackground
+        color: MusicStyle.colPage
         opacity: root.enterProgress
         transform: Translate { y: (1.0 - root.enterProgress) * Math.min(root.height, 140) }
 

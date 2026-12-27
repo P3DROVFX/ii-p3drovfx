@@ -1,12 +1,10 @@
 // Mix state banners matching MixAnalisando and MixEstados prototypes:
 // - Analysing banner (tertiaryContainer pill with MixWave and "X of Y")
-// - Missing dependencies card (tertiaryContainer, extension_off, command, Copy + Check again)
+// - Missing dependencies card (MixDepsCard)
 // - Per-song failure banners (errorContainer, "Couldn't listen to %1", Try again)
 // - Needs at least 2 songs banner (layer2, playlist_add, Add)
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
-import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import qs.music
@@ -24,6 +22,8 @@ ColumnLayout {
     // True until the analysing banner is gone: the toolbar takes its place after that.
     readonly property bool analysisShown: analysisBanner.visible
     signal addSongsRequested()
+    // The missing packages are there now: the page turns on the Mix that was asked for.
+    signal mixerReady()
 
     readonly property var progress: root.playlistId.length > 0 ? MusicMix.analysis.progressOf(root.playlistId) : null
     readonly property bool analyzing: {
@@ -103,158 +103,10 @@ ColumnLayout {
         }
     }
 
-    // Missing dependencies card
-    Rectangle {
-        id: depsCard
+    MixDepsCard {
         Layout.fillWidth: true
         visible: root.showDepsCard
-        implicitHeight: depsCol.implicitHeight + 44
-        radius: MusicStyle.radiusHuge
-        color: MusicStyle.colTertiaryContainer
-
-        readonly property string installCmd: MusicMix.backend.dependencyInstallHint.length > 0
-            ? MusicMix.backend.dependencyInstallHint
-            : "ii-p3drovfx deps"
-
-        readonly property string missingText: {
-            const miss = Array.from(MusicMix.backend.missingDependencies || []);
-            if (miss.length === 0) {
-                return MusicMix.dependencyMessage.length > 0
-                    ? MusicMix.dependencyMessage
-                    : Translation.tr("Missing numpy and ffmpeg. The rest of the app works normally.");
-            }
-            if (miss.length === 1)
-                return Translation.tr("Missing %1. The rest of the app works normally.").arg(miss[0]);
-            const head = miss.slice(0, -1).join(", ");
-            const last = miss[miss.length - 1];
-            return Translation.tr("Missing %1 and %2. The rest of the app works normally.").arg(head).arg(last);
-        }
-
-        ColumnLayout {
-            id: depsCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
-            anchors.topMargin: 22
-            spacing: 8
-
-            MusicIcon {
-                symbol: "extension_off"
-                filled: MusicStyle.mixIconFilled
-                size: 32
-                color: MusicStyle.colOnTertiaryContainer
-            }
-
-            MusicText {
-                Layout.fillWidth: true
-                text: {
-                    const n = Array.from(MusicMix.backend.missingDependencies || []).length;
-                    if (n === 1) return Translation.tr("Mix needs one more piece");
-                    if (n === 2) return Translation.tr("Mix needs two more pieces");
-                    return Translation.tr("Mix needs a few more pieces");
-                }
-                font.pixelSize: 26
-                font.letterSpacing: -0.4
-                axes: MusicStyle.axesMixTitle
-                lineHeightMode: Text.FixedHeight
-                lineHeight: 30
-                color: MusicStyle.colOnTertiaryContainer
-                wrapMode: Text.WordWrap
-            }
-
-            MusicText {
-                Layout.fillWidth: true
-                text: depsCard.missingText
-                font.pixelSize: 15
-                font.weight: 450
-                color: MusicStyle.colOnTertiaryContainer
-                wrapMode: Text.WordWrap
-            }
-
-            Rectangle {
-                Layout.topMargin: 4
-                implicitHeight: 34
-                implicitWidth: cmdLbl.implicitWidth + 28
-                radius: 12
-                color: Qt.rgba(MusicStyle.colOnTertiaryContainer.r,
-                               MusicStyle.colOnTertiaryContainer.g,
-                               MusicStyle.colOnTertiaryContainer.b, 0.14)
-
-                MusicText {
-                    id: cmdLbl
-                    anchors.centerIn: parent
-                    text: depsCard.installCmd
-                    font.family: Appearance.font.family.monospace
-                    font.pixelSize: 14
-                    font.weight: 600
-                    color: MusicStyle.colOnTertiaryContainer
-                }
-            }
-
-            RowLayout {
-                Layout.topMargin: 8
-                spacing: 6
-
-                RippleButton {
-                    implicitHeight: 48
-                    implicitWidth: copyRow.implicitWidth + 40
-                    buttonRadius: 24
-                    colBackground: MusicStyle.colOnTertiaryContainer
-                    colBackgroundHover: Qt.darker(MusicStyle.colOnTertiaryContainer, 1.1)
-                    colRipple: Qt.darker(MusicStyle.colOnTertiaryContainer, 1.2)
-                    Accessible.name: Translation.tr("Copy command")
-                    onClicked: {
-                        Quickshell.clipboardText = depsCard.installCmd;
-                        MusicStore.toast(Translation.tr("Command copied"), "content_copy", "info", "", null);
-                    }
-                    contentItem: Item {
-                        RowLayout {
-                            id: copyRow
-                            anchors.centerIn: parent
-                            spacing: 8
-                            MusicIcon {
-                                symbol: "content_copy"
-                                filled: MusicStyle.mixIconFilled
-                                size: 20
-                                color: MusicStyle.colTertiaryContainer
-                            }
-                            MusicText {
-                                text: Translation.tr("Copy command")
-                                font.pixelSize: 15
-                                font.weight: 650
-                                color: MusicStyle.colTertiaryContainer
-                            }
-                        }
-                    }
-                }
-
-                RippleButton {
-                    implicitHeight: 48
-                    implicitWidth: checkLbl.implicitWidth + 32
-                    buttonRadius: 24
-                    colBackground: "transparent"
-                    colBackgroundHover: Qt.rgba(MusicStyle.colOnTertiaryContainer.r,
-                                                MusicStyle.colOnTertiaryContainer.g,
-                                                MusicStyle.colOnTertiaryContainer.b, 0.10)
-                    colRipple: Qt.rgba(MusicStyle.colOnTertiaryContainer.r,
-                                       MusicStyle.colOnTertiaryContainer.g,
-                                       MusicStyle.colOnTertiaryContainer.b, 0.16)
-                    Accessible.name: Translation.tr("Check again")
-                    onClicked: MusicMix.backend.reprobe(null)
-                    contentItem: MusicText {
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        id: checkLbl
-                        text: Translation.tr("Check again")
-                        font.pixelSize: 15
-                        font.weight: 650
-                        color: MusicStyle.colOnTertiaryContainer
-                    }
-                }
-            }
-        }
+        onReady: root.mixerReady()
     }
 
     // Per-song analysis failure banners

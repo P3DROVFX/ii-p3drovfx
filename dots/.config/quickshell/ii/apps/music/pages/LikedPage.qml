@@ -15,12 +15,12 @@ MusicPage {
     pager: query
     property string sort: initialView.sort || "order"
     property string filter: initialView.filter || ""
-    readonly property bool arranged: sort !== "order" || filter.trim().length > 0
+    readonly property bool arranged: !root.mixEnabled && (sort !== "order" || filter.trim().length > 0)
     viewExtras: ({ sort: sort, filter: filter })
     MusicLoadAll {
         id: loadAll
         query: query
-        active: root.arranged
+        active: root.arranged || (root.mixEnabled && MusicSources.online && root.all.length < MusicMix.savedOrderSize(root.mixPlaylistId))
     }
     readonly property var sourceTracks: MusicSources.online ? [] : SH.normalizeTracks(MusicSources.tracks, MusicSources.current).filter(t => {
         const st = MusicStore.likeState(t);
@@ -75,6 +75,12 @@ MusicPage {
         }
         root.beginSwitch();
         MusicMix.toggleMix(root.mixPlaylistId, root.playableTracks);
+    }
+
+    function mixerBecameReady() {
+        root.mixWantedUnavailable = false;
+        root.beginSwitch();
+        MusicMix.setMixEnabled(root.mixPlaylistId, true, root.playableTracks);
     }
 
     onAllChanged: if (root.all.length > 0) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.all)
@@ -413,7 +419,7 @@ MusicPage {
                 onClicked: root.playFromPlayableIndex(0)
             }
             MixPlaylistPill {
-                visible: root.all.length > 1
+                visible: MusicMix.enabled && root.all.length > 1
                 checked: root.mixEnabled
                 onToggled: root.toggleMixState()
             }
@@ -438,7 +444,7 @@ MusicPage {
         }
 
         MusicText {
-            visible: !root.mixEnabled && root.all.length > 1
+            visible: MusicMix.enabled && !root.mixEnabled && root.all.length > 1
             width: parent.width
             text: Translation.tr("Turn Mix on so songs blend on the beat, without pauses.")
             wrapMode: Text.WordWrap
@@ -458,6 +464,7 @@ MusicPage {
             mixWanted: root.mixEnabled || root.mixWantedUnavailable
             showDepsCard: !MusicMix.available && (root.mixEnabled || root.mixWantedUnavailable)
             showNeed2: root.mixEnabled && MusicMix.available && root.playableTracks.length < 2
+            onMixerReady: root.mixerBecameReady()
         }
 
         MixToolbar {
@@ -471,7 +478,7 @@ MusicPage {
 
         MusicListTools {
             width: parent.width
-            visible: !root.mixEnabled && root.all.length > 1
+            visible: MusicMix.enabled && !root.mixEnabled && root.all.length > 1
             sort: root.sort
             filter: root.filter
             loadingAll: loadAll.working

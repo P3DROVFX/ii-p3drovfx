@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import qs.services
 import qs.music
 
 // Coordinates the Mix full-page Now Playing surfaces inside MusicNowPlaying:
-// - NowPlayingMixStage sweeps in from the right edge during any live transition (EVERY npStyle)
-//   and crossfades out cleanly when the transition finishes (already showing the new song).
+// - the live desk, beside the page. The passage from one song to the next is the page's own
+//   (NowPlayingTurn), so nothing covers it.
 // - NowPlayingMixQueue / NowPlayingMixLyrics replace Queue/Lyrics tabs when npFullPage && Mix active.
 Item {
     id: root
@@ -13,17 +14,32 @@ Item {
     readonly property bool inTransition: MusicMix.playback.inTransition
     readonly property bool mixActive: MusicMix.playback.active
     readonly property bool fullPageStyle: MusicStore.npFullPage
-    readonly property string tab: root.np?.shownTab || MusicStore.nowPlayingTab || ""
+    readonly property string tab: root.np?.shownTab || ""
 
     readonly property bool showMixQueue: root.fullPageStyle && root.mixActive && root.tab === "queue"
     readonly property bool showMixLyrics: root.fullPageStyle && root.mixActive && root.tab === "lyrics"
-    readonly property bool showMixStage: root.inTransition && !root.showMixQueue && !root.showMixLyrics
-    readonly property bool stageCovering: root.showMixStage || stageHost.exiting
-    readonly property bool active: root.showMixStage || root.showMixQueue || root.showMixLyrics || stageHost.exiting
 
     // Latch tracks so the title/cover never flashes on the transition end frame
+    readonly property real progress: !inTransition ? 1 : MusicMix.playback.transitionProgress
     property var latchedFrom: null
     property var latchedTo: null
+    property string preset: ""
+    property int bars: 0
+    readonly property string presetName: {
+        if (!root.preset) return "";
+        const macro = MusicMix.backend.catalog?.macros?.[root.preset];
+        return Translation.tr(macro?.display_name || macro?.name
+            || root.preset.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()));
+    }
+
+    function syncPreset(): void {
+        if (!inTransition) return;
+        preset = MusicMix.playback.activeTransitionPreset;
+        const tr = MusicMix.shownTransition(MusicMix.playback.activePlaylistId,
+                                          latchedFrom?.videoId || "", latchedTo?.videoId || "");
+        const macro = MusicMix.backend.catalog?.macros?.[preset];
+        bars = Math.max(0, Number(tr?.bars ?? macro?.bars ?? 0));
+    }
 
     function _findTrack(videoId: string): var {
         if (!videoId) return null;
@@ -51,136 +67,84 @@ Item {
         if (!root.inTransition) return;
         const f = root._findTrack(MusicMix.playback.activeFromId) || MusicPlayer.current;
         const t = root._findTrack(MusicMix.playback.activeToId) || root.np?.nextTrack;
-        if (f) root.latchedFrom = f;
-        if (t) root.latchedTo = t;
+        root.latchedFrom = f || null;
+        root.latchedTo = t || null;
+        root.syncPreset();
     }
 
     onInTransitionChanged: {
         root._syncLatched();
-        if (root.showMixStage) {
-            stageHost.startEnter();
-        } else if (stageHost.shown) {
-            stageHost.startExit();
-        }
     }
-    onShowMixStageChanged: {
-        if (root.showMixStage) {
-            stageHost.startEnter();
-        } else if (stageHost.shown) {
-            stageHost.startExit();
-        }
-    }
-    Component.onCompleted: {
-        root._syncLatched();
-        if (root.showMixStage) {
-            stageHost.shown = true;
-            stageHost.exiting = false;
-            stageHost.sweepX = 0;
-            stageHost.opacity = 1;
-        }
-    }
+    onMixActiveChanged: if (!root.mixActive) MusicMix.playback.npDeskOpen = false
+    Component.onCompleted: root._syncLatched()
 
     Connections {
         target: MusicMix.playback
+        function onActiveTransitionPresetChanged() { root.syncPreset(); }
         function onActiveFromIdChanged() { root._syncLatched(); }
         function onActiveToIdChanged() { root._syncLatched(); }
+    }
+
+    // The engine accepts Mix now only while deck A is playing solo. A different
+    // preset for an active pair needs a cue before the outgoing transition.
+    function mixNow(presetId: string): void {
+        const live = MusicMix.playback;
+        const selection = presetId === "auto" ? "" : presetId;
+        if (!live.inTransition) {
+            live.triggerMixNow(selection);
+            return;
+        }
+        const id = live.activeFromId;
+        const start = live.nextMixStartMs >= 0 ? live.nextMixStartMs
+            : MusicPlayer.positionMs - live.transitionProgress * live.nextMixDurationMs;
+        live.seekPlayback(Math.max(0, start - 1500), result => {
+            if (result?.ok && live.active && MusicPlayer.current?.videoId === id && !result.data?.promoted)
+                live.triggerMixNow(selection);
+        });
     }
 
     function _pickTab(t: string): void {
         MusicStore.nowPlayingTab = t;
     }
 
-    // 1. Live split stage: fades in place (no straight edge!) while the wavy seam sweeps from the right
-    Item {
-        id: stageHost
-        anchors.fill: parent
-        property bool shown: false
-        property bool exiting: false
-        property real sweepX: 0
-        visible: stageHost.shown || stageHost.exiting
-
-        // A full page (queue, lyrics) fades over the stage; the stage itself waits whole below it,
-        // so the regular Now Playing never shows through halfway.
-        readonly property bool covered: queueLoader.opacity > 0.5 || lyricsLoader.opacity > 0.5
-        Timer {
-            id: coverTimer
-            interval: MusicStyle.motionFast.duration + 60
-            onTriggered: { stageHost.exiting = false; stageHost.shown = false; }
+    QtObject {
+        id: solo
+        readonly property var overlay: root
+        readonly property var np: root.np
+        readonly property var playback: MusicMix.playback
+        readonly property bool terrain: false
+        readonly property bool glass: false
+        readonly property bool narrow: root.np?.deskCovers ?? false
+        readonly property string preset: root.inTransition ? root.presetName : ""
+        readonly property real bpm: {
+            void MusicMix.analysis.analysisVersion;
+            return Number(MusicMix.analysis.analysisOf(MusicPlayer.current?.videoId || "")?.bpm || 0);
         }
-
-        function startEnter(): void {
-            if (stageHost.shown && !stageHost.exiting) return;
-            const whole = stageHost.covered || coverTimer.running;
-            coverTimer.stop();
-            exitAnim.stop();
-            stageHost.exiting = false;
-            stageHost.sweepX = 0;
-            stageHost.shown = true;
-            if (MusicStyle.animate && !whole) {
-                stageHost.opacity = 0;
-                enterAnim.restart();
-            } else {
-                stageHost.opacity = 1;
-            }
+        readonly property color pc: MusicStyle.colPrimaryContainer
+        readonly property color tc: MusicStyle.colTertiaryContainer
+        readonly property color accent: MusicStyle.colPrimary
+        readonly property color accentInk: MusicStyle.colOnPrimary
+        readonly property color textColor: MusicStyle.colOnSurface
+        readonly property color tone: MusicStyle.colSecondaryContainer
+        readonly property color toneInk: MusicStyle.colOnSecondaryContainer
+        readonly property color deskSurface: MusicStyle.colFieldOnSheet
+        function toggleDesk(): void { MusicMix.playback.npDeskOpen = !MusicMix.playback.npDeskOpen; }
+    }
+    Loader {
+        id: soloDesk
+        readonly property bool open: root.mixActive && MusicMix.playback.npDeskOpen && !root.showMixQueue && !root.showMixLyrics
+        property real reveal: open ? 1 : 0
+        Behavior on reveal {
+            enabled: MusicStyle.animate
+            NumberAnimation { duration: 290; easing.type: Easing.OutCubic }
         }
-
-        function startExit(): void {
-            enterAnim.stop();
-            stageHost.sweepX = 0;
-            if (!stageHost.shown || stageHost.exiting) return;
-            if (MusicStyle.animate && (root.showMixQueue || root.showMixLyrics)) {
-                stageHost.opacity = 1;
-                stageHost.exiting = true;
-                coverTimer.restart();
-                return;
-            }
-            if (MusicStyle.animate) {
-                stageHost.exiting = true;
-                exitAnim.restart();
-            } else {
-                stageHost.shown = false;
-                stageHost.exiting = false;
-                stageHost.opacity = 0;
-            }
-        }
-
-        NumberAnimation {
-            id: enterAnim
-            target: stageHost
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: Math.max(220, MusicStyle.motionEnter.duration)
-            easing.type: Easing.OutCubic
-        }
-
-        NumberAnimation {
-            id: exitAnim
-            target: stageHost
-            property: "opacity"
-            from: 1
-            to: 0
-            duration: Math.max(220, MusicStyle.motionExit.duration)
-            easing.type: Easing.InOutCubic
-            onFinished: {
-                stageHost.exiting = false;
-                stageHost.shown = false;
-                stageHost.opacity = 1;
-            }
-        }
-
-        Loader {
-            id: stageLoader
-            anchors.fill: parent
-            active: stageHost.shown || stageHost.exiting
-            sourceComponent: NowPlayingMixStage {
-                np: root.np
-                fromTrack: root.latchedFrom || MusicPlayer.current
-                toTrack: root.latchedTo || root.np?.nextTrack
-                mixProgress: stageHost.exiting && !root.inTransition ? 1.0 : MusicMix.playback.transitionProgress
-                onTabPicked: tab => root._pickTab(tab)
-            }
-        }
+        active: open || reveal > 0
+        visible: reveal > 0
+        sourceComponent: NowPlayingMixDeskPanel { stage: solo }
+        width: solo.narrow ? root.width - 24 : (root.np?.deskWidth ?? 372)
+        x: root.width - (width + 12) * reveal
+        y: 12
+        height: root.height - y - 12
     }
 
     // Between queue and lyrics both pages are half transparent: same colour behind them.

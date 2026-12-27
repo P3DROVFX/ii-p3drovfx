@@ -5,41 +5,31 @@ import QtQuick.Layouts
 import qs.modules.common.widgets
 import qs.services
 import qs.music
-import "../MusicMixLogic.js" as MixLogic
 
 // 11 Playlist / 12 Álbum (§9.12, §9.13): one component, `album` switches the hero and list.
 // With Mix ON (playlists only), switches to the full-width Mix set layout matching MixPlaylist.
 // With Mix OFF (and always for albums), preserves the existing sidebar/hero layout with no overflow.
-MusicPage {
+MixCollectionPage {
     id: root
-    property bool album: false
-    readonly property string collectionId: args.id || ""
     readonly property var meta: MusicStore.playlists.find(p => (p.id || p.playlistId) === collectionId) || null
-    readonly property string title: query.data?.title || args.title || meta?.title || ""
+    title: query.data?.title || args.title || meta?.title || ""
     property string permission: "unknown"     // unknown | own | readonly
-    readonly property bool own: !album && permission === "own"
+    own: !album && permission === "own"
     readonly property bool canSavePlaylist: !album && permission === "readonly"
         && MusicStore.signedIn && MusicStore.isSaveablePlaylist(collectionId)
     readonly property string playlistSaveState: MusicStore.playlistSavedState(collectionId)
     readonly property bool playlistSaved: playlistSaveState === "yes"
     readonly property bool playlistSavePending: playlistSaveState === "pending"
 
-    readonly property var raw: query.items
-    readonly property string mixPlaylistId: !root.album ? (root.collectionId || "") : ""
-    readonly property bool mixEnabled: root.mixPlaylistId.length > 0 && MusicMix.isMixEnabled(root.mixPlaylistId)
+    raw: query.items
     readonly property bool showMixControls: !root.album && query.ok && root.raw.length > 0
-    readonly property var progress: root.mixPlaylistId.length > 0 ? MusicMix.analysis.progressOf(root.mixPlaylistId) : null
-    readonly property bool isAnalyzing: {
-        void MusicMix.analysis.progressVersion;
-        return Boolean(root.progress && root.progress.active && root.progress.total > 0);
-    }
     readonly property bool mixHeroLayout: root.mixEnabled && !root.album
     readonly property bool mixWideHero: root.width >= 900
 
     // Wide windows with Mix OFF keep the fixed sidebar; Mix ON uses full width like the prototype.
     readonly property bool sideLayout: !root.mixHeroLayout && width >= MusicStyle.collectionSideMin
     readonly property real sideWidth: Math.round(Math.max(MusicStyle.collectionSideWidthMin, Math.min(MusicStyle.collectionSideWidthMax, width * MusicStyle.collectionSideRatio)))
-    readonly property real listWidth: width - leftMargin
+    listWidth: width - leftMargin
     leftMargin: sideLayout ? sideWidth + MusicStyle.paneGap : 0
 
     readonly property string yearText: String(query.data?.year || "")
@@ -54,76 +44,31 @@ MusicPage {
         if (!query.hasMore && totalMs > 0) parts.push(MusicStyle.longDuration(Math.round(totalMs / 1000)));
         return parts.join(" • ");
     }
-    property string sort: initialView.sort || "order"
     viewExtras: ({ sort: sort })
     pager: query
-    MusicLoadAll { query: query; active: root.sort !== "order" }
-
-    // On-demand single popover state (never created per row delegate)
-    property string popoverKind: ""       // "" | "bpm" | "transition"
-    property Item popoverAnchor: null
-    property var popoverTrack: null
-    property var popoverFrom: null
-    property var popoverTo: null
-    property string popoverTrKey: ""
-    property bool mixWantedUnavailable: false
-
-    property bool popoverOpen: false
-    onPopoverKindChanged: root.popoverOpen = root.popoverKind.length > 0
-
-    function openBpmPopover(trackItem, anchor) {
-        root.popoverTrack = trackItem;
-        root.popoverAnchor = anchor;
-        root.popoverTrKey = "";
-        root.popoverKind = "bpm";
-        root.popoverOpen = true;
-    }
-    function openTransitionPopover(fromT, toT, anchor) {
-        root.popoverFrom = fromT;
-        root.popoverTo = toT;
-        root.popoverAnchor = anchor;
-        root.popoverTrKey = String(fromT?.videoId || "") + "->" + String(toT?.videoId || "");
-        root.popoverKind = "transition";
-        root.popoverOpen = true;
-    }
-    function closePopover() {
-        root.popoverOpen = false;
-        root.popoverTrKey = "";
-    }
-    function toggleMixState() {
-        if (!root.mixEnabled && !MusicMix.available) {
-            root.mixWantedUnavailable = true;
-            MusicMix.notifyUnavailable();
-            return;
-        }
-        root.mixWantedUnavailable = false;
-        root.beginSwitch();
-        MusicMix.toggleMix(root.mixPlaylistId, root.raw);
+    MusicLoadAll {
+        query: query
+        active: root.mixEnabled ? root.raw.length < MusicMix.savedOrderSize(root.mixPlaylistId) : root.sort !== "order"
     }
 
-    onMixPlaylistIdChanged: if (root.mixPlaylistId) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
-    onRawChanged: if (root.mixPlaylistId && root.raw.length > 0) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
-
-    function playFromIndex(idx: int): void {
+    onPlayFromIndex: idx => {
         if (root.mixEnabled)
             MusicPlayer.playMixedCollection(root.mixPlaylistId, root.tracks, idx, root.title, "playlist", root.playContinuation());
         else
             MusicPlayer.playCollection(root.tracks, idx, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation());
     }
-    readonly property var tracks: {
+    tracks: {
         void MusicMix.stateVersion;
-        const base = (!root.album && root.sort === "order" && root.mixEnabled)
-            ? MusicMix.orderedTracks(root.mixPlaylistId, raw)
-            : raw.slice();
-        const list = base.slice();
+        if (root.mixEnabled) return MusicMix.orderedTracks(root.mixPlaylistId, raw);
+        const list = raw.slice();
         if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
         else if (sort === "artist") list.sort((a, b) => ((a.artists || [])[0] || "").localeCompare((b.artists || [])[0] || ""));
         return list;
     }
     // "Duplicated" on every occurrence after the first.
-    readonly property var duplicates: {
+    duplicates: {
         const seen = {}, dup = {};
-        raw.forEach((t, i) => {
+        tracks.forEach((t, i) => {
             if (!t.videoId) return;
             if (seen[t.videoId]) dup[i] = true;
             seen[t.videoId] = true;
@@ -218,124 +163,6 @@ MusicPage {
     }
 
     listRows: query.ok ? root.tracks : []
-    spacing: root.mixEnabled ? MusicStyle.mixGroupGap : MusicStyle.listRowGap
-
-    delegate: Column {
-        id: rowWrap
-        readonly property var modelData: root.rowData[index] ?? ({})
-        readonly property var nextTrack: (index + 1 < root.tracks.length) ? root.tracks[index + 1] : null
-        readonly property var mixAnalysis: {
-            void MusicMix.analysis.analysisVersion;
-            return (root.mixEnabled && modelData?.videoId) ? MusicMix.analysis.analysisOf(modelData.videoId) : null;
-        }
-        readonly property string trKey: String(modelData?.videoId || "") + "->" + String(nextTrack?.videoId || "")
-        required property int index
-        width: root.listWidth
-        spacing: root.mixEnabled ? MusicStyle.mixGroupGap : 0
-        z: root.dragFrom === rowWrap.index ? 2 : 0
-        // Reordering: the held row follows the pointer and the others open its place.
-        property real slide: root.dragFrom < 0 || root.dragFrom === rowWrap.index ? 0
-            : rowWrap.index > root.dragFrom && rowWrap.index <= root.dragTo ? -MusicStyle.mixRowPitch
-            : rowWrap.index < root.dragFrom && rowWrap.index >= root.dragTo ? MusicStyle.mixRowPitch : 0
-        Behavior on slide {
-            enabled: MusicStyle.animate && root.dragging
-            NumberAnimation { duration: MusicStyle.motionFast.duration; easing.type: Easing.OutCubic }
-        }
-        transform: Translate { y: root.rowShift + rowWrap.slide + (root.dragFrom === rowWrap.index ? root.dragY : 0) }
-
-        MusicTrackRow {
-            width: parent.width
-            item: rowWrap.modelData
-            itemIndex: rowWrap.index
-            count: root.tracks.length
-            numbered: true
-            showCover: !root.album
-            showAlbum: !root.album
-            mixMode: root.mixEnabled
-            showDragHandle: root.mixEnabled && root.sort === "order" && root.tracks.length > 1
-            mixBpm: MixLogic.formatBpm(rowWrap.mixAnalysis?.bpm)
-            mixCamelot: rowWrap.mixAnalysis?.camelot || ""
-            badge: root.sort === "order" && root.duplicates[rowWrap.index] ? Translation.tr("Duplicated") : ""
-            menuContext: root.own ? "playlistOwn" : "track"
-            menuExtra: root.own ? { ownPlaylistId: root.collectionId, ownPlaylistTitle: root.title } : null
-            onActivated: root.playFromIndex(rowWrap.index)
-            onBpmClicked: (trackItem, anchor) => root.openBpmPopover(trackItem, anchor)
-            held: root.dragFrom === rowWrap.index
-            onReorderDragged: dy => root.dragRow(rowWrap.index, dy)
-            onReorderDropped: root.dropRow()
-            onMoveRequested: (fromIdx, toIdx) => MusicMix.moveTrack(root.mixPlaylistId, root.raw, fromIdx, toIdx)
-        }
-
-        Loader {
-            width: parent.width
-            active: root.mixEnabled && rowWrap.nextTrack !== null
-            visible: active
-            height: active ? 40 : 0
-            opacity: root.switchProgress
-            sourceComponent: MixTransitionRow {
-                playlistId: root.mixPlaylistId
-                fromTrack: rowWrap.modelData
-                toTrack: rowWrap.nextTrack
-                activePopover: root.popoverKind === "transition" && root.popoverTrKey === rowWrap.trKey
-                onClicked: anchor => {
-                    if (root.popoverKind === "transition" && root.popoverTrKey === rowWrap.trKey)
-                        root.closePopover();
-                    else
-                        root.openTransitionPopover(rowWrap.modelData, rowWrap.nextTrack, anchor);
-                }
-            }
-        }
-    }
-
-    // On-demand single popover (shared for BPM card and Transition choice card)
-    Loader {
-        parent: root
-        anchors.fill: parent
-        z: 950
-        active: root.popoverKind.length > 0
-        sourceComponent: MixPopover {
-            opened: root.popoverOpen
-            anchorItem: root.popoverAnchor
-            alignRight: root.popoverKind === "transition"
-            alignCenter: root.popoverKind === "bpm"
-            offsetX: -40
-            bottomInset: root.bottomMargin
-            cardWidth: root.popoverKind === "transition" ? 380 : 320
-            cardRadius: root.popoverKind === "transition" ? 32 : 28
-            cardPadding: 16
-            onClosed: root.closePopover()
-            onExited: root.popoverKind = ""
-
-            Loader {
-                width: parent.width
-                active: root.popoverKind === "bpm"
-                visible: active
-                sourceComponent: MixBpmCard {
-                    readonly property var meta: {
-                        void MusicMix.analysis.analysisVersion;
-                        return root.popoverTrack?.videoId ? MusicMix.analysis.analysisOf(root.popoverTrack.videoId) : null;
-                    }
-                    track: root.popoverTrack
-                    bpm: Number(meta?.bpm || 120)
-                    camelot: String(meta?.camelot || "")
-                    onCloseRequested: root.closePopover()
-                }
-            }
-
-            Loader {
-                width: parent.width
-                active: root.popoverKind === "transition"
-                visible: active
-                sourceComponent: MixTransitionPopover {
-                    playlistId: root.mixPlaylistId
-                    fromTrack: root.popoverFrom
-                    toTrack: root.popoverTo
-                    onCloseRequested: root.closePopover()
-                }
-            }
-        }
-    }
-
     // Fixed sidebar (Mix OFF wide windows only — preserves pre-PR look with no overflow)
     Loader {
         parent: root
@@ -549,7 +376,7 @@ MusicPage {
                         onClicked: root.openMore(sideMore)
                     }
                     MixPlaylistPill {
-                        visible: !root.album && root.raw.length > 1
+                        visible: MusicMix.enabled && !root.album && root.raw.length > 1
                         checked: root.mixEnabled
                         compact: true
                         onToggled: root.toggleMixState()
@@ -559,7 +386,7 @@ MusicPage {
                     id: mixHint
                     Layout.fillWidth: true
                     Layout.topMargin: -MusicStyle.gapSmall
-                    visible: !root.album && root.raw.length > 1 && !root.mixEnabled
+                    visible: MusicMix.enabled && !root.album && root.raw.length > 1 && !root.mixEnabled
                     text: Translation.tr("Turn Mix on so songs blend on the beat, without pauses.")
                     wrapMode: Text.WordWrap
                     color: MusicStyle.colSubtext
@@ -717,7 +544,7 @@ MusicPage {
                 onClicked: root.playFromIndex(0)
             }
             MixPlaylistPill {
-                visible: !root.album && root.raw.length > 1
+                visible: MusicMix.enabled && !root.album && root.raw.length > 1
                 checked: root.mixEnabled
                 onToggled: root.toggleMixState()
             }
@@ -955,6 +782,7 @@ MusicPage {
             mixWanted: root.mixEnabled || root.mixWantedUnavailable
             showDepsCard: !MusicMix.available && (root.mixEnabled || root.mixWantedUnavailable)
             showNeed2: root.mixEnabled && MusicMix.available && root.raw.length < 2
+            onMixerReady: root.mixerBecameReady()
             onAddSongsRequested: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
         }
 

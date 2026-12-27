@@ -6,7 +6,9 @@ import qs.music
 // Relief Now Playing (Tocando agora — relevo): the page is a contour map in the theme colour
 // that moves with the music, and the cover is the ground above a certain altitude, so its
 // outline is a contour line. Lyrics, queue and related open at the right while the island
-// slides aside and gets smaller. Measures are those of the 1280×800 prototype; the rest of the
+// slides aside and gets smaller. A change of song is a passage of the same page (ReliefTurn):
+// the next cover rises on one side, the ink of its colours spreads over the map, the titles
+// follow their covers. Measures are those of the 1280×800 prototype; the rest of the
 // sizes follow from the edges they hang from.
 Item {
     id: root
@@ -43,20 +45,27 @@ Item {
     // window is drawn once for all of them. Nothing moves, nothing ticks.
     property real shownRatio: 0
     function takeRatio(): void {
-        root.shownRatio = MusicPlayer.durationMs > 0 ? Math.max(0, Math.min(1, root.playedMs / MusicPlayer.durationMs)) : 0;
+        const to = MusicPlayer.durationMs > 0 ? Math.max(0, Math.min(1, root.playedMs / MusicPlayer.durationMs)) : 0;
+        root.shownRatio = glide.running && root.dragRatio < 0 ? root.shownRatio + (to - root.shownRatio) * 0.18 : to;
     }
+    // A new song: the marker travels to its place.
+    Timer { id: glide; interval: 1000 }
+    onCurChanged: if (turn.from.track && !turn.same(turn.from.track, root.cur) && MusicStyle.animate && root.shown) glide.restart()
     onPlayedMsChanged: if (!beat.running || root.dragRatio >= 0) root.takeRatio()
     Connections {
         target: MusicPlayer
         function onDurationMsChanged() { root.takeRatio(); }
     }
-    Component.onCompleted: root.takeRatio()
+    Component.onCompleted: {
+        MusicStyle.reliefTurn = turn;
+        root.takeRatio();
+    }
     Timer {
         id: beat
         interval: MusicStyle.reliefTick
         repeat: true
         running: MusicStyle.animate && root.shown
-            && (root.going || terrain.settling || seek.settling || slide.running)
+            && (root.going || terrain.settling || seek.settling || slide.running || turn.turning || glide.running)
         onRunningChanged: root.takeRatio()
         onTriggered: {
             terrain.step();
@@ -93,25 +102,76 @@ Item {
     readonly property real asideX: narrow ? -peakR * 2 : panelX * 0.45
     readonly property real asideY: narrow ? peakY : 68 + (nameY - 68) * 0.486
 
+    // ── From one song to the next ───────────────────────────────────────────
+    // Every place below is the page's own at both ends, so nothing moves when the songs change
+    // places. In between, a mix sets the two songs side by side (`pair`).
+    ReliefTurn {
+        id: turn
+        np: root.np
+        shown: root.shown
+        onTicked: terrain.apply()
+    }
+    Component.onDestruction: if (MusicStyle.reliefTurn === turn) MusicStyle.reliefTurn = null
+    function mix(a: real, b: real, t: real): real { return a + (b - a) * t; }
+    readonly property real pair: turn.paired ? 1 - root.aside : 0
+    readonly property real gather: turn.ease(0, 0.28)          // page → side by side
+    readonly property real part: turn.ease(0.72, 1)            // side by side → page
+    readonly property real sway: turn.ease(0.2, 0.85)          // the next one takes the room
+    readonly property real mainX: root.between(root.peakX, root.asideX)
+    readonly property real mainY: root.between(root.peakY, root.asideY)
+    readonly property real mainR: root.between(root.peakR, root.asideR)
+    readonly property real pairR: Math.min(root.peakR * 0.84, root.width * 0.17, root.room * 0.3)
+    readonly property real pairY: root.roomTop + root.pairR * 1.04 + Math.max(0, (root.room - root.pairR * 2.1 - 140) / 2)
+    // The song that leaves.
+    readonly property real outX: root.mix(root.mainX - turn.direction * root.width * 0.16 * turn.ease(0, 0.75),
+        root.mix(root.mainX, root.width * (0.27 - 0.03 * root.sway), turn.ease(0.05, 0.28)) - root.part * root.width * 0.1, root.pair)
+    readonly property real outY: root.mix(root.mainY, root.mix(root.mainY, root.pairY, root.gather), root.pair)
+    readonly property real outR: root.mix(root.mainR * (1 - 0.3 * turn.ease(0, 0.7)),
+        root.mix(root.mainR, root.pairR * (1.06 - 0.24 * root.sway), root.gather) * (1 - 0.25 * root.part), root.pair)
+    readonly property real outRise: root.mix(1 - turn.ease(0, 0.62), 1 - turn.ease(0.74, 0.95), root.pair)
+    // The song that comes.
+    readonly property real inX: root.mix(root.mainX + turn.direction * root.width * 0.26 * (1 - turn.ease(0.1, 1)),
+        root.mix(root.width * (0.75 - 0.02 * root.sway) + (1 - root.gather) * root.width * 0.18, root.mainX, root.part), root.pair)
+    readonly property real inY: root.mix(root.mainY, root.mix(root.pairY, root.mainY, root.part), root.pair)
+    readonly property real inR: root.mix(root.mainR * (0.72 + 0.28 * turn.ease(0.1, 1)),
+        root.mix(root.pairR * (0.8 + 0.28 * root.sway), root.mainR, root.part), root.pair)
+    readonly property real inRise: turn.turning ? root.mix(turn.ease(0.14, 0.72), turn.ease(0.02, 0.26), root.pair) : 0
+    readonly property vector4d calmHere: root.tiny && root.mode === ""
+        ? Qt.vector4d(root.width / 2, root.titleY + 80, root.width * 0.8, 180)
+        : Qt.vector4d(root.between(root.titleWidth * 0.424, root.panelX + root.panelWidth * 0.52),
+            root.between(root.titleY, (92 + root.panelBottom) / 2 - 11),
+            root.between(root.titleWidth * 0.675, root.panelWidth * 0.776),
+            root.between(260, 370 + (root.height - 800) / 2))
+    readonly property real beside: root.pair * root.gather * (1 - root.part)     // 1 while they are side by side
+
     ReliefMap {
         id: terrain
         anchors.fill: parent
-        coverUrl: root.cur?.coverUrl || ""
+        cover: turn.from.cover
+        cover2: turn.to.cover
+        baseColor: turn.from.base
+        inkColor: turn.from.ink
+        baseColor2: turn.to.base
+        inkColor2: turn.to.ink
+        loading: turn.from.fading || turn.to.fading
+        spread: turn.spread
+        origin: Qt.vector2d(turn.direction > 0 ? width : 0, 0)
+        rise: root.outRise
+        rise2: root.inRise
+        peak2: Qt.vector2d(root.inX, root.inY)
+        peakRadius2: root.inR
+        focusRadius2: peakRadius2 * root.between(340 / 244, 262 / 184)
         playing: root.going
         bands: spectrum.bands
         heard: spectrum.heard
         ticking: beat.running
-        peak: Qt.vector2d(root.between(root.peakX, root.asideX), root.between(root.peakY, root.asideY))
-        peakRadius: root.between(root.peakR, root.asideR)
+        peak: Qt.vector2d(root.outX, root.outY)
+        peakRadius: root.outR
         footStart: root.foot - 260
         grain: root.grown
         focusRadius: peakRadius * root.between(340 / 244, 262 / 184)
-        calm: root.tiny && root.mode === ""
-            ? Qt.vector4d(root.width / 2, root.titleY + 80, root.width * 0.8, 180)
-            : Qt.vector4d(root.between(root.titleWidth * 0.424, root.panelX + root.panelWidth * 0.52),
-                root.between(root.titleY, (92 + root.panelBottom) / 2 - 11),
-                root.between(root.titleWidth * 0.675, root.panelWidth * 0.776),
-                root.between(260, 370 + (root.height - 800) / 2))
+        calm: Qt.vector4d(root.mix(root.calmHere.x, width / 2, root.beside), root.mix(root.calmHere.y, root.pairTop + 60, root.beside),
+            root.mix(root.calmHere.z, width * 0.52, root.beside), root.mix(root.calmHere.w, 110, root.beside))
     }
 
     component Block: ReliefButton { map: terrain }
@@ -123,7 +183,7 @@ Item {
         y: terrain.peak.y - r
         width: r * 2
         height: r * 2
-        enabled: root.np.sameSource && String(root.cur?.albumId || "").length > 0
+        enabled: !turn.turning && root.np.sameSource && String(root.cur?.albumId || "").length > 0
         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: MusicNav.openAlbum(root.np.albumName, root.cur?.albumId || "")
         Accessible.role: Accessible.Button
@@ -202,7 +262,7 @@ Item {
                 { id: "lyrics", label: Translation.tr("Lyrics"), symbol: "lyrics" },
                 { id: "queue", label: Translation.tr("Queue"), symbol: "queue_music" },
                 { id: "related", label: Translation.tr("Related"), symbol: "auto_awesome_motion" }
-            ]
+            ].concat(root.np.deskTab)
             Block {
                 required property var modelData
                 required property int index
@@ -211,8 +271,8 @@ Item {
                 text: root.narrow ? "" : modelData.label
                 iconPx: 20
                 pad: 20
-                selected: root.mode === modelData.id
-                corners: selected ? 24 : index === 0 ? [24, 8, 8, 24] : index === 2 ? [8, 24, 24, 8] : 8
+                selected: root.mode === modelData.id || (modelData.id === "desk" && root.np.deskOpen)
+                corners: selected ? 24 : index === 0 ? [24, 8, 8, 24] : index === 2 + root.np.deskTab.length ? [8, 24, 24, 8] : 8
                 Accessible.checkable: true
                 Accessible.checked: selected
                 onClicked: root.np.showTab(modelData.id)
@@ -231,22 +291,49 @@ Item {
     }
 
     // ── Title ───────────────────────────────────────────────────────────────
+    // One name for each of the two songs. The words are set once, at their size on the page, and
+    // only scaled beside each other, so no line breaks on the way.
+    readonly property real pairTop: root.pairY + root.pairR * 1.2
     component Artist: MusicArtistLinks {
-        artists: MusicNav.artistsOf(root.cur)
-        fallbackText: MusicStore.subtitle(root.cur)
-        color: root.ink
-        hoverColor: root.ink
+        required property ReliefSong song
+        artists: MusicNav.artistsOf(song.track)
+        fallbackText: MusicStore.subtitle(song.track)
+        color: song.ink
+        hoverColor: song.ink
         weight: MusicStyle.textTitleRowWeight
     }
-    Item {
+    component Name: Item {
         id: page
-        x: root.side
-        y: root.tiny ? root.titleY : Math.max(root.roomTop, root.titleY - height / 2)
+        required property ReliefSong song
+        readonly property bool coming: song !== turn.from
+        readonly property real homeY: root.tiny ? root.titleY : Math.max(root.roomTop, root.titleY - height / 2)
+        readonly property real wide: Math.max(title.contentWidth, artist.width)
+        readonly property real small: Math.min(1, (root.width / 2 - root.side - 16) / Math.max(1, wide), 92 / Math.max(1, title.size),
+            (root.progressY - 28 - root.pairTop) / Math.max(1, height))
+        readonly property real smallX: {
+            const half = wide * small / 2, least = root.side + (coming ? root.width / 2 - root.side + 8 : 0);
+            return Math.max(least, Math.min(least + root.width / 2 - root.side - 8 - half * 2, (coming ? root.width * 0.73 : root.width * 0.27) - half));
+        }
+        // 1 under its cover. Down before the cover comes over, and up once it is out of the way.
+        readonly property real there: coming ? 1 - turn.ease(0.72, 0.92) : turn.ease(0.04, 0.26)
+        readonly property real below: coming ? 1 - turn.ease(0.8, 1) : turn.ease(0, 0.17)
+        x: coming ? root.mix(root.side + turn.direction * root.width * 0.1 * (1 - turn.ease(0.2, 1)),
+                root.mix(root.side, smallX + (1 - root.gather) * root.width * 0.1, there), root.pair)
+            : root.mix(root.side - turn.direction * root.width * 0.08 * turn.ease(0, 0.5),
+                root.mix(root.side, smallX, there) - turn.ease(0.62, 0.84) * 80, root.pair)
+        y: root.mix(homeY, root.pairTop, below * root.pair)
+        scale: root.mix(1, small, below * root.pair)
+        transformOrigin: Item.TopLeft
         width: root.titleWidth
         height: 30 + title.implicitHeight
-        opacity: Math.max(0, 1 - root.aside * 2.4)
+        opacity: Math.max(0, 1 - root.aside * 2.4) * (coming
+            ? (turn.turning ? root.mix(turn.ease(0.32, 0.86), turn.ease(0.1, 0.3), root.pair) : 0)
+            : root.mix(1 - turn.ease(0, 0.42), 1 - turn.ease(0.62, 0.82), root.pair))
         visible: opacity > 0
+        enabled: !turn.turning
         Artist {
+            id: artist
+            song: page.song
             width: Math.min(implicitWidth, parent.width)
             pixelSize: root.tiny ? 18 : 22
             lineHeight: 28
@@ -255,34 +342,61 @@ Item {
             id: title
             y: 30
             width: parent.width
-            text: root.cur?.title || Translation.tr("Nothing playing")
+            text: page.song.track?.title || (page.coming ? "" : Translation.tr("Nothing playing"))
+            ink: page.song.ink
             // Two lines have to fit between the head and the progress.
             readonly property real space: root.tiny ? root.foot - 190 - root.titleY - 30 : root.room - 70
             maxSize: Math.max(24, Math.min(root.tiny ? 72 : root.narrow ? 120 : 172, Math.floor(space / 2 / lineRatio)))
             minSize: Math.min(maxSize, root.tiny ? 34 : root.narrow ? 64 : 96)
         }
     }
-    Item {
-        x: root.side
+    component AsideName: Item {
+        id: line
+        required property ReliefSong song
+        readonly property bool coming: song !== turn.from
+        x: root.side + turn.direction * 60 * (coming ? 1 - turn.ease(0.2, 1) : -turn.ease(0, 0.5))
         y: root.nameY
         width: root.narrow ? root.width - root.side * 2 : Math.max(200, root.panelX - root.side * 2)
-        opacity: Math.max(0, (root.aside - 0.45) / 0.55)
+        opacity: Math.max(0, (root.aside - 0.45) / 0.55) * (coming ? (turn.turning ? turn.ease(0.32, 0.86) : 0) : 1 - turn.ease(0, 0.42))
         visible: opacity > 0
+        enabled: !turn.turning
         ReliefTitle {
             id: name
             width: parent.width
-            text: title.text
+            text: line.song.track?.title || (line.coming ? "" : Translation.tr("Nothing playing"))
+            ink: line.song.ink
             maxLines: 1
             maxSize: root.narrow ? 32 : 72
             minSize: root.narrow ? 24 : 44
             lineRatio: 74 / 72
         }
         Artist {
+            song: line.song
             y: name.implicitHeight
             width: Math.min(implicitWidth, parent.width)
             pixelSize: root.narrow ? 16 : 19
             lineHeight: root.narrow ? 22 : 26
         }
+    }
+    Name { song: turn.one }
+    Name { song: turn.two }
+    AsideName { song: turn.one }
+    AsideName { song: turn.two }
+
+    // How they are being mixed, between the two covers; opens the desk.
+    Block {
+        id: how
+        readonly property real gap: root.inX - root.inR * 0.85 - (root.outX + root.outR * 0.85)
+        x: (root.inX - root.inR * 0.85 + root.outX + root.outR * 0.85 - width) / 2
+        y: root.pairY - height / 2
+        opacity: root.pair * turn.ease(0.16, 0.3) * (1 - turn.ease(0.68, 0.78))
+        visible: opacity > 0 && root.np.deskTab.length > 0
+        symbol: "instant_mix"
+        iconPx: 20
+        pad: 18
+        text: gap > 190 ? root.np.mixPreset : ""
+        label: Translation.tr("Mixing") + (root.np.mixPreset ? ": " + root.np.mixPreset : "")
+        onClicked: root.np.showTab("desk")
     }
 
     // ── Panels ──────────────────────────────────────────────────────────────
@@ -357,6 +471,8 @@ Item {
         ratio: root.shownRatio
         playing: root.going
         endless: root.endless
+        mixStart: root.np.mixStart
+        mixEnd: root.np.mixEnd
         onScrubbed: r => root.dragRatio = r
         onReleased: {
             const ms = root.dragRatio * MusicPlayer.durationMs;

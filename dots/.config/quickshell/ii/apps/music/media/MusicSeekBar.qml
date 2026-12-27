@@ -11,6 +11,7 @@ Item {
     property real durationMs: 0
     property bool playing: false
     property bool flat: false
+    property bool gliding: false       // `positionMs` is travelling to another song's place
     // Colours for surfaces with their own scheme (cover Now Playing). The wave leaves a gap
     // where the handle sits, so the handle is always drawn there.
     property color indicatorColor: MusicStyle.colPrimary
@@ -92,6 +93,7 @@ Item {
         visible: root.hasDuration && !root.flat
         anchors.fill: parent
         value: root.ratio
+        eased: !root.gliding
         running: root.playing && root.visible && MusicPlayer.windowVisible && MusicStyle.animate && !root.scrubbing
         strokeWidth: root.strokeWidth
         wavelength: root.wavelength

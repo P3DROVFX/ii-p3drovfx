@@ -231,7 +231,7 @@ Item {
     // Solid full-window backdrop covering the app
     Rectangle {
         anchors.fill: parent
-        color: MusicStyle.colBackground
+        color: MusicStyle.colPage
         opacity: root.enterProgress
 
         // Block clicks from falling through to the app behind

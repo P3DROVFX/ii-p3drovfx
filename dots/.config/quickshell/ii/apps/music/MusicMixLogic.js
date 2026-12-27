@@ -73,7 +73,19 @@ var FX_TYPES = [
     { id: "roll_14",            label: "Roll 1/4",                   subdiv: 0.25 },
     { id: "roll_18",            label: "Roll 1/8",                   subdiv: 0.125 },
     { id: "flanger",            label: "Flanger sweep",              subdiv: 0.5  },
-    { id: "vinyl_brake",        label: "Vinyl brake",                subdiv: 0.75 }
+    { id: "vinyl_brake",        label: "Vinyl brake",                subdiv: 0.75 },
+    { id: "roll_build",         label: "Roll build",                 subdiv: 0.75},
+    { id: "phaser",             label: "Phaser",                     subdiv: 0.75},
+    { id: "bitcrush",           label: "Bitcrush",                   subdiv: 0.75 },
+    { id: "gate_116",           label: "Gate 1/16",                  subdiv: 0.25 },
+    { id: "spinback",           label: "Spinback",                   subdiv: 0.75 },
+    { id: "radio",              label: "Radio",                      subdiv: 0.75 },
+    { id: "dub_echo",           label: "Dub echo",                   subdiv: 0.75 },
+    { id: "freeze",             label: "Freeze",                     subdiv: 0.75 },
+    { id: "impact",             label: "Impact",                     subdiv: 0.75 },
+    { id: "downlifter",         label: "Downlifter",                 subdiv: 0.75 },
+    { id: "swell",              label: "Reverse swell",              subdiv: 0.75 },
+    { id: "snare_build",        label: "Snare build",                subdiv: 0.75 }
 ];
 
 var FX_LEGACY_LABELS = {
@@ -129,6 +141,18 @@ function defaultFxCurve(fxId, isDeckA) {
     if (key === "flanger") {
         return [[0.0, 0.0], [0.5, 0.65], [0.94, 0.80], [1.0, 0.0]];
     }
+    if (key === "roll_build") return [[0.0, 0.0], [0.24, 0.0], [0.25, 0.3], [0.5, 0.5], [0.75, 0.8], [0.97, 1.0], [1.0, 0.0]];
+    if (key === "phaser") return [[0.0, 0.0], [0.4, 0.7], [0.9, 0.9], [1.0, 0.0]];
+    if (key === "bitcrush") return [[0.0, 0.0], [0.6, 0.45], [1.0, 1.0]];
+    if (key === "gate_116") return [[0.0, 0.0], [0.2, 0.9], [0.94, 1.0], [1.0, 0.0]];
+    if (key === "spinback") return [[0.0, 0.0], [0.7, 0.0], [0.71, 1.0], [1.0, 1.0]];
+    if (key === "dub_echo") return [[0.0, 0.0], [0.4, 0.5], [0.8, 0.85], [1.0, 0.0]];
+    if (key === "freeze") return [[0.0, 0.0], [0.45, 0.0], [0.5, 0.7], [1.0, 0.6]];
+    if (key === "impact") return [[0.0, 0.0], [0.485, 0.0], [0.5, 0.9], [0.6, 0.0], [1.0, 0.0]];
+    if (key === "downlifter") return [[0.0, 0.8], [0.8, 0.1], [1.0, 0.0]];
+    if (key === "swell") return [[0.0, 0.0], [0.6, 0.25], [0.96, 1.0], [0.98, 0.0], [1.0, 0.0]];
+    if (key === "snare_build") return [[0.0, 0.0], [0.05, 0.2], [0.5, 0.5], [0.96, 1.0], [0.98, 0.0], [1.0, 0.0]];
+    if (key === "radio") return isDeckA ? [[0.0, 0.0], [0.35, 1.0], [1.0, 1.0]] : [[0.0, 1.0], [0.6, 0.9], [0.8, 0.0], [1.0, 0.0]];
     return isDeckA
         ? [[0.0, 0.0], [0.55, 0.38], [0.92, 0.62], [1.0, 0.0]]
         : [[0.0, 0.45], [0.45, 0.20], [0.85, 0.0], [1.0, 0.0]];
@@ -622,11 +646,66 @@ function harmonyInfo(codeA, codeB) {
     return { id: "clash", label: "Clash", icon: "warning", dist: d };
 }
 
+// What the ear gets from a pair. The mixer may move the next song to a key that fits, or let
+// one song leave before the other hits, so the raw keys alone do not say it.
+function pairHarmony(tr, codeA, codeB) {
+    if (tr && tr.mode === "auto" && tr.resolved_preset) {
+        if (tr.key_shift_b) return { id: "matched", label: "Key matched", icon: "tune", dist: tr.keyDistance };
+        if (!tr.synced) return { id: "drop", label: "Tempo change", icon: "bolt", dist: tr.keyDistance };
+        if (tr.keyDistance <= 1) return { id: "harmonic", label: "Harmonic", icon: "check_circle", dist: tr.keyDistance };
+        return { id: "energy", label: "Energy shift", icon: "swap_vert", dist: tr.keyDistance };
+    }
+    return harmonyInfo(codeA, codeB);
+}
+
+// Semitones that bring B to a key that goes with A (mix_presets.key_match).
+function keyShift(codeA, codeB) {
+    var a = parseCamelot(codeA), b = parseCamelot(codeB);
+    if (!a || !b || camelotDistance(codeA, codeB) <= 2) return 0;
+    var steps = [-1, 1, -2, 2];
+    for (var i = 0; i < steps.length; i++) {
+        var n = (((b.num - 1 + 7 * steps[i]) % 12) + 12) % 12 + 1;
+        if (camelotDistance(codeA, n + b.letter) <= 2) return steps[i];
+    }
+    return 2;
+}
+
+// How much a DJ would avoid putting B after A. Beats that cannot run together weigh most.
+function djCost(metaA, metaB) {
+    if (metaA && metaA.outroProfile && metaB && metaB.introProfile)
+        return pairReorderCost(metaA, metaB);
+    var a = Number(metaA && metaA.bpm || 0), b = Number(metaB && metaB.bpm || 0);
+    var tempo = 0.1;
+    if (a > 0 && b > 0) tempo = effectiveBpmMatch(a, b).rel;
+    var shift = Math.abs(keyShift(metaA && metaA.camelot, metaB && metaB.camelot));
+    var energy = Math.abs(Number(metaA && (metaA.energyOut || metaA.energyAvg) || 0.5) - Number(metaB && (metaB.energyIn || metaB.energyAvg) || 0.5));
+    return (tempo > 0.15 ? 40 : 0) + tempo * 60 + shift * 5
+        + camelotDistance(metaA && metaA.camelot, metaB && metaB.camelot) * (shift ? 0 : 1) + energy * 6;
+}
+
+// The order for the songs ahead (null = not analyzed yet): each one goes well with the one
+// before it. A song only jumps the line for a clear gain, so what is settled stays settled.
+function chainAhead(here, metas) {
+    var left = metas.map(function(_, i) { return i; }), out = [], prev = here;
+    while (left.length > 0 && prev && metas[left[0]] && metas[left[0]].bpm > 0) {
+        var best = 0, cost = djCost(prev, metas[left[0]]) - 8;
+        for (var i = 1; i < left.length; i++) {
+            var meta = metas[left[i]];
+            if (!meta || !(meta.bpm > 0)) continue;
+            var c = djCost(prev, meta);
+            if (c < cost) { best = i; cost = c; }
+        }
+        prev = metas[left[best]];
+        out.push(left.splice(best, 1)[0]);
+    }
+    return out.concat(left);
+}
+
 function bpmDiffInfo(bpmA, bpmB) {
     var a = Number(bpmA || 0);
     var b = Number(bpmB || 0);
     if (!(a > 0) || !(b > 0)) return { diff: 0, label: "" };
-    var diff = Math.round(Math.min(Math.abs(a - b), Math.abs(a - 2.0 * b), Math.abs(a - 0.5 * b)));
+    var diff = Math.round(Math.abs(a - b));
     return {
         diff: diff,
         label: diff === 0 ? "Same BPM" : ("Δ " + diff + " BPM")
@@ -634,10 +713,7 @@ function bpmDiffInfo(bpmA, bpmB) {
 }
 
 function pairReorderCost(metaA, metaB) {
-    // Exact Phase 4 Cost Matrix:
-    // Cost(i, j) = 1.0 * min(|BPM_i - BPM_j|, |BPM_i - 2*BPM_j|, |BPM_i - 0.5*BPM_j|)
-    //            + 6.0 * camelot_dist(i, j)
-    //            + 8.0 * |energy_out(i) - energy_in(j)|
+    // Keep the live queue in step with mix_presets._boundary_cost.
     var bpmA = Number(metaA && metaA.bpm || 0);
     var bpmB = Number(metaB && metaB.bpm || 0);
     var bpmDiff = 12.0;
@@ -645,6 +721,20 @@ function pairReorderCost(metaA, metaB) {
         bpmDiff = Math.min(Math.abs(bpmA - bpmB), Math.abs(bpmA - 2.0 * bpmB), Math.abs(bpmA - 0.5 * bpmB));
     }
     var cDist = camelotDistance(metaA && metaA.camelot, metaB && metaB.camelot);
+    var outro = metaA && metaA.outroProfile, intro = metaB && metaB.introProfile;
+    if (outro && intro) {
+        var a = outro.drive, b = intro.drive, calm = Math.max(outro.fade, 1 - a);
+        var jump = Math.abs(bpmA - bpmB);
+        var body = 0.95 * jump + 0.075 * Math.pow(Math.max(0, jump - 14), 2)
+            + 38 * Math.abs((outro.bodyDensity ?? 0.5) - (intro.bodyDensity ?? 0.5))
+            + 26 * Math.abs((outro.bodyBass ?? 0.5) - (intro.bodyBass ?? 0.5));
+        return body + Math.min(36, bpmDiff) * (0.20 + 0.8 * a)
+            + cDist * (2 + 3 * a)
+            + 32 * Math.abs(a - b) + 32 * (a - b) * (a - b) + 12 * Math.abs(outro.motion - intro.motion)
+            + 12 * Math.abs(outro.level - intro.level)
+            + 22 * intro.vocal * (calm + outro.vocal)
+            + 14 * calm * b;
+    }
     var eOut = (metaA && metaA.energyOut !== undefined) ? Number(metaA.energyOut) : Number(metaA && metaA.energyAvg !== undefined ? metaA.energyAvg : 0.5);
     var eIn  = (metaB && metaB.energyIn  !== undefined) ? Number(metaB.energyIn)  : Number(metaB && metaB.energyAvg !== undefined ? metaB.energyAvg : 0.5);
     return 1.0 * bpmDiff + 6.0 * cDist + 8.0 * Math.abs(eOut - eIn);
@@ -775,6 +865,26 @@ var _V2_LABELS = {
     "melt": "Melt",
     "dissolve": "Dissolve",
     "slam": "Slam",
+    "echo_drop": "Echo Drop",
+    "brake_drop": "Vinyl Brake",
+    "roll_drop": "Beat Roll",
+    "riser_drop": "Riser",
+    "pump_blend": "Pump",
+    "loop_out": "Loop Out",
+    "loop_tease": "Loop Tease",
+    "bass_swap": "Bass Swap",
+    "handoff": "Handoff",
+    "dub_out": "Dub Out",
+    "phase_ride": "Phaser",
+    "gate_out": "Gate",
+    "radio_in": "Radio In",
+    "crush_out": "Crush",
+    "wash_out": "Wash Out",
+    "freeze_out": "Freeze",
+    "spinback_drop": "Spinback",
+    "snare_drop": "Snare Build",
+    "impact_drop": "Impact",
+    "swell_in": "Swell",
     "fade": "Fade",
     "brake": "Vinyl Brake",
     "no_transition": "Hard cut",
@@ -788,6 +898,7 @@ function transitionLabel(tr) {
     if (tr.mode === "none" || tr.preset_name === "no_transition" || tr.bars === 0) return "Hard cut";
     var name = String(tr.preset_name || tr.presetName || "auto").toLowerCase();
     if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "By hand";
+    if (name === "auto" && _V2_LABELS[tr.resolved_preset]) return _V2_LABELS[tr.resolved_preset];
     if (_V2_LABELS[name]) return _V2_LABELS[name];
     return "Auto";
 }
@@ -827,7 +938,7 @@ function defaultTransitionObj(fromId, toId, analysisA, analysisB, macro) {
     var barSec = (60.0 / Math.max(bpmA, 40.0)) * 4.0;
     var outCue = Number(analysisA && (analysisA.outroStartSec || analysisA.defaultOutCue));
     if (isNaN(outCue) || outCue <= 0) outCue = Math.max(0, durA - bars * barSec - 8);
-    var inCue = Number(analysisB && analysisB.defaultInCue);
+    var inCue = Number(analysisB && analysisB.introProfile ? Math.min(analysisB.defaultInCue, analysisB.firstActiveSec) : 0);
     if (isNaN(inCue) || inCue < 0) inCue = 0;
     return Object.assign({}, base, {
         schema_version: 2,
@@ -861,6 +972,7 @@ function seamCurves(transition, catalog) {
         return { kind: "nomix", bars: 0, interp: "step", volA: [[0, 1], [1, 1]], volB: [[0, 0], [1, 0]] };
     }
     var pname = tr ? String(tr.preset_name || tr.presetName || "auto").toLowerCase() : "auto";
+    if (pname === "auto" && tr && tr.resolved_preset) pname = String(tr.resolved_preset);
     if (tr && (tr.mode === "none" || pname === "no_transition" || Number(tr.bars) === 0)) {
         return { kind: "cut", bars: 0, interp: "step", volA: [[0, 1], [1, 1]], volB: [[0, 0], [1, 0]] };
     }

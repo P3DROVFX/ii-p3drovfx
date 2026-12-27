@@ -23,7 +23,7 @@ Rectangle {
     readonly property var savedTr: {
         void MusicMix.stateVersion;
         return (root.playlistId && root.fromId && root.toId)
-            ? MusicMix.transitionFor(root.playlistId, root.fromId, root.toId)
+            ? MusicMix.shownTransition(root.playlistId, root.fromId, root.toId)
             : null;
     }
     readonly property var metaA: {
@@ -37,8 +37,10 @@ Rectangle {
     readonly property bool pendingAnalysis: !root.metaA || !(root.metaA.bpm > 0) || !root.metaB || !(root.metaB.bpm > 0)
     readonly property var disp: MixLogic.transitionDisplay(root.savedTr)
     readonly property var seam: MixLogic.seamCurves(root.savedTr, MusicMix.backend.catalog)
-    readonly property var harm: (root.metaA?.camelot && root.metaB?.camelot)
-        ? MixLogic.harmonyInfo(root.metaA.camelot, root.metaB.camelot)
+    readonly property var harm: root.bpmInfo.diff >= 40
+        ? { id: "drop", label: "Tempo change", icon: "bolt", dist: 0 }
+        : (root.metaA?.camelot && root.metaB?.camelot)
+        ? MixLogic.pairHarmony(root.savedTr, root.metaA.camelot, root.metaB.camelot)
         : { id: "unknown", label: "", icon: "help_outline", dist: 2 }
     readonly property var bpmInfo: (root.metaA?.bpm > 0 && root.metaB?.bpm > 0)
         ? MixLogic.bpmDiffInfo(root.metaA.bpm, root.metaB.bpm)

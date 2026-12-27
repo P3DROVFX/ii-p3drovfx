@@ -369,6 +369,77 @@ MusicPage {
             MusicPane {
                 visible: root.tab === "audio"
                 Layout.fillWidth: true
+                title: Translation.tr("Mixer")
+                MusicSwitchRow {
+                    Layout.fillWidth: true
+                    symbol: "join_inner"
+                    title: Translation.tr("Mix songs like a DJ")
+                    description: Translation.tr("Adds a Mix button to the queue and to playlists, so songs blend on the beat. Downloads and analyzes the next songs, which uses more data and processing.")
+                    last: !mixOptions.visible
+                    checked: MusicStore.mixer
+                    onToggled: value => MusicStore.mixer = value
+                }
+                ColumnLayout {
+                    id: mixOptions
+                    Layout.fillWidth: true
+                    visible: MusicStore.mixer
+                    spacing: MusicStyle.rowGap
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        last: false
+                        symbol: "all_inclusive"
+                        title: Translation.tr("Mix everything I play")
+                        description: Translation.tr("Any song, playlist or radio blends by itself. The Mix button in Now Playing and in the queue is this same switch.")
+                        checked: MusicStore.mixAlways
+                        onToggled: value => MusicStore.mixAlways = value
+                    }
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        symbol: "swap_vert"
+                        title: Translation.tr("Choose the order of the songs")
+                        description: Translation.tr("Puts songs that go together next to each other. What you move by hand stays where you put it.")
+                        checked: MusicStore.mixOrder
+                        onToggled: value => MusicStore.mixOrder = value
+                    }
+                    MusicText {
+                        Layout.topMargin: MusicStyle.gap
+                        text: Translation.tr("Automatic mixing style")
+                        color: MusicStyle.colOnSurface
+                        font.pixelSize: MusicStyle.textLabelSize
+                        font.weight: MusicStyle.textLabelWeight
+                    }
+                    MusicSegmented {
+                        Layout.fillWidth: true
+                        items: [
+                            { id: "smooth", label: Translation.tr("Smooth"), symbol: "waves" },
+                            { id: "club", label: Translation.tr("Club"), symbol: "nightlife" },
+                            { id: "wild", label: Translation.tr("Wild"), symbol: "bolt" }
+                        ]
+                        selectedId: MusicStore.mixTaste
+                        onSelected: id => MusicStore.mixTaste = id
+                    }
+                    MusicText {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: MusicStore.mixTaste === "smooth" ? Translation.tr("Long, quiet blends, almost without effects.")
+                            : MusicStore.mixTaste === "wild" ? Translation.tr("Loops, beat rolls, chops and vinyl brakes all the time.")
+                            : Translation.tr("Varied blends with echoes, risers and drops, like a DJ set.")
+                        color: MusicStyle.colSubtext
+                        font.pixelSize: MusicStyle.textSmallSize
+                    }
+                }
+                Loader {
+                    Layout.fillWidth: true
+                    active: MusicStore.mixer && !MusicMix.available
+                    visible: active
+                    sourceComponent: MixDepsCard {}
+                }
+            }
+            MusicPane {
+                visible: root.tab === "audio"
+                Layout.fillWidth: true
                 title: Translation.tr("Playback")
                 MusicSwitchRow {
                     Layout.fillWidth: true

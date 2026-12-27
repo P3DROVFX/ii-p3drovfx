@@ -46,10 +46,10 @@ function bind(file, root, names) {
     return scope;
 }
 MusicMix.playback = {
-    active: false, playbackSession: 0, backend: MusicMix, playlists: MusicMix,
+    active: false, playbackSession: 0, _prepareTicket: 0, preparing: false, backend: MusicMix, playlists: MusicMix,
     preview: { stop() {}, reset() {} }
 };
-bind("mix/MixPlayback.qml", MusicMix.playback, "setRepeatOne playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
+bind("mix/MixPlayback.qml", MusicMix.playback, "prepare cancelPrepare setRepeatOne playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
 bind("MusicPlayer.qml", MusicPlayer, "startMix restoreNormalQueue leaveMix queueRowsCopy syncMixEndMode _syncMixQueueIfActive _clearSeekGuard pause resume seek selectTrack next previous applyCurrentFromQueue toggleShuffle queueUids applyOrderToModel bumpQueueVersion cycleRepeat stop");
 const bridge = bind("MusicMpris.qml", {}, "setShuffle setLoopStatus");
 const source = read("MusicMpris.qml");
@@ -60,6 +60,8 @@ function command(op, value) {
 }
 const last = op => calls.findLast(req => req.op === op);
 MusicPlayer.startMix("pl", 0, MusicPlayer.positionMs, false);
+// The normal player goes on until the mixer has the song.
+assert.ok(calls.findIndex(c => c.op === "prepare") < calls.findIndex(c => c.op === "stopNormal"));
 assert.equal(last("playQueue").startSec, 32.5);
 command("pause");
 assert.equal(MusicPlayer.state, "paused");
@@ -86,4 +88,85 @@ assert.equal(last("playQueue").paused, true);
 command("stop");
 assert.equal(MusicPlayer.state, "idle");
 assert.equal(MusicMix.playback.active, false);
+// Exercise the same queue selection code that runs after analysisReady.
+const MixLogic = {};
+vm.runInNewContext(read("MusicMixLogic.js").replace(".pragma library", ""), MixLogic);
+const selection = bind("MusicPlayer.qml", MusicPlayer, "improveNextMix");
+selection.MixLogic = MixLogic;
+const edge = (drive, vocal = 0, fade = 0) => ({drive, level: drive, motion: drive, vocal, fade});
+const meta = {
+    a: {bpm: 120, camelot: "8A", outroProfile: edge(0.08, 0, 0.95)},
+    b: {bpm: 120, camelot: "8A", introProfile: edge(0.95, 0.8)},
+    c: {bpm: 93, camelot: "3B", introProfile: edge(0.12)},
+    d: {bpm: 120, camelot: "8A", introProfile: edge(0.80)}
+};
+rows.splice(0, rows.length, ...Object.keys(meta).map(videoId => ({uid: videoId, videoId})));
+Object.assign(MusicPlayer, {currentIndex: 0, current: rows[0], mixChoice: 12, _placed: {},
+    _autoRows: {}, recommendationUids: {}, _analyzeAhead() {}});
+MusicStore.mixOrder = true;
+MusicMix.analysis = {analysisOf: id => meta[id]};
+Object.assign(MusicMix.playback, {active: true, inTransition: false, loadingTrack: false, nextMixStartMs: -1});
+const state = {orderByHand: true};
+MusicMix.stateOf = () => state;
+MusicPlayer.improveNextMix();
+assert.equal(rows[1].videoId, "b");
+state.orderByHand = false;
+state.transitions = [{mode: "custom", fromVideoId: "b", toVideoId: "c"}];
+MusicPlayer.improveNextMix();
+assert.equal(rows[1].videoId, "b");
+state.transitions = [];
+MusicPlayer.improveNextMix();
+assert.equal(rows[1].videoId, "c");
+meta.a.outroProfile = edge(0.95);
+MusicPlayer.improveNextMix();
+assert.equal(rows[1].videoId, "b");
 console.log("Mixer controls passed");
+
+// A playlist has one order, even if the live chooser likes the third row better.
+const sync = bind("MusicPlayer.qml", MusicPlayer, "syncPlaylistOrder");
+sync.MixLogic = MixLogic;
+MusicMix._rawTracks = {};
+bind("MusicMix.qml", MusicMix, "playlistOrderIds");
+MusicMix.isMixEnabled = pid => pid === "pl";
+MusicMix.playback.activePlaylistId = "pl";
+meta.a.outroProfile = edge(0.08, 0, 0.95);
+Object.assign(state, {mixEnabled: true, autoOrder: true, customOrder: ["a", "b", "c", "d"]});
+for (const row of rows) Object.assign(row, {sourcePage: "playlist", sourceId: "pl"});
+MusicPlayer.improveNextMix();
+assert.equal(rows[1].videoId, "b");
+state.customOrder = ["d", "a", "b", "c"];
+MusicMix.playback.inTransition = true;
+MusicPlayer.syncPlaylistOrder();
+assert.equal(rows[0].videoId, "a");
+MusicMix.playback.inTransition = false;
+MusicPlayer.syncPlaylistOrder();
+assert.equal(rows[MusicPlayer.currentIndex].uid, "a");
+assert.equal(rows[MusicPlayer.currentIndex + 1].videoId, "b");
+assert.equal(last("updateQueue").tracks.map(t => t.videoId).join(), state.customOrder.join());
+assert.equal(last("updateQueue").currentIndex, 1);
+MusicPlayer.shuffled = true;
+state.customOrder = ["a", "b", "c", "d"];
+MusicPlayer.syncPlaylistOrder();
+assert.equal(rows[0].videoId, "d");
+MusicPlayer.shuffled = false;
+MusicPlayer._placed.d = true;
+MusicPlayer.syncPlaylistOrder();
+assert.equal(rows[0].videoId, "d");
+assert.equal(MixLogic.bpmDiffInfo(172, 89).diff, 83);
+assert.ok(MixLogic.pairReorderCost({...meta.a, bpm: 172}, {...meta.c, bpm: 89}) >
+          MixLogic.pairReorderCost({...meta.a, bpm: 172}, {...meta.c, bpm: 163}));
+console.log("Playlist order and deck sync passed");
+
+{
+    // The songs ahead line up one after the other, and what is settled stays.
+    const Logic = {};
+    vm.runInNewContext(read("MusicMixLogic.js").replace(".pragma library", ""), Logic);
+    const meta = (bpm, camelot) => ({bpm, camelot, energyIn: 0.5, energyOut: 0.5});
+    const here = meta(120, "8A"), ahead = [meta(90, "3B"), meta(128, "9A"), meta(122, "8A"), meta(126, "9A")];
+    const order = Array.from(Logic.chainAhead(here, ahead));
+    assert.equal(order.at(-1), 0);
+    assert.deepEqual([...order].sort(), [0, 1, 2, 3]);
+    assert.deepEqual(Array.from(Logic.chainAhead(here, order.map(i => ahead[i]))), [0, 1, 2, 3]);
+    assert.deepEqual(Array.from(Logic.chainAhead(here, [null, ...ahead])), [0, 1, 2, 3, 4]);
+    assert.deepEqual(Array.from(Logic.chainAhead(null, ahead)), [0, 1, 2, 3]);
+}

@@ -43,7 +43,7 @@ Rectangle {
             }
             if (i < count - 1) {
                 const nvid = String(list[i + 1]?.videoId || "");
-                const tr = (root.playlistId && vid && nvid) ? MusicMix.transitionFor(root.playlistId, vid, nvid) : null;
+                const tr = (root.playlistId && vid && nvid) ? MusicMix.shownTransition(root.playlistId, vid, nvid) : null;
                 const d = MixLogic.transitionDisplay(tr);
                 if (d.kind === "mix") transitionCount++;
                 if (d.adjusted) adjustedCount++;
@@ -129,7 +129,7 @@ Rectangle {
                     if (!overlap) { out.push(baseGap); continue; }
                     const a = String(root.tracks[i - 1]?.videoId || ""), b = String(root.tracks[i]?.videoId || "");
                     const kind = a && b && root.playlistId
-                        ? MixLogic.transitionDisplay(MusicMix.transitionFor(root.playlistId, a, b)).kind : "mix";
+                        ? MixLogic.transitionDisplay(MusicMix.shownTransition(root.playlistId, a, b)).kind : "mix";
                     out.push(kind === "nomix" ? 6 : kind === "cut" ? 1 : -6);
                 }
                 return out;

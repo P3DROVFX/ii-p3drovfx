@@ -26,10 +26,8 @@ Item {
     readonly property int controlHeight: height < 640 ? 84 : 104
     readonly property real curtainHeight: Math.max(160, height - (stacked ? controlHeight + 170 : Math.max(200, height * 0.3)))
 
-    NowPlayingClock {
-        id: clock
-        active: root.np.open
-    }
+    readonly property NowPlayingTurn turn: np.turn
+    readonly property var clock: np.clock
     NowPlayingSuggestions {
         id: suggested
         active: root.np.open && MusicPlayer.windowVisible
@@ -40,7 +38,7 @@ Item {
     }
     property real dragRatio: -1
     readonly property real ratio: dragRatio >= 0 ? dragRatio
-        : MusicPlayer.durationMs > 0 ? Math.max(0, Math.min(1, clock.ms / MusicPlayer.durationMs)) : 0
+        : turn.ratio
 
     component Tool: NowPlayingStageButton {
         bg: root.solid(MusicStyle.colLayer1)
@@ -82,7 +80,9 @@ Item {
         width: root.pageWidth
         height: root.curtainHeight
         ratio: root.ratio
-        coverUrl: root.cur?.coverUrl || ""
+        turn: root.turn
+        mixStart: root.np.mixStart
+        mixEnd: root.np.mixEnd
         timeText: MusicStyle.formatTime(root.dragRatio >= 0 ? root.dragRatio * MusicPlayer.durationMs : clock.ms)
         totalText: MusicStyle.formatTime(MusicPlayer.durationMs)
         bands: spectrum.bands
@@ -177,7 +177,7 @@ Item {
                     { id: "lyrics", label: Translation.tr("Lyrics"), symbol: "lyrics" },
                     { id: "queue", label: Translation.tr("Queue"), symbol: "queue_music" },
                     { id: "related", label: Translation.tr("Related"), symbol: "auto_awesome_motion" }
-                ]
+                ].concat(root.np.deskTab)
                 Tool {
                     required property var modelData
                     required property int index
@@ -189,8 +189,8 @@ Item {
                     iconPx: 20
                     bg: root.solid(MusicStyle.colSurfaceHighest)
                     bgActive: MusicStyle.colSecondaryContainerActive
-                    selected: root.tab === modelData.id
-                    corners: selected ? 20 : index === 0 ? [20, 6, 6, 20] : index === 2 ? [6, 20, 20, 6] : 6
+                    selected: root.tab === modelData.id || (modelData.id === "desk" && root.np.deskOpen)
+                    corners: selected ? 20 : index === 0 ? [20, 6, 6, 20] : index === 2 + root.np.deskTab.length ? [6, 20, 20, 6] : 6
                     Accessible.checkable: true
                     Accessible.checked: selected
                     onClicked: root.np.showTab(modelData.id)
@@ -209,61 +209,91 @@ Item {
     }
 
     // ── Title and controls ──────────────────────────────────────────────────
-    Column {
-        id: about
-        x: root.side
-        width: (root.stacked ? root.pageWidth : controls.x) - root.side * 2
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.stacked ? root.controlHeight + 40 : 32
-        spacing: -Math.round(heading.fontInfo.pixelSize * 0.1)     // the line box leaves room below
-        MusicText {
+    // One name for each of the two songs, both standing on the same line. In a mix each takes
+    // half of the room.
+    Item {
+        // A name on its way in or out goes behind the edge of the page, not behind the controls.
+        width: root.stacked ? root.pageWidth : controls.x - 12
+        height: parent.height
+        clip: root.turn.turning
+        Item {
+            id: about
+            x: root.side
+            width: (root.stacked ? root.pageWidth : controls.x) - root.side * 2
+            height: Math.max(nameOne.height, nameTwo.height)
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.stacked ? root.controlHeight + 40 : 32
+            Name { id: nameOne; song: root.turn.one }
+            Name { id: nameTwo; song: root.turn.two }
+        }
+    }
+    component Name: NowPlayingTurnItem {
+        id: name
+        turn: root.turn
+        readonly property real room: Math.min(root.height - root.curtainHeight - 80, root.tight ? 84 : 150)
+        width: about.width
+        height: heading.height + 30
+        homeY: about.height - height
+        readonly property real inkWidth: Math.max(heading.contentWidth, artist.width)
+        travel: Math.max(nameOne.inkWidth, nameTwo.inkWidth) + 48
+        pairX: coming ? about.width / 2 + 12 : 0
+        pairScale: Math.min(0.66, (about.width / 2 - 12) / 1.08 / Math.max(1, inkWidth))
+        sway: 0.08
+        transformOrigin: Item.BottomLeft
+        ReliefTitle {
             id: heading
-            x: -3
             width: parent.width
-            text: root.cur?.title || Translation.tr("Nothing playing")
-            textFormat: Text.PlainText
-            axes: MusicStyle.axesMarqueeText
-            color: MusicStyle.colOnBackground
-            font.pixelSize: root.tight ? 56 : 108
-            font.letterSpacing: root.tight ? -1.2 : -2.9
+            text: name.song.track?.title || (name.coming ? "" : Translation.tr("Nothing playing"))
             // Down to half its size on one line, then two lines, then an ellipsis.
-            fontSizeMode: Text.Fit
-            minimumPixelSize: root.tight ? 34 : 52
-            height: Math.min(root.height - root.curtainHeight - 80, root.tight ? 84 : 150)
-            verticalAlignment: Text.AlignBottom
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
+            maxLines: name.room / 2 / lineRatio >= minSize ? 2 : 1
+            maxSize: root.tight ? 56 : 108
+            minSize: root.tight ? 34 : 52
+            maxHeight: name.room
+            lineRatio: 0.94
+            family: MusicStyle.fontMain
+            axes: MusicStyle.axesMarqueeText
+            tracking: root.tight ? -0.021 : -0.027
+            bearing: 0.028
+            ink: MusicStyle.colOnBackground
+        }
+        MusicArtistLinks {
+            id: artist
+            y: heading.height + 4
+            width: Math.min(implicitWidth, parent.width)
+            artists: MusicNav.artistsOf(name.song.track)
+            fallbackText: MusicStore.subtitle(name.song.track)
+            color: MusicStyle.colPrimary
+            hoverColor: MusicStyle.colPrimary
+            pixelSize: 20
+            weight: 700
+            lineHeight: 26
+        }
+        MusicText {
+            x: artist.width + 10
+            y: artist.y
+            width: Math.max(0, parent.width - x)
+            visible: width > 60
+            // Beside another song there is no room for it.
+            opacity: 1 - name.there * name.beside
+            height: 26
+            verticalAlignment: Text.AlignVCenter
+            text: root.np.captionOf(name.song.track)
+            textFormat: Text.PlainText
             elide: Text.ElideRight
-            lineHeight: 0.94
+            color: MusicStyle.colSubtext
+            font.pixelSize: 15
+            font.weight: Font.Medium
         }
-        Row {
-            width: parent.width
-            topPadding: 4
-            spacing: 10
-            MusicArtistLinks {
-                id: artist
-                width: Math.min(implicitWidth, parent.width)
-                artists: MusicNav.artistsOf(root.cur)
-                fallbackText: MusicStore.subtitle(root.cur)
-                color: MusicStyle.colPrimary
-                hoverColor: MusicStyle.colPrimary
-                pixelSize: 20
-                weight: 700
-                lineHeight: 26
-            }
-            MusicText {
-                width: Math.max(0, parent.width - artist.width - 10)
-                visible: width > 60
-                height: 26
-                verticalAlignment: Text.AlignVCenter
-                text: root.np.caption
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                color: MusicStyle.colSubtext
-                font.pixelSize: 15
-                font.weight: Font.Medium
-            }
-        }
+    }
+    NowPlayingMixPill {
+        np: root.np
+        turn: root.turn
+        x: (root.pageWidth - width) / 2
+        y: root.curtainHeight - height - 20
+        bg: MusicStyle.colPrimary
+        bgHover: MusicStyle.colPrimary
+        bgActive: MusicStyle.colPrimary
+        ink: MusicStyle.colOnPrimary
     }
     Row {
         id: controls

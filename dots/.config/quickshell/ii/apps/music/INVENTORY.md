@@ -111,7 +111,7 @@ O teste usa uma pasta de estado temporária e renderização fora da tela. Confe
 - **Peças:** `mix/ui/` tem o que as telas dividem: `MixSeam` e `MixSplit` (divisa em onda, por shader), `MixSegment`, `MixStepper`, `MixPopover`, `MixScope` (diz se a mudança vale só ali ou para sempre).
 - **Playlist e Curtidas:** `mix/playlist/` (barra, ritmo do set, linhas de transição, avisos). Com o Mix desligado, a página só ganha o botão Mix.
 - **Editor:** [MusicMixEditor](overlays/MusicMixEditor.qml) + `mix/editor/`. **Organizar:** `mix/organize/`. **Mesa ao vivo:** `mix/desk/`. **Projeto e exportação:** [MixProjectSheet](sheets/MixProjectSheet.qml).
-- **Tocando agora:** [NowPlayingMixOverlay](nowplaying/NowPlayingMixOverlay.qml) cobre qualquer `npStyle` durante a mistura e nas abas Letra e Fila; fora disso o estilo escolhido aparece igual.
+- **Tocando agora:** [NowPlayingMixOverlay](nowplaying/NowPlayingMixOverlay.qml) traz a mesa e as abas Letra e Fila. A troca de música (pulo ou mistura) acontece dentro do próprio estilo: [NowPlayingTurn](nowplaying/NowPlayingTurn.qml) guarda as duas músicas e o andamento, e cada estilo põe capa e nome em [NowPlayingTurnItem](nowplaying/NowPlayingTurnItem.qml), um por música. [NowPlayingMixPill](nowplaying/NowPlayingMixPill.qml) mostra o preset e abre a mesa. Teste: `tests/test_np_turn.py`.
 - **Capturas:** `tests/mix_shot.qml` (`MUSIC_CASE`, `MUSIC_STEPS` com cliques e teclas reais, `MUSIC_FIXTURE_DIR`).
 
 ## Tocando agora: letreiro, cortina e relevo

@@ -16,6 +16,8 @@ Singleton {
     readonly property color dynHover: ColorUtils.mix((root.dynamic ?? Appearance.m3colors).m3surfaceContainer, (root.dynamic ?? Appearance.m3colors).m3onSurface, 0.9)
     readonly property color dynActive: ColorUtils.mix((root.dynamic ?? Appearance.m3colors).m3surfaceContainer, (root.dynamic ?? Appearance.m3colors).m3onSurface, 0.8)
     readonly property color colBackground: root.dynamic ? Qt.rgba(root.dynamic.m3background.r, root.dynamic.m3background.g, root.dynamic.m3background.b, Appearance.colors.colLayer0.a) : Appearance.colors.colLayer0
+    // For full pages over the app: with shell transparency on, the page below must not show.
+    readonly property color colPage: Qt.rgba(root.colBackground.r, root.colBackground.g, root.colBackground.b, 1)
     readonly property color colOnBackground: root.dynamic ? root.dynamic.m3onBackground : Appearance.colors.colOnLayer0
     readonly property color colLayer1: root.dynamic ? Qt.rgba(root.dynamic.m3surfaceContainerLow.r, root.dynamic.m3surfaceContainerLow.g, root.dynamic.m3surfaceContainerLow.b, Appearance.colors.colLayer1.a) : Appearance.colors.colLayer1
     readonly property color colLayer2: root.dynamic ? Qt.rgba(root.dynamic.m3surfaceContainer.r, root.dynamic.m3surfaceContainer.g, root.dynamic.m3surfaceContainer.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2
@@ -1074,9 +1076,12 @@ Singleton {
     readonly property color marqueeWell: ColorUtils.mix(root.marqueeBg, "#000000", 0.8)
     readonly property color marqueeWellHover: ColorUtils.mix(root.marqueeBg, "#000000", 0.7)
     readonly property color marqueeWellActive: ColorUtils.mix(root.marqueeBg, "#000000", 0.6)
-    // Relief Now Playing: one pair of theme colours, dark glass over the map, three font faces.
-    readonly property color reliefBase: Qt.rgba(root.colPrimaryContainer.r, root.colPrimaryContainer.g, root.colPrimaryContainer.b, 1)
-    readonly property color reliefInk: Qt.rgba(root.colOnPrimaryContainer.r, root.colOnPrimaryContainer.g, root.colOnPrimaryContainer.b, 1)
+    // Relief Now Playing: one pair of colours from the cover, dark glass over the map, three font faces.
+    // Between two songs the pair is halfway between their covers (ReliefTurn, while the page exists).
+    property var reliefTurn: null
+    property string leadCover: ""      // the cover that colours the app while the Now Playing changes songs
+    readonly property color reliefBase: root.reliefTurn ? root.reliefTurn.base : Qt.rgba(root.colPrimaryContainer.r, root.colPrimaryContainer.g, root.colPrimaryContainer.b, 1)
+    readonly property color reliefInk: root.reliefTurn ? root.reliefTurn.ink : Qt.rgba(root.colOnPrimaryContainer.r, root.colOnPrimaryContainer.g, root.colOnPrimaryContainer.b, 1)
     readonly property color reliefGlass: { const c = ColorUtils.mix(root.reliefBase, "#000000", 0.72); return Qt.rgba(c.r, c.g, c.b, 0.8); }
     // Without the blur behind it (the recommendations under the queue) the glass is denser.
     readonly property color reliefGlassFlat: Qt.rgba(root.reliefGlass.r, root.reliefGlass.g, root.reliefGlass.b, 0.9)
@@ -1193,6 +1198,8 @@ Singleton {
     readonly property int mixBadgeHeight: 28
     readonly property int mixRowGap: 6
     // Constant font axes tokens (reuse existing faces where identical to save memory).
+    readonly property var axesMixHeading: ({ "wght": 640, "wdth": 112, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixEditorial: ({ "wght": 650, "wdth": 118, "ROND": 60, "slnt": -10, "opsz": 144 })
     readonly property var axesMixHero: axesReliefVerse
     readonly property var axesMixTitle: axesReliefTitle
     readonly property var axesMixText: axesReliefText

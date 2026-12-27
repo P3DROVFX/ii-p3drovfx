@@ -109,6 +109,7 @@ MusicGrid 1.0 blocks/MusicGrid.qml
 MusicEpisodeRow 1.0 blocks/MusicEpisodeRow.qml
 MusicCoverComposite 1.0 media/MusicCoverComposite.qml
 MusicPage 1.0 pages/MusicPage.qml
+MixCollectionPage 1.0 pages/MixCollectionPage.qml
 ExplorePage 1.0 pages/ExplorePage.qml
 MusicMoodGrid 1.0 blocks/MusicMoodGrid.qml
 MusicEpisodeGrid 1.0 blocks/MusicEpisodeGrid.qml
@@ -166,6 +167,9 @@ NowPlayingRelief 1.0 nowplaying/NowPlayingRelief.qml
 NowPlayingRelatedMusic 1.0 nowplaying/NowPlayingRelatedMusic.qml
 NowPlayingQueueLength 1.0 nowplaying/NowPlayingQueueLength.qml
 ReliefMap 1.0 nowplaying/ReliefMap.qml
+ReliefCover 1.0 nowplaying/ReliefCover.qml
+ReliefSong 1.0 nowplaying/ReliefSong.qml
+ReliefTurn 1.0 nowplaying/ReliefTurn.qml
 ReliefGlass 1.0 nowplaying/ReliefGlass.qml
 ReliefButton 1.0 nowplaying/ReliefButton.qml
 ReliefFade 1.0 nowplaying/ReliefFade.qml
@@ -256,6 +260,7 @@ MixPlaylistPill 1.0 mix/playlist/MixPlaylistPill.qml
 MixSetRhythm 1.0 mix/playlist/MixSetRhythm.qml
 MixHeroTitle 1.0 mix/playlist/MixHeroTitle.qml
 MixToolbar 1.0 mix/playlist/MixToolbar.qml
+MixDepsCard 1.0 mix/playlist/MixDepsCard.qml
 MixStatusBanners 1.0 mix/playlist/MixStatusBanners.qml
 MixTransitionRow 1.0 mix/playlist/MixTransitionRow.qml
 MixTransitionPopover 1.0 mix/playlist/MixTransitionPopover.qml
@@ -277,7 +282,11 @@ MixEditorMiniCurve 1.0 mix/editor/panels/MixEditorMiniCurve.qml
 NowPlayingMixChrome 1.0 nowplaying/NowPlayingMixChrome.qml
 NowPlayingMixTransitionRow 1.0 nowplaying/NowPlayingMixTransitionRow.qml
 NowPlayingMixSyncCard 1.0 nowplaying/NowPlayingMixSyncCard.qml
-NowPlayingMixStage 1.0 nowplaying/NowPlayingMixStage.qml
+NowPlayingMixDeskPanel 1.0 nowplaying/NowPlayingMixDeskPanel.qml
 NowPlayingMixQueue 1.0 nowplaying/NowPlayingMixQueue.qml
 NowPlayingMixLyrics 1.0 nowplaying/NowPlayingMixLyrics.qml
 NowPlayingMixOverlay 1.0 nowplaying/NowPlayingMixOverlay.qml
+NowPlayingMixPill 1.0 nowplaying/NowPlayingMixPill.qml
+NowPlayingTurn 1.0 nowplaying/NowPlayingTurn.qml
+NowPlayingTurnItem 1.0 nowplaying/NowPlayingTurnItem.qml
+NowPlayingSong 1.0 nowplaying/NowPlayingSong.qml
