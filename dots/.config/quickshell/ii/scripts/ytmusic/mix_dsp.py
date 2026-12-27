@@ -36,6 +36,7 @@ except Exception:
 
 from mix_analyzer import AnalysisWorker
 from mix_cache import AudioCache
+from mix_fx import EXTRA_FX, WET_FX, ExtraFX
 from mix_presets import (
     beatmatch_ramp_curve,
     beatmatch_ramp_integral,
@@ -318,6 +319,8 @@ class RubberBandStretcher:
                 lib.rubberband_get_engine_version.argtypes = [ctypes.c_void_p]
             lib.rubberband_set_time_ratio.restype = None
             lib.rubberband_set_time_ratio.argtypes = [ctypes.c_void_p, ctypes.c_double]
+            lib.rubberband_set_pitch_scale.restype = None
+            lib.rubberband_set_pitch_scale.argtypes = [ctypes.c_void_p, ctypes.c_double]
             lib.rubberband_get_start_delay.restype = ctypes.c_uint
             lib.rubberband_get_start_delay.argtypes = [ctypes.c_void_p]
             if hasattr(lib, "rubberband_get_preferred_start_pad"):
@@ -393,6 +396,7 @@ class RubberBandStretcher:
         self._finalized = False
         self._in_fed = 0
         self._in_emitted = 0.0
+        self.semitones = 0.0
         self._lib_ref = self._load_lib()
         if self._lib_ref is not None:
             lib = self._lib_ref
@@ -492,6 +496,17 @@ class RubberBandStretcher:
         if not self._state:
             return 0.0
         return self.buffered_input_sec if self._primed else (self._start_delay / float(self.rate))
+
+    def set_semitones(self, semitones: float) -> None:
+        """Move the key without touching the tempo."""
+        if abs(semitones - self.semitones) < 1e-4:
+            return
+        self.semitones = float(semitones)
+        if self._state and self._lib_ref:
+            self._lib_ref.rubberband_set_pitch_scale(self._state, 2.0 ** (self.semitones / 12.0))
+            if not self._primed:
+                self._start_delay = int(self._lib_ref.rubberband_get_start_delay(self._state))
+                self._delay_to_drop = self._start_delay
 
     def reset(self, initial_ratio: float = 1.0) -> None:
         clamped = clamp(float(initial_ratio), 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
@@ -1356,6 +1371,7 @@ class SpecialFXUnit:
         self._brake_buf = np.zeros((0, 2), dtype=np.float32)
         self._brake_cursor = 0.0
         self._brake_elapsed_samples = 0
+        self.extra = ExtraFX(rate, noise_seed)
 
     def reset(self) -> None:
         self._echo_buf.fill(0.0)
@@ -1398,12 +1414,16 @@ class SpecialFXUnit:
         self._brake_active = False
         self._brake_cursor = 0.0
         self._brake_elapsed_samples = 0
+        self.extra.reset()
+
+    @property
+    def tail_active(self) -> bool:
+        return self._echo_tail_energy > 1e-4 or self._rev_tail_energy > 1e-4 or self.extra.tail_active
 
     def has_active_state(self) -> bool:
         """True when any internal wet tail, smoother, roll, or brake state is still active."""
         return (
-            self._echo_tail_energy > 1e-4
-            or self._rev_tail_energy > 1e-4
+            self.tail_active
             or self._noise_sm.state > 1e-4
             or self._pump_depth_sm.state > 1e-4
             or self._cut_end_gate_sm.state < 0.999
@@ -1756,8 +1776,12 @@ class SpecialFXUnit:
             self._cut_end_triggered = False
 
         # Beat Roll (Live DJ Pad or automated Send FX: roll_14 / roll_18)
-        if name in ("beat_roll", "roll_14", "roll_18") and amount > 0.01:
+        if name in ("beat_roll", "roll_14", "roll_18", "roll_build") and amount > 0.01:
             div = 0.25 if name == "roll_14" else (0.125 if name == "roll_18" else param)
+            if name == "roll_build":
+                # The curve sets the speed: half a beat, then twice as fast at every step.
+                div = 0.5 if amount < 0.4 else 0.25 if amount < 0.65 else 0.125 if amount < 0.88 else 0.0625
+                amount = 1.0
             out = self._process_beat_roll(out, bpm, amount, div)
         else:
             self._roll_active = False
@@ -1798,6 +1822,14 @@ class SpecialFXUnit:
             out = self._process_noise_sweep(out, amount, out_end_mode=self._noise_out_mode)
         elif self._noise_sm.state > 1e-4:
             out = self._process_noise_sweep(out, 0.0, out_end_mode=self._noise_out_mode)
+
+        if name in EXTRA_FX or self.extra._name != "none" or self.extra.tail_active:
+            out, sound = self.extra.process(name, out, amount, bpm, beat_phase, self._read_recent_capture)
+            if sound is not None:
+                if split_wet:
+                    wet_bus = wet_bus + sound
+                else:
+                    out = out + sound
 
         # Compute pre-fader / post-gate send source for wet tanks (so dry cut stops feeding tank cleanly!)
         cut_gate_target = 0.0 if self._cut_end_triggered else 1.0
@@ -1886,7 +1918,77 @@ _WET_TAIL_FX_TYPES = frozenset((
     "echo_1_cut_end", "echo_1_out_end",
     "delay_12", "delay_34",
     "reverb", "reverb_wash", "reverb_out_center", "reverb_cut_end", "reverb_out_end",
-))
+) + WET_FX)
+
+
+class WetTail:
+    """What still rings of a deck that has left: echoes, reverb and one-shots, with no song behind."""
+
+    LENGTH = 4 * SAMPLE_RATE
+
+    def __init__(self, units: list[SpecialFXUnit], bpm: float):
+        self._units = units
+        self._bpm = bpm
+        self._pos = 0
+
+    @property
+    def done(self) -> bool:
+        return self._pos >= self.LENGTH or not any(u.tail_active for u in self._units)
+
+    def add_to(self, block: np.ndarray) -> None:
+        for start in range(0, len(block), SUB_BLOCK):
+            if self.done:
+                return
+            part = block[start:start + SUB_BLOCK]
+            n = len(part)
+            silence = np.zeros((n, CHANNELS), dtype=np.float32)
+            u = np.minimum(1.0, (self._pos + np.arange(n)) / self.LENGTH)
+            fade = (0.5 + 0.5 * np.cos(np.pi * u)).astype(np.float32)[:, None]
+            for unit in self._units:
+                _, wet = unit.process(silence, "none", 0.0, 0.75, self._bpm, return_wet_separate=True)
+                part += wet * fade
+            self._pos += n
+
+
+class SourceTap:
+    """Remembers recent source frames, so the direct path and the stretcher can read the
+    same song at different points and hand over without a gap."""
+
+    KEEP = 24000    # 0.5 s behind the slowest reader
+    ROOM = KEEP * 6
+
+    def __init__(self):
+        self._data = np.zeros((self.ROOM, CHANNELS), dtype=np.float32)
+        self.clear()
+
+    def clear(self) -> None:
+        self.start = self.end = self._low = 0
+
+    def read(self, cursor: int, n: int, read_raw: Callable[[int], np.ndarray]) -> np.ndarray:
+        missing = cursor + n - self.end
+        if missing > 0:
+            fresh = read_raw(missing)
+            if len(fresh):
+                self._append(fresh)
+        return self.slice(cursor, cursor + n)
+
+    def slice(self, a: int, b: int) -> np.ndarray:
+        """The frames from a to b that are known. A view: use it before reading again."""
+        return self._data[max(0, a - self.start): max(0, min(b, self.end) - self.start)]
+
+    def _append(self, fresh: np.ndarray) -> None:
+        if self.end - self.start + len(fresh) > len(self._data):
+            kept = self._data[max(0, self._low - self.start): self.end - self.start].copy()
+            if len(kept) + len(fresh) > len(self._data):
+                self._data = np.zeros((2 * (len(kept) + len(fresh)), CHANNELS), dtype=np.float32)
+            self._data[: len(kept)] = kept
+            self.start = self.end - len(kept)
+        at = self.end - self.start
+        self._data[at: at + len(fresh)] = fresh
+        self.end += len(fresh)
+
+    def trim(self, cursor: int) -> None:
+        self._low = max(self._low, cursor - self.KEEP)
 
 
 class DeckDSP:
@@ -1907,10 +2009,127 @@ class DeckDSP:
         self._stretcher_active = False
         self._entry_fade_total = 0
         self._entry_fade_pos = 0
+        self._tap = SourceTap()
+        self._fed = 0               # next source frame for the stretcher
+        self._cursor = 0            # next source frame of the direct path
+        self._direct_mix = 0.0      # 0 = processed, 1 = straight from the source
+        self.last_wet: np.ndarray | None = None     # part of the last block that is after the fader
+        self._bpm = 120.0
+        self._heard = np.zeros(0, dtype=np.float32)
+        self._idle_frames = 0       # how long the chain has had nothing to do
+        self._key_home = False      # returning to the song's own key
 
     @property
     def stretcher_latency_sec(self) -> float:
-        return self.stretcher.latency_sec if self._stretcher_active else 0.0
+        if self._direct_mix > 0.5:
+            return (self._tap.end - self._cursor) / float(self.rate)
+        return self.stretcher.latency_sec + (self._tap.end - self._fed) / float(self.rate) if self._stretcher_active else 0.0
+
+    # ── Key matching ──
+    # The incoming song is moved to a key that goes with the outgoing one, and after the
+    # transition it slides back to its own, too slowly to be noticed.
+
+    KEY_HOME_SEC_PER_SEMITONE = 12.0
+
+    def set_key_shift(self, semitones: float) -> None:
+        self._key_home = False
+        self.stretcher.set_semitones(semitones)
+
+    def release_key(self) -> None:
+        self._key_home = self.stretcher.semitones != 0.0
+
+    def _step_key(self, n: int) -> None:
+        now = self.stretcher.semitones
+        step = n / (self.KEY_HOME_SEC_PER_SEMITONE * self.rate)
+        self.stretcher.set_semitones(0.0 if abs(now) <= step else now - math.copysign(step, now))
+        self._key_home = self.stretcher.semitones != 0.0
+
+    # ── Untouched playback ──
+    # Between transitions a song plays at its own speed. The stretcher changes the sound even
+    # at 100%, so then the source skips it. The EQ stays in the path: flat, it only turns the
+    # phase, and taking it in and out would be heard.
+
+    _DIRECT_FADE = 960
+    _DIRECT_AFTER = 24000
+    _WARMUP = 4096
+    _ALIGN = 4096
+
+    def _read_stretch(self, read_raw_fn):
+        def read(n: int) -> np.ndarray:
+            chunk = self._tap.read(self._fed, n, read_raw_fn)
+            self._fed += len(chunk)
+            return chunk
+        return read
+
+    def _read_direct(self, n: int, read_raw_fn) -> np.ndarray:
+        chunk = self._tap.read(self._cursor, n, read_raw_fn)
+        self._cursor += len(chunk)
+        if len(chunk) < n:
+            chunk = np.concatenate((chunk, np.zeros((n - len(chunk), CHANNELS), dtype=np.float32)))
+        return chunk
+
+    def _leave_direct(self, time_ratio: float, read) -> None:
+        """Start the stretcher a little earlier in the song, so it is settled at the current frame."""
+        warm = min(self._WARMUP, self._cursor - self._tap.start)
+        self._fed = self._cursor - warm
+        self.stretcher.prewarm(1.0, read, min_ready=SUB_BLOCK)
+        if warm > 0:
+            self.stretcher.pull(warm, read)
+        self.stretcher.set_time_ratio(time_ratio)
+
+    def _locate(self) -> int | None:
+        """The source frame that comes next, found by comparing what was heard with the source.
+
+        The stretcher's own count drifts by some milliseconds over a tempo ramp."""
+        heard = self._heard
+        n, slack = len(heard), 960
+        guess = self._fed - int(round(self.stretcher.latency_sec * self.rate)) - n
+        lo = max(self._tap.start, guess - slack)
+        part = self._tap.slice(lo, guess + slack + n)
+        if n < self._ALIGN or len(part) < n:
+            return None
+        source = part.mean(axis=1)
+        size = len(source)
+        corr = np.fft.irfft(np.fft.rfft(source, size) * np.conj(np.fft.rfft(heard, size)), size)[: size - n + 1]
+        energy = np.cumsum(np.concatenate(([0.0], source.astype(np.float64) ** 2)))
+        norm = np.sqrt(np.maximum((energy[n:] - energy[:-n])[: size - n + 1], 1e-9) * max(float(heard @ heard), 1e-9))
+        score = corr / norm
+        best = int(np.argmax(score))
+        return lo + best + n if score[best] > 0.6 else None
+
+    def _pull_source(self, n: int, time_ratio: float, read_raw_fn: Callable[[int], np.ndarray]) -> np.ndarray:
+        read = self._read_stretch(read_raw_fn)
+        if self._key_home:
+            self._step_key(n)
+        idle = abs(time_ratio - 1.0) < 1e-4 and self.stretcher.semitones == 0.0 and self.stretcher.available_lib
+        self._idle_frames = self._idle_frames + n if idle else 0
+        if self._direct_mix <= 0.0:
+            out = self.stretcher.pull(n, read)
+            self._tap.trim(self._fed)
+            if idle and self._idle_frames > self._DIRECT_AFTER - self._ALIGN:
+                self._heard = np.concatenate((self._heard, out.mean(axis=1)))[-self._ALIGN:]
+            elif len(self._heard):
+                self._heard = self._heard[:0]
+            if self._idle_frames >= self._DIRECT_AFTER:
+                cursor = self._locate()
+                if cursor is None:
+                    self._idle_frames = self._DIRECT_AFTER - self._ALIGN + 1    # quiet moment: try again soon
+                else:
+                    self._cursor = cursor
+                    self._heard = self._heard[:0]
+                    self._direct_mix = 1e-6     # both paths run side by side from the next block on
+            return out
+        if self._direct_mix >= 1.0:
+            if idle:
+                self._tap.trim(self._cursor)
+                return self._read_direct(n, read_raw_fn)
+            self._leave_direct(time_ratio, read)
+        dry = self._read_direct(n, read_raw_fn)
+        end = clamp(self._direct_mix + (n if idle else -n) / float(self._DIRECT_FADE), 0.0, 1.0)
+        u = np.linspace(self._direct_mix, end, n + 1, dtype=np.float32)[1:, None]
+        w = u * u * (3.0 - 2.0 * u)
+        self._direct_mix = end
+        return self.stretcher.pull(n, read) * (1.0 - w) + dry * w
 
     def arm_entry_fade(self, fade_ms: float = DECK_B_ENTRY_FADE_MS) -> None:
         """Arm an anti-pop raised-cosine entry micro-fade (e.g. 8 ms when opening Deck B at t=0.0)."""
@@ -1928,6 +2147,7 @@ class DeckDSP:
         eq_gains: tuple[float, float, float] = (1.0, 1.0, 1.0),
         filter_y: float = 0.5,
         entry_fade_ms: float = 0.0,
+        key_shift: float = 0.0,
     ) -> int:
         """Pre-warm RubberBand at initial_ratio (discarding exact getStartDelay() samples) & align smoothers."""
         self.beat_loop.reset()
@@ -1937,12 +2157,18 @@ class DeckDSP:
         self.special_2.reset()
         self.vol_smoother.reset(initial_gain)
         self.arm_entry_fade(entry_fade_ms)
-        dropped = self.stretcher.prewarm(initial_ratio, read_raw_fn, min_ready=SUB_BLOCK)
+        self._tap.clear()
+        self._fed = self._cursor = self._idle_frames = 0
+        self._direct_mix = 0.0
+        self.stretcher.reset(initial_ratio=initial_ratio)
+        self.set_key_shift(key_shift)
+        dropped = self.stretcher.prewarm(initial_ratio, self._read_stretch(read_raw_fn), min_ready=SUB_BLOCK)
         self._stretcher_active = True
         return dropped
 
     def reset(self, initial_gain: float = 1.0, initial_ratio: float = 1.0) -> None:
         self.stretcher.reset(initial_ratio=initial_ratio)
+        self.set_key_shift(0.0)
         self.beat_loop.reset()
         self.eq.reset()
         self.flt.reset()
@@ -1952,9 +2178,23 @@ class DeckDSP:
         self._stretcher_active = False
         self._entry_fade_total = 0
         self._entry_fade_pos = 0
+        self._tap.clear()
+        self._fed = self._cursor = self._idle_frames = 0
+        self._direct_mix = 0.0
 
     def close(self) -> None:
         self.stretcher.close()
+
+    def take_tail(self) -> WetTail | None:
+        """Hand over the effects that still ring, leaving clean ones in their place."""
+        units = [u for u in (self.special, self.special_2) if u.tail_active]
+        if not units:
+            return None
+        if self.special in units:
+            self.special = SpecialFXUnit(self.rate, noise_seed=2026)
+        if self.special_2 in units:
+            self.special_2 = SpecialFXUnit(self.rate, noise_seed=2027)
+        return WetTail(units, self._bpm)
 
     def _apply_entry_fade(self, block: np.ndarray) -> np.ndarray:
         if self._entry_fade_pos >= self._entry_fade_total or self._entry_fade_total <= 0:
@@ -1993,12 +2233,14 @@ class DeckDSP:
     ) -> np.ndarray:
         # 1. Continuous Time-Stretcher Pitch-Lock + 2. Beat Loop Buffer (freezes upstream stretcher while looping!)
         self._stretcher_active = True
+        self.last_wet = None
+        self._bpm = bpm
         self.stretcher.set_time_ratio(time_ratio)
         lg_apply = abs(loudness_gain - 1.0) > 1e-3
         lg_f32 = np.float32(loudness_gain)
 
         def _pull_stretched(k: int) -> np.ndarray:
-            pulled = self.stretcher.pull(k, read_raw_fn)
+            pulled = self._pull_source(k, time_ratio, read_raw_fn)
             return (pulled * lg_f32) if lg_apply else pulled
 
         block = self.beat_loop.pull_process(n_frames, _pull_stretched, loop_beats, bpm, freeze_upstream=True)
@@ -2029,11 +2271,7 @@ class DeckDSP:
         gain_vec = self.vol_smoother.step_scalar(float(target_gain), n_frames).astype(np.float32)[:, None]
 
         # Pre-fader / post-gate wet tail bus for Echo, Delay & Reverb (especially *_cut_end true wet tails!)
-        uses_wet_tail_bus = (
-            fx_type in _WET_TAIL_FX_TYPES
-            or self.special._echo_tail_energy > 1e-4
-            or self.special._rev_tail_energy > 1e-4
-        )
+        uses_wet_tail_bus = fx_type in _WET_TAIL_FX_TYPES or self.special.tail_active
         if uses_wet_tail_bus:
             dry_proc, wet_tail = self.special.process(
                 block,
@@ -2048,20 +2286,22 @@ class DeckDSP:
             )
             stage1_out = dry_proc * gain_vec + wet_tail
             if not fx2_active:
+                self.last_wet = wet_tail
                 return self._apply_entry_fade(stage1_out)
             # FX 1 already applied fader to dry while preserving wet tail -> feed serial FX 2 directly!
-            stage2_out = self.special_2.process(
+            stage2_out, wet_2 = self.special_2.process(
                 stage1_out,
                 fx2_type,
                 fx2_amt,
                 fx2_par,
                 bpm,
-                return_wet_separate=False,
+                return_wet_separate=True,
                 send_gate_vec=None,
                 auto_brake_timing=True,
                 beat_phase=beat_phase,
             )
-            return self._apply_entry_fade(stage2_out)
+            self.last_wet = wet_2
+            return self._apply_entry_fade(stage2_out + wet_2)
 
         block = self.special.process(
             block,
@@ -2077,11 +2317,7 @@ class DeckDSP:
         if not fx2_active:
             return self._apply_entry_fade(block * gain_vec)
 
-        uses_wet_tail_bus_2 = (
-            fx2_type in _WET_TAIL_FX_TYPES
-            or self.special_2._echo_tail_energy > 1e-4
-            or self.special_2._rev_tail_energy > 1e-4
-        )
+        uses_wet_tail_bus_2 = fx2_type in _WET_TAIL_FX_TYPES or self.special_2.tail_active
         if uses_wet_tail_bus_2:
             dry_proc_2, wet_tail_2 = self.special_2.process(
                 block,
@@ -2094,6 +2330,7 @@ class DeckDSP:
                 auto_brake_timing=True,
                 beat_phase=beat_phase,
             )
+            self.last_wet = wet_tail_2
             return self._apply_entry_fade(dry_proc_2 * gain_vec + wet_tail_2)
 
         block = self.special_2.process(
@@ -2383,6 +2620,16 @@ class MemoryDeckSource:
 
 # ── Dual-Deck Engine (Playlist Mode + Live DJ Deck + Live Loop Preview) ──────
 
+def deck_gain_db(meta: dict[str, Any]) -> float:
+    """Level matching, as in the normal player: mostly down, never a big boost."""
+    return clamp(float(meta.get("gainDb") or 0.0), -14.0, 3.0)
+
+
+def volume_to_gain(volume: float) -> float:
+    """The volume curve of mpv, so the slider sounds the same with and without Mix."""
+    return clamp(float(volume), 0.0, 1.0) ** 3
+
+
 class DualDeckEngine:
     """Master Dual-Deck DSP Engine driving seamless DJ transitions, Live Remixing & Loop Preview."""
 
@@ -2413,6 +2660,13 @@ class DualDeckEngine:
         self._preview_generation = 0
         self._arm_token = None
         self._repeat_one = False
+        self.normalize = True       # "Level the volume" of the app
+        self._tail: np.ndarray | None = None    # last moment of a song that was skipped, fading out
+        self.style: str | None = None     # taste for automatic transitions, see MIX_STYLES
+        self._plan_metas: dict[str, dict[str, Any]] = {}
+        self._fx_tail: WetTail | None = None
+        self._pv_tail: WetTail | None = None
+        self._auto_cache: dict[tuple[str, str], tuple[Any, dict[str, Any]]] = {}
         self._mode = "idle"  # "idle" | "playlist" | "preview"
         self._paused = False
         self._volume = 0.85
@@ -2517,11 +2771,12 @@ class DualDeckEngine:
         return max(0.0, self._src_a.position_sec - out_lat - rb_lat)
 
     def refresh_track_meta(self, video_id: str, meta: dict[str, Any]) -> dict[str, Any]:
-        """Hot-apply a corrected BPM/beatgrid or completed v5 analysis to loaded decks & live preview."""
+        """Hot-apply a corrected BPM/beatgrid or completed analysis to loaded decks & live preview."""
         if not video_id or not isinstance(meta, dict):
             return {"ok": False, "updated": 0}
         keys = (
             "bpm", "beats", "downbeats", "downbeatIndex", "manualBpm", "camelot", "gainDb",
+            "introProfile", "outroProfile", "edges", "keyConfidence",
             "energyAvg", "energyIn", "energyOut", "firstActiveSec", "lastActiveSec",
             "defaultInCue", "defaultOutCue", "outroStartSec", "dropSec", "introEndSec",
             "energyProfilePerBar", "vocalPresencePerBar", "phraseBoundaries", "schemaVersion",
@@ -2531,6 +2786,7 @@ class DualDeckEngine:
         updated = 0
         preview_hit = False
         with self._lock:
+            self._plan_metas.pop(video_id, None)
             for attr in ("_meta_a", "_meta_b", "_pv_meta_a", "_pv_meta_b"):
                 cur = getattr(self, attr, None)
                 if isinstance(cur, dict) and str(cur.get("videoId") or "") == video_id:
@@ -2540,6 +2796,15 @@ class DualDeckEngine:
                     updated += 1
                     if attr.startswith("_pv_"):
                         preview_hit = True
+            # A new per-bar contour can change the exit even if the edge
+            # summaries, tempo and beat count have stayed the same.
+            if updated:
+                self._auto_cache.clear()
+            # Deck B was cued with a guess. Cue it again while there is still time.
+            if self._armed_index >= 0 and not self._in_transition and not preview_hit and updated and self._src_a:
+                left = self._next_mix_info_locked()[0] - self._src_a.position_sec
+                if left > 2.0:
+                    self._discard_b()
             pv_trans = dict(self._pv_trans) if (preview_hit and self._mode == "preview") else None
         if pv_trans is not None:
             self.update_preview(pv_trans)
@@ -2585,6 +2850,7 @@ class DualDeckEngine:
         self._in_transition = self._mix_now_requested = False
 
     def _close_decks(self) -> None:
+        self._fx_tail = None
         if self._src_a:
             self._src_a.close()
             self._src_a = None
@@ -2612,10 +2878,46 @@ class DualDeckEngine:
         saved = self._transitions.get(self._pair_key(fa, fb))
         if saved:
             migrated = migrate_transition(saved)
-            if migrated:
+            # An automatic one is worked out again: the taste or the analysis may have changed.
+            if migrated and migrated["mode"] != "auto":
                 return migrated
-        # On-the-fly Auto fallback (e.g., Shuffle or manual queue reordering!)
-        return default_transition(fa, fb, meta_a, meta_b)
+        # On-the-fly Auto fallback. The audio loop asks for this on every block.
+        def stamp(meta):
+            return (meta.get("schemaVersion"), meta.get("isFallback"), meta.get("bpm"), meta.get("camelot"),
+                    meta.get("duration"), meta.get("firstActiveSec"), meta.get("lastActiveSec"), meta.get("defaultInCue"),
+                    meta.get("introProfile"), meta.get("outroProfile"), meta.get("gainDb"),
+                    bool(meta.get("edges")), len(meta.get("downbeats") or ()),
+                    len(meta.get("energyProfilePerBar") or ()))
+
+        key, state = (fa, fb), (stamp(meta_a), stamp(meta_b))
+        hit = self._auto_cache.get(key)
+        if hit is None or hit[0] != state:
+            if len(self._auto_cache) > 64:
+                self._auto_cache.clear()
+            hit = self._auto_cache[key] = (state, default_transition(fa, fb, meta_a, meta_b, style=self.style))
+        return hit[1]
+
+    def _plan_meta(self, video_id: str) -> dict[str, Any]:
+        """The whole analysis of a song that is not loaded yet. A summary has neither the beat grid
+        nor the edge maps, so it would announce one exit and play another."""
+        meta = self._plan_metas.get(video_id)
+        if meta is None:
+            meta = self.analyzer.store.get(video_id, include_waveform=False)
+            if meta is None:
+                return {}
+            if len(self._plan_metas) > 16:
+                self._plan_metas.clear()
+            self._plan_metas[video_id] = meta
+        return meta
+
+    def set_style(self, style: str) -> None:
+        with self._lock:
+            if style == self.style:
+                return
+            self.style = style
+            self._auto_cache.clear()
+            if not self._in_transition:
+                self._discard_b()
 
     def _prefetch_ahead(self, start_idx: int) -> None:
         # Always prioritize analyzing currently playing track (prio 0) + next 2 tracks (prio 1)!
@@ -2634,6 +2936,9 @@ class DualDeckEngine:
     def set_volume(self, volume: float) -> None:
         with self._lock:
             self._volume = clamp(float(volume), 0.0, 1.0)
+
+    def _level_db(self, meta: dict[str, Any]) -> float:
+        return deck_gain_db(meta) if self.normalize else 0.0
 
     def set_muted(self, muted: bool) -> None:
         with self._lock:
@@ -2723,8 +3028,12 @@ class DualDeckEngine:
             def identity(row):
                 return row.get("uid") or row["videoId"]
 
-            if identity(tracks[idx]) != identity(self._tracks[old]):
-                return {"ok": False}
+            playing = identity(self._tracks[old])
+            if identity(tracks[idx]) != playing:
+                # The caller was a moment behind (a transition just ended). What sounds is right.
+                idx = next((i for i, row in enumerate(tracks) if identity(row) == playing), -1)
+                if idx < 0:
+                    return {"ok": False}
             old_next = identity(self._tracks[old + 1]) if old + 1 < len(self._tracks) else ""
             new_next = identity(tracks[idx + 1]) if idx + 1 < len(tracks) else ""
             self._tracks = [dict(t) for t in tracks]
@@ -2756,7 +3065,10 @@ class DualDeckEngine:
         paused: bool = False,
         session=None,
         repeat_one=None,
+        keep: bool = False,
     ) -> dict[str, Any]:
+        """Play a queue from a song. With `keep`, what is playing goes on until the new song is
+        ready, and a song that is already coming in through a transition is not started again."""
         if generation is None:
             generation = self.reserve_transport()
         if not tracks:
@@ -2765,6 +3077,12 @@ class DualDeckEngine:
         track = tracks[idx]
         vid = str(track.get("videoId") or "")
         local_path = track.get("localPath") or track.get("path")
+        with self._lock:
+            before = self._playing_identity_locked()
+        if keep and start_sec <= 0.0:
+            result = self._take_over(tracks, idx, transitions, generation, session, repeat_one, paused, None)
+            if result:
+                return result
 
         audio_path = self.cache.ensure(vid, local_path, timeout=90.0)
         if not self._current(generation):
@@ -2776,10 +3094,18 @@ class DualDeckEngine:
         src_a_new = StreamDeckSource(audio_path, start_sec=start_sec, rate=SAMPLE_RATE)
         src_a_new.prebuffer(min_sec=0.15, timeout=2.0)
 
+        if keep and start_sec <= 0.0:
+            # The old queue may have moved on by itself while this song was loading.
+            result = self._take_over(tracks, idx, transitions, generation, session, repeat_one, paused, before)
+            if result:
+                src_a_new.close()
+                return result
+
         with self._lock:
             if not self._current(generation):
                 src_a_new.close()
                 raise RuntimeError("superseded")
+            tail = self._capture_tail_locked()
             self._close_decks()
             if session is not None:
                 self._session = session
@@ -2795,7 +3121,7 @@ class DualDeckEngine:
             self._current_index = idx
             self._skip_transition_for_idx = -1
             self._meta_a = meta
-            self._deck_a_gain_db = float(meta.get("gainDb") or 0.0)
+            self._deck_a_gain_db = self._level_db(meta)
             init_ratio_a = clamp(1.0 / max(0.70, self._live_tempo_scale), 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
             init_eq_a = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
             init_flt_a = clamp(0.5 + 0.5 * self._live_filter, 0.0, 1.0)
@@ -2812,23 +3138,119 @@ class DualDeckEngine:
             self._mode = "playlist"
             self._paused = paused if self._pause_override is None else self._pause_override
             session = self._session
-            if self._out is not None:
+            self._tail = None if self._paused else tail
+            if self._out is not None and tail is None:
                 self._out.flush()
             self._wake_event.set()
 
         self._prefetch_ahead(idx)
+        self._emit({"event": "transitionState", "session": session, "active": False, "progress": 0.0})
         self._emit({
             "event": "trackChanged",
             "session": session,
             "playlistId": playlist_id,
             "index": idx,
             "videoId": vid,
+            "uid": track.get("uid"),
             "position": round(max(0.0, float(start_sec)), 3),
             "duration": float(meta.get("duration") or track.get("duration") or 0.0),
             "bpm": meta.get("bpm"),
             "camelot": meta.get("camelot"),
         })
         return {"ok": True, "index": idx, "videoId": vid, "position": round(max(0.0, float(start_sec)), 3), "duration": meta.get("duration", 0.0)}
+
+    @staticmethod
+    def _identity(row: dict[str, Any]) -> str:
+        return str(row.get("uid") or row.get("videoId") or "")
+
+    def _playing_identity_locked(self) -> str:
+        if self._mode != "playlist" or self._src_a is None or not 0 <= self._current_index < len(self._tracks):
+            return ""
+        return self._identity(self._tracks[self._current_index])
+
+    def _capture_tail_locked(self) -> np.ndarray | None:
+        """The next 0.12 s of what is playing, fading out, so a skip never clicks or leaves a hole."""
+        if self._mode != "playlist" or self._paused or self._src_a is None or self._src_a.eof:
+            return None
+        dsp = self._deck_a_dsp
+        n = int(0.12 * SAMPLE_RATE) // SUB_BLOCK * SUB_BLOCK
+        eq = (dsp.eq._sm_low.state, dsp.eq._sm_mid.state, dsp.eq._sm_high.state)
+        ratio = 1.0 / max(0.5, self._cur_playback_rate or 1.0)
+        gain = 10.0 ** (self._deck_a_gain_db / 20.0)
+        level = float(dsp.vol_smoother.state)
+        blocks = [
+            dsp.pull_and_process(SUB_BLOCK, self._src_a.read, ratio, gain, level, eq,
+                                 0.5 * (float(dsp.flt._sm_d.state) + 1.0))
+            for _ in range(n // SUB_BLOCK)
+        ]
+        fade = 0.5 * (1.0 + np.cos(np.pi * np.arange(n, dtype=np.float32) / n))
+        return np.vstack(blocks) * fade.astype(np.float32)[:, None]
+
+    def _take_over(self, tracks, idx, transitions, generation, session, repeat_one, paused, before):
+        """Adopt a new queue without restarting a song that is already sounding.
+
+        `before` is None when the request arrives: only a song coming in through a transition
+        counts. Later it is what was playing then: a song reached on its own also counts.
+        """
+        with self._lock:
+            if not self._current(generation) or not self._playing_identity_locked():
+                return None
+            target = self._identity(tracks[idx])
+            nxt = self._current_index + 1
+            coming = self._in_transition and self._src_b is not None and nxt < len(self._tracks) \
+                and self._identity(self._tracks[nxt]) == target
+            arrived = before is not None and before != target and self._playing_identity_locked() == target
+            if not coming and not arrived:
+                return None
+            tail = None
+            speed = 1.0
+            if coming:
+                tail = self._capture_tail_locked()
+                cfg = self._trans_cfg
+                _ra, ratio_b, _bpm, _sync, _ = self.compute_beatmatch_state(
+                    float(self._meta_a.get("bpm") or 120.0), float(self._meta_b.get("bpm") or 120.0),
+                    self._trans_elapsed_samples / float(max(1, self._trans_total_samples)),
+                    str(cfg.get("beatmatch_mode") or "ramp"),
+                    float(cfg.get("speed_override_a", 1.0)), float(cfg.get("speed_override_b", 1.0)), 1.0)
+                speed = 1.0 / max(0.5, ratio_b)
+            if session is not None:
+                self._session = session
+            if repeat_one is not None:
+                self._repeat_one = repeat_one
+            self._tracks = [dict(t) for t in tracks]
+            if transitions is not None:
+                self.update_transitions(transitions, replace=True)
+            if coming:
+                events = self._promote_deck_b_locked(idx, speed, 1.0)
+                self._tail = tail
+            else:
+                self._current_index = idx
+                self._discard_b()
+                events = [{"event": "transitionState", "active": False, "progress": 1.0}, self._track_event_locked()]
+            self._paused = paused if self._pause_override is None else self._pause_override
+            position = self._audible_pos_a()
+            session = self._session
+            duration = float(self._meta_a.get("duration") or 0.0)
+            self._wake_event.set()
+        self._prefetch_ahead(idx)
+        for ev in events:
+            self._emit({**ev, "session": session})
+        return {"ok": True, "index": idx, "videoId": str(tracks[idx].get("videoId") or ""),
+                "position": round(position, 3), "duration": duration}
+
+    def _track_event_locked(self) -> dict[str, Any]:
+        track = self._tracks[self._current_index]
+        return {
+            "event": "trackChanged",
+            "playlistId": self._playlist_id,
+            "index": self._current_index,
+            "videoId": str(track.get("videoId") or ""),
+            "uid": track.get("uid"),
+            "position": round(self._audible_pos_a(), 3),
+            "duration": float(self._meta_a.get("duration") or 0.0),
+            "bpm": self._meta_a.get("bpm"),
+            "camelot": self._meta_a.get("camelot"),
+        }
 
     def pause(self) -> None:
         with self._lock:
@@ -2869,7 +3291,7 @@ class DualDeckEngine:
         next_idx = self._current_index + 1
         next_vid = str(self._tracks[next_idx].get("videoId") or "")
         meta_b_est = self._meta_b if (self._armed_index == next_idx or self._in_transition) else (
-            self.analyzer.store.get_summary(next_vid) or {}
+            self._plan_meta(next_vid)
         )
         tr = self._trans_cfg if self._in_transition else self._transition_for(self._current_index, next_idx, self._meta_a, meta_b_est)
         if is_bypass_transition(tr):
@@ -2907,11 +3329,10 @@ class DualDeckEngine:
         speed_b_pv = clamp(float(self._pv_trans.get("speed_override_b", self._pv_trans.get("speedB", 1.0))), 0.75, 1.30)
         bm_mode = str(self._pv_trans.get("beatmatch_mode") or ("ramp" if self._pv_trans.get("beatmatch", True) else "off"))
         bars_raw = int(self._pv_trans.get("bars") if self._pv_trans.get("bars") is not None else 8)
-        bars_vis = max(1, bars_raw)
+        bars_vis = bars_raw if bars_raw > 0 and tr > 0 else 2      # the editor draws 2 bars around a cut
         bar_a = (60.0 / max(bpm_a * speed_a_pv, 40.0)) * 4.0
-        bar_b = (60.0 / max(bpm_b * speed_b_pv, 40.0)) * 4.0
         trans_a_vis = max(0.5, bars_vis * bar_a)
-        trans_b_vis = max(0.5, bars_vis * bar_b) if bm_mode != "off" else trans_a_vis
+        trans_b_vis = max(0.5, bars_vis * self._preview_bar_b(bpm_a, bpm_b, bm_mode, speed_a_pv, speed_b_pv))
 
         if ph < pre:
             p_name = "preroll"
@@ -2923,7 +3344,11 @@ class DualDeckEngine:
             p_name = "transition"
             tp = (ph - pre) / float(max(1, tr))
             phase_prog = tp
-            timeline_t = tp
+            # The waveform is drawn in beats. While the tempo ramps, beats do not advance
+            # evenly in time, and the playhead has to follow them.
+            tr_sec = tr / float(SAMPLE_RATE)
+            beats = [self.compute_beat_phase(bpm_a, bpm_b, x, tr_sec, bm_mode, speed_a_pv, speed_b_pv) for x in (tp, 1.0)]
+            timeline_t = beats[0] / max(1e-6, beats[1])
         else:
             p_name = "postroll"
             tp = 1.0
@@ -2988,7 +3413,7 @@ class DualDeckEngine:
             next_local = next_track.get("localPath") or next_track.get("path")
             with self._lock:
                 meta_b_hint = self._meta_b if self._armed_index == (cur_idx + 1) else (
-                    self.analyzer.store.get_summary(next_vid) or {}
+                    self._plan_meta(next_vid)
                 )
                 tr_cand = self._transition_for(cur_idx, cur_idx + 1, meta_a, meta_b_hint)
             if not is_bypass_transition(tr_cand):
@@ -3101,6 +3526,7 @@ class DualDeckEngine:
 
         ev_trans: dict | None = None
         with self._lock:
+            self._fx_tail = None
             if not self._current(generation) or self._mode != "playlist" or self._current_index != cur_idx or self._tracks != tracks_snap:
                 src_a_new.close()
                 if src_b_new:
@@ -3144,10 +3570,11 @@ class DualDeckEngine:
                 self._deck_b_dsp.prewarm(
                     src_b_new.read, initial_ratio=rb_s, initial_gain=float(st_p["gainB"]),
                     eq_gains=eq_b_s, filter_y=flt_b_s, entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
+                    key_shift=float(trans_cfg.get("key_shift_b") or 0.0),
                 )
                 self._src_b = src_b_new
                 self._meta_b = meta_b
-                self._deck_b_gain_db = float(meta_b.get("gainDb") or 0.0)
+                self._deck_b_gain_db = self._level_db(meta_b)
                 self._armed_index = cur_idx + 1
                 self._arming_index = -1
                 self._armed_in_cue = self._in_cue(trans_cfg)
@@ -3196,10 +3623,11 @@ class DualDeckEngine:
                     self._deck_b_dsp.prewarm(
                         src_b_new.read, initial_ratio=rb0_p, initial_gain=float(st0_p["gainB"]),
                         eq_gains=eq_b_p, filter_y=flt_b_p, entry_fade_ms=entry_ms_p,
+                        key_shift=float(trans_cfg.get("key_shift_b") or 0.0),
                     )
                     self._src_b = src_b_new
                     self._meta_b = meta_b
-                    self._deck_b_gain_db = float(meta_b.get("gainDb") or 0.0)
+                    self._deck_b_gain_db = self._level_db(meta_b)
                     self._armed_index = cur_idx + 1
                     self._arming_index = -1
                     self._armed_in_cue = self._in_cue(trans_cfg)
@@ -3228,7 +3656,7 @@ class DualDeckEngine:
             "deckBPosition": round(pos_b_sec, 3) if enter_trans else 0.0,
         }
 
-    def next_track(self, generation=None) -> dict[str, Any]:
+    def next_track(self, generation=None, keep: bool = True) -> dict[str, Any]:
         with self._lock:
             if generation is None:
                 generation = self.reserve_transport()
@@ -3244,7 +3672,7 @@ class DualDeckEngine:
             pl_id = self._playlist_id
             tracks = list(self._tracks)
             transitions = list(self._transitions.values())
-        return self.play_queue(pl_id, tracks, nxt, transitions, start_sec=0.0, generation=generation)
+        return self.play_queue(pl_id, tracks, nxt, transitions, start_sec=0.0, generation=generation, keep=keep)
 
     def previous_track(self, generation=None) -> dict[str, Any]:
         with self._lock:
@@ -3308,6 +3736,14 @@ class DualDeckEngine:
 
     # ── Live Loop Preview API ────────────────────────────────────────────────
 
+    @staticmethod
+    def _preview_bar_b(bpm_a: float, bpm_b: float, mode: str, speed_a: float, speed_b: float) -> float:
+        """Seconds of the incoming song in one bar of the mix, as the editor draws it: its own
+        bar (counted in half or double time when that is how it is matched), or as much as
+        plays during a bar of the outgoing song when the two are not synchronized."""
+        a, b, rel, _ = effective_bpm_with_multiplier(max(40.0, bpm_a * speed_a), max(40.0, bpm_b * speed_b))
+        return 240.0 / (b if mode != "off" and rel <= AUTO_BEATMATCH_MAX_DIFF else a)
+
     def _compute_preview_timings(self, tr: dict[str, Any], meta_a: dict, meta_b: dict) -> tuple[float, float, float, float, float]:
         trans = migrate_transition(tr) or tr
         bpm_a = float(meta_a.get("bpm") or 120.0)
@@ -3326,7 +3762,7 @@ class DualDeckEngine:
             trans_sec = 0.0
             max_pre = out_cue / max(0.5, speed_a)
             preroll = min(max_pre, 2.0 * bar_a)
-            postroll = max(1.0, 2.0 * bar_b)
+            postroll = 2.0 * bar_b
             return out_cue, in_cue, preroll, trans_sec, postroll
 
         bars = clamp_bars(int(trans.get("bars") if trans.get("bars") is not None else 8))
@@ -3334,11 +3770,14 @@ class DualDeckEngine:
         trans_sec = transition_duration_sec(bars, bpm_a, bpm_b, bm_mode, speed_a, speed_b)
         out_cue = self._out_cue(trans)
         in_cue = self._in_cue(trans)
+        # The editor shows half an overlap on each side. Play only what it shows, so the
+        # playhead is never waiting out of view.
+        around = min(2.0, 0.5 * bars) if bars > 0 else 2.0
         max_pre = out_cue / max(0.5, speed_a)
-        preroll = min(max_pre, 2.0 * bar_a)
+        preroll = min(max_pre, around * bar_a)
         if preroll < 0.35 and max_pre > 0.0:
-            preroll = max_pre
-        postroll = max(1.0, 2.0 * bar_b)
+            preroll = min(max_pre, 0.35)
+        postroll = around * self._preview_bar_b(bpm_a, bpm_b, bm_mode if bars > 0 else "off", speed_a, speed_b)
         return out_cue, in_cue, preroll, trans_sec, postroll
 
     def start_preview(
@@ -3357,7 +3796,7 @@ class DualDeckEngine:
         meta_a = self.analyzer.ensure_sync(from_video_id, from_local, include_waveform=False)
         meta_b = self.analyzer.ensure_sync(to_video_id, to_local, include_waveform=False)
 
-        tr = migrate_transition(transition) or default_transition(from_video_id, to_video_id, meta_a, meta_b)
+        tr = migrate_transition(transition) or default_transition(from_video_id, to_video_id, meta_a, meta_b, style=self.style)
         out_cue, in_cue, preroll, trans_sec, postroll = self._compute_preview_timings(tr, meta_a, meta_b)
 
         pad = 10.0
@@ -3453,8 +3892,10 @@ class DualDeckEngine:
             eq_gains=eq_b_0,
             filter_y=flt_b_0,
             entry_fade_ms=entry_ms_b,
+            key_shift=float(self._pv_trans.get("key_shift_b") or 0.0),
         )
         self._pv_phase_sample = 0
+        self._pv_tail = None
         self._pv_loop_stopped_a = False
         if clear_wrap:
             self._pv_has_wrapped = False
@@ -3610,6 +4051,7 @@ class DualDeckEngine:
                     eq_gains=eq_b_0,
                     filter_y=flt_y_b_0,
                     entry_fade_ms=entry_ms_b,
+                    key_shift=0.0 if bypass_tr else float(tr.get("key_shift_b") or 0.0),
                 )
 
                 with self._lock:
@@ -3621,7 +4063,7 @@ class DualDeckEngine:
                         self._deck_b_dsp = staged_dsp_b
                         staged_dsp_b = None
                         self._meta_b = meta_b
-                        self._deck_b_gain_db = float(meta_b.get("gainDb") or 0.0)
+                        self._deck_b_gain_db = self._level_db(meta_b)
                         self._armed_index = next_idx
                         self._armed_in_cue = in_cue
                     else:
@@ -3757,6 +4199,7 @@ class DualDeckEngine:
         live_filter_offset: float = 0.0,
         live_fx_pad: tuple[str, float, float] | None = None,
         pre_speed_a: float | None = None,
+        gain_db: tuple[float, float] | None = None,
     ) -> tuple[np.ndarray, float, float, float]:
         """Render one 512-sample block split into 64-sample vectorized sub-blocks.
 
@@ -3777,8 +4220,9 @@ class DualDeckEngine:
         en_b = float(meta_b.get("energyAvg") or 0.5)
         dur_a = float(meta_a.get("duration") or 180.0)
         dur_b = float(meta_b.get("duration") or 180.0)
-        lg_a = 10.0 ** (float(meta_a.get("gainDb") or 0.0) / 20.0)
-        lg_b = 10.0 ** (float(meta_b.get("gainDb") or 0.0) / 20.0)
+        db_a, db_b = gain_db or (deck_gain_db(meta_a), deck_gain_db(meta_b))
+        lg_a = 10.0 ** (db_a / 20.0)
+        lg_b = 10.0 ** (db_b / 20.0)
 
         out = np.empty((n_frames, CHANNELS), dtype=np.float32)
         rms_a_acc = 0.0
@@ -3871,7 +4315,9 @@ class DualDeckEngine:
                 s_idx = cur_samp + np.arange(sub, dtype=np.float64)
                 u_out = np.clip((s_idx - float(exit_start)) / float(max(1, total_samples - exit_start)), 0.0, 1.0)
                 ramp_out = (0.5 * (1.0 + np.cos(np.pi * u_out))).astype(np.float32)[:, None]
-                blk_a = blk_a * ramp_out
+                # Echoes and reverb are not cut with the song: WetTail lets them ring out.
+                wet_a = dsp_a.last_wet
+                blk_a = blk_a * ramp_out if wet_a is None else (blk_a - wet_a) * ramp_out + wet_a
 
             # Compute independent C1 S-curve soft_entry_beats duration (0.0 = bit-exact no-op!)
             soft_samples = 0
@@ -3980,6 +4426,8 @@ class DualDeckEngine:
         # Ensure Deck A loop is disarmed with zero bleed, and promote Deck B cleanly!
         self._deck_a_dsp.beat_loop.reset()
         self._deck_a_dsp, self._deck_b_dsp = self._deck_b_dsp, self._deck_a_dsp
+        self._deck_a_dsp.release_key()
+        self._fx_tail = self._deck_b_dsp.take_tail()
         self._deck_b_dsp.reset(initial_gain=0.0)
         self._meta_a = self._meta_b
         self._meta_b = {}
@@ -4001,26 +4449,16 @@ class DualDeckEngine:
             self._post_ramp_active = False
 
         self._prefetch_ahead(self._current_index)
-        vid_new = str(self._tracks[self._current_index].get("videoId") or "")
-        audible_pos = self._audible_pos_a()
-        return [
-            {"event": "transitionState", "active": False, "progress": 1.0},
-            {
-                "event": "trackChanged",
-                "playlistId": self._playlist_id,
-                "index": self._current_index,
-                "videoId": vid_new,
-                "position": round(audible_pos, 3),
-                "duration": float(self._meta_a.get("duration") or 0.0),
-                "bpm": self._meta_a.get("bpm"),
-                "camelot": self._meta_a.get("camelot"),
-            },
-        ]
+        return [{"event": "transitionState", "active": False, "progress": 1.0}, self._track_event_locked()]
 
     def _render_solo_a_frames_locked(self, n_frames: int) -> np.ndarray:
         """Render n_frames of solo Deck A playback with Live DJ overlay + smooth hold_a post-ramp."""
         if n_frames <= 0 or self._src_a is None:
             return np.zeros((0, CHANNELS), dtype=np.float32)
+        # The level is known only after the analysis: glide to it (4 dB/s) instead of jumping.
+        gap = self._level_db(self._meta_a) - self._deck_a_gain_db
+        step = 4.0 * n_frames / SAMPLE_RATE
+        self._deck_a_gain_db += clamp(gap, -step, step)
         lg_a = 10.0 ** (self._deck_a_gain_db / 20.0)
         bpm_a = float(self._meta_a.get("bpm") or 120.0)
         base_speed = 1.0
@@ -4048,6 +4486,10 @@ class DualDeckEngine:
                 sp_fx, sp_amt, sp_param, bpm_a * speed_total,
             )
             pos += sub
+        if self._fx_tail is not None:
+            self._fx_tail.add_to(blk)
+            if self._fx_tail.done:
+                self._fx_tail = None
         return blk
 
     @staticmethod
@@ -4128,6 +4570,7 @@ class DualDeckEngine:
             bpm_a, bpm_b, 0.0, bm_mode, spd_a, spd_b, self._live_tempo_scale
         )
         self._deck_b_dsp.stretcher.set_time_ratio(ratio_b_0)
+        self._deck_b_dsp.set_key_shift(float(self._trans_cfg.get("key_shift_b") or 0.0))
         if preset_overridden or not self._deck_b_dsp.stretcher.is_primed:
             eq_b_0 = (
                 st0["eqB"][0] * self._live_eq[0],
@@ -4165,7 +4608,7 @@ class DualDeckEngine:
         if not self._in_transition and has_next and self._skip_transition_for_idx != self._current_index:
             pos_a = max(0.0, self._src_a.position_sec - self._deck_a_dsp.stretcher_latency_sec)
             meta_b_est = self._meta_b if self._armed_index == next_idx else (
-                self.analyzer.store.get_summary(str(self._tracks[next_idx].get("videoId") or "")) or {}
+                self._plan_meta(str(self._tracks[next_idx].get("videoId") or ""))
             )
             tr_preview = self._transition_for(self._current_index, next_idx, self._meta_a, meta_b_est)
             bypass_pair = is_bypass_transition(tr_preview)
@@ -4229,6 +4672,7 @@ class DualDeckEngine:
                 live_filter_offset=self._live_filter,
                 live_fx_pad=live_pad if live_pad[0] != "none" else None,
                 pre_speed_a=self._trans_pre_speed_a,
+                gain_db=(self._deck_a_gain_db, self._deck_b_gain_db),
             )
             self._vu_a = 0.7 * self._vu_a + 0.3 * vu_a
             self._vu_b = 0.7 * self._vu_b + 0.3 * vu_b
@@ -4294,8 +4738,8 @@ class DualDeckEngine:
         total = max(BLOCK_SIZE, pre + tr + post)
         phase = self._pv_phase_sample
 
-        lg_a = 10.0 ** (float(self._pv_meta_a.get("gainDb") or 0.0) / 20.0)
-        lg_b = 10.0 ** (float(self._pv_meta_b.get("gainDb") or 0.0) / 20.0)
+        lg_a = 10.0 ** (self._level_db(self._pv_meta_a) / 20.0)
+        lg_b = 10.0 ** (self._level_db(self._pv_meta_b) / 20.0)
         speed_a_pv = clamp(float(self._pv_trans.get("speed_override_a", self._pv_trans.get("speedA", 1.0))), 0.75, 1.30)
         speed_b_pv = clamp(float(self._pv_trans.get("speed_override_b", self._pv_trans.get("speedB", 1.0))), 0.75, 1.30)
         ratio_pre = clamp(1.0 / speed_a_pv, 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
@@ -4338,13 +4782,16 @@ class DualDeckEngine:
                     elapsed,
                     tr,
                     take,
+                    gain_db=(self._level_db(self._pv_meta_a), self._level_db(self._pv_meta_b)),
                 )
                 blk[written: written + take] = part
             else:
                 # Post-roll: ensure Deck A loop never bleeds & Deck B plays smoothly (with hold_a 3s glide!)
                 if not self._pv_loop_stopped_a:
                     self._pv_dsp_a.beat_loop.reset()
+                    self._pv_tail = self._pv_dsp_a.take_tail()
                     self._pv_dsp_b.beat_loop.trigger_stop_fade(fade_to_silence=False)
+                    self._pv_dsp_b.release_key()
                     self._pv_loop_stopped_a = True
                 take = min(rem, max(1, total - cur_phase))
                 post_elapsed = max(0, cur_phase - (pre + tr))
@@ -4373,6 +4820,8 @@ class DualDeckEngine:
                         sub, self._pv_src_b.read, ratio_post, lg_b, 1.0, (1.0, 1.0, 1.0), 0.5, bpm=bpm_b,
                     )
                     pos += sub
+                if self._pv_tail is not None:
+                    self._pv_tail.add_to(blk[written:written + take])
 
             written += take
             cur_phase += take
@@ -4425,11 +4874,17 @@ class DualDeckEngine:
             with self._lock:
                 session = self._session
                 mode_snap = self._mode
-                master_gain = 0.0 if self._muted else self._volume
+                master_gain = 0.0 if self._muted else volume_to_gain(self._volume)
                 if mode_snap == "playlist":
                     block, events = self._step_playlist_locked()
                 elif mode_snap == "preview":
                     block, events = self._step_preview_locked()
+
+                if block is not None and mode_snap == "playlist" and self._tail is not None:
+                    n = min(len(block), len(self._tail))
+                    block = block.copy()
+                    block[:n] += self._tail[:n]
+                    self._tail = self._tail[n:] if n < len(self._tail) else None
 
                 if block is not None:
                     vl = min(1.0, math.sqrt(float(np.mean(block[:, 0] ** 2))) * 2.4 * master_gain)

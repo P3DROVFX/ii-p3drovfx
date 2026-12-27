@@ -1,4 +1,4 @@
-"""Asynchronous low-priority musical audio analyzer (SCHEMA_VERSION = 5) with SQLite WAL cache.
+"""Asynchronous low-priority musical audio analyzer (see SCHEMA_VERSION) with SQLite WAL cache.
 
 Computes and caches per `videoId` in `~/.cache/ii-p3drovfx/music-mix/analysis.db`:
 - `bpm`, `beats` (beatgrid), `downbeats` (beat 1 of each 4/4 bar) + `downbeatIndex`
@@ -7,6 +7,7 @@ Computes and caches per `videoId` in `~/.cache/ii-p3drovfx/music-mix/analysis.db
 - `energyProfilePerBar`: normalized [0..1] RMS per bar (total + low/mid/high) + `energyIn` / `energyOut`
 - `vocalPresencePerBar`: [0..1] lead vocal score per bar (300 Hz-3 kHz ratio + spectral stability)
 - `phraseBoundaries`: 4/8/16-bar section transitions (>20% RMS energy jump or spectral flux shift)
+- `introProfile` / `outroProfile`: local level, rhythm, bass, vocal likelihood and fade
 - `firstActiveSec` / `lastActiveSec`: trimmed silences (< -45 dBFS)
 
 Concurrency & Priority guarantee:
@@ -14,7 +15,7 @@ Concurrency & Priority guarantee:
   so background re-indexing NEVER competes with real-time Dual-Deck DSP audio.
 - Priority queue always puts currently playing track (prio 0) + next 2 tracks (prio 1)
   ahead of playlist batch re-indexing (prio 10).
-- `get_or_fast_fallback()` returns immediately (cached v5 -> legacy v4 -> safe fallback)
+- `get_or_fast_fallback()` returns immediately (cached v7 -> legacy -> safe fallback)
   while scheduling background upgrade so UI & playback never block.
 """
 
@@ -39,7 +40,7 @@ from scipy import signal
 from mix_cache import AUDIO_CACHE_DIR, CACHE_ROOT, AudioCache
 
 ANALYSIS_DB_PATH = CACHE_ROOT / "analysis.db"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 8
 SAMPLE_RATE = 22050
 WAVEFORM_FPS = 150.0  # ~150 samples/sec for crisp 3-band RGB waveforms & minimap
 SILENCE_DBFS = -45.0
@@ -141,8 +142,8 @@ def _detect_active_bounds_and_loudness(samples: np.ndarray, sr: int = SAMPLE_RAT
 
     Returns (first_active_sec, last_active_sec, loudness_db, gain_db, energy_avg).
     """
-    hop = max(1, int(sr * 0.05))  # 50 ms RMS windows
-    n_frames = max(1, len(samples) // hop)
+    hop = min(len(samples), max(1, int(sr * 0.05)))  # 50 ms RMS windows
+    n_frames = len(samples) // hop
     frames = samples[: n_frames * hop].reshape(n_frames, hop)
     rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
     dur = len(samples) / float(sr)
@@ -295,7 +296,9 @@ def _estimate_bpm(onset: np.ndarray, fps: float) -> float:
             if float(_ac_interp(4.0 * fl)[0]) > float(_ac_interp(4.0 * cl)[0]) * 1.25 and float(_ac_interp(fl)[0]) > 0.25:
                 best_bpm = fast_bpm
     # Genuine double-time promotion (e.g. 160-184 BPM DnB/fast EDM where every half-beat has full-strength kicks/snares)
-    elif 62.0 <= best_bpm <= 92.0 and (best_bpm * 2.0) <= max_bpm:
+    # Triplet testing above also visits 90..93 BPM. If it declined the
+    # triplet, still test for a real 180..186 BPM pulse.
+    if 62.0 <= best_bpm <= max_bpm / 2:
         cur_lag = np.array([(fps * 60.0) / best_bpm])
         dbl_lag = 0.5 * cur_lag
         ac_cur = float(_ac_interp(cur_lag)[0])
@@ -305,7 +308,7 @@ def _estimate_bpm(onset: np.ndarray, fps: float) -> float:
         peaks_per_sec = peaks_cnt / max(1.0, n / fps)
         if (
             ac_cur > 1e-6
-            and ac_dbl >= ac_cur * 0.72
+            and ac_dbl >= max(0.20, ac_cur * 0.72)
             and ac_dbl3 >= ac_cur * 0.65
             and peaks_per_sec >= (best_bpm / 60.0) * 1.85
         ):
@@ -508,6 +511,133 @@ def _compute_chroma_and_key(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple
     return best_camelot, best_name, confidence, chroma_norm, chroma_fps
 
 
+def _edge_profiles(samples: np.ndarray, bass: np.ndarray, onset: np.ndarray, flux: np.ndarray,
+                   vocal_ratio: np.ndarray, stability: np.ndarray, fps: float,
+                   first: float, last: float, sr: int = SAMPLE_RATE) -> dict:
+    """Measure the audible edges independently of the beat tracker (which can miss pickups)."""
+    size = min(len(samples), len(bass))
+    hop = min(round(sr * 0.25), size)
+
+    def rms(x):
+        frames = x[:size // hop * hop].reshape(-1, hop)
+        return np.sqrt(np.mean(frames * frames, axis=1))
+
+    # Compare short windows to the body of this recording, not to its loudest sample.
+    levels = rms(samples)
+    reference = max(0.01, float(np.percentile(levels, 80)))
+    start = min(len(levels) - 1, int(first * sr / hop))
+    stop = max(start + 1, min(len(levels), math.ceil(last * sr / hop)))
+    levels = levels[start:stop] / reference
+    lows = rms(bass)[start:stop] / reference
+    voice = vocal_ratio * (0.45 + 0.55 * stability)
+
+    # The pulse of a whole song survives a breakdown at either edge. Count
+    # distinct attacks in eight-second sections, ignoring low-level FFT noise.
+    peaks, _ = signal.find_peaks(onset[:len(flux)], distance=round(fps * 0.10), prominence=0.85)
+    peaks = peaks[flux[peaks] >= max(0.0001, 1.2 * float(np.median(flux)))]
+    sections = max(1, round((last - first) / 8))
+    counts, _ = np.histogram(peaks / fps, bins=sections, range=(first, max(first + 0.1, last)))
+    density = min(1.0, float(np.percentile(counts, 65)) * sections / (4.5 * max(1, last - first)))
+    bass_share = min(1.0, float(np.linalg.norm(lows)) / max(0.01, float(np.linalg.norm(levels))))
+
+    def profile(incoming):
+        # Work from the edge inward. A fade spans several windows, unlike a single
+        # gap between kicks. The last second matters more than an earlier chorus.
+        step = 1 if incoming else -1
+        env = levels[::step]
+        near = float(np.mean(env[:4]))
+        body = float(np.mean(env[:12]))
+        level = min(1.0, 0.6 * near + 0.4 * body)
+        fade = 0.0
+        if len(env) >= 16:
+            contour = np.array([np.mean(chunk) for chunk in np.array_split(env[:48], 4)])
+            rise = contour[-1] - contour[0]
+            consistency = max(0.0, rise) / max(0.01, np.abs(np.diff(contour)).sum())
+            fade = float(np.clip((rise - 0.10) / 0.55, 0, 1) * consistency)
+        low = min(1.0, float(np.mean(lows[::step][:12])) * 1.5)
+        lo = first if incoming else max(first, last - 4)
+        hi = min(last, first + 4) if incoming else last
+        sl = slice(int(lo * fps), max(int(lo * fps) + 1, round(hi * fps)))
+        attacks, _ = signal.find_peaks(onset[:len(flux)][sl], distance=round(fps * 0.10), prominence=0.85)
+        # The onset envelope is divided by its standard deviation. On a sustained
+        # tone even tiny FFT fluctuations can then look like a fast drum pattern.
+        local_flux = flux[sl]
+        threshold = max(0.0001, 1.20 * float(np.median(local_flux))) if local_flux.size else 0
+        hits = np.count_nonzero(local_flux[attacks] >= threshold)
+        motion = min(1.0, hits / (4 * max(1, hi - lo)))
+        v = voice[sl][::step]
+        vocal = max((float(np.mean(v[:n])) for n in (round(fps * 0.85), round(fps * 2.5)) if v.size), default=0)
+        vocal *= min(1.0, level * 3)
+        # A sustained note can be loud without driving a dance transition.
+        drive = (0.34 * level + 0.56 * motion + 0.10 * low) * (1 - 0.35 * fade)
+        # Time available before a quiet intro reaches the main section (or,
+        # in reverse, before a quiet outro would intrude into the last chorus).
+        span = min(last - first, 12.0)
+        if level < 0.4 and len(env) >= 3:
+            sustained = np.convolve(env[:48], np.ones(3) / 3, mode="valid")
+            full = np.flatnonzero(sustained >= 0.55)
+            if full.size:
+                span = (int(full[0]) + 1) * hop / sr
+        features = dict(level=level, motion=motion, bass=low, vocal=vocal, fade=fade, drive=drive,
+                        spanSec=span, bodyDensity=density, bodyBass=bass_share)
+        # A short wash of reverb after a beat is not a quiet movement. Measure
+        # the last sustained pulse separately so a fast successor can take it.
+        if not incoming and level < 0.45 and len(env) >= 12:
+            for offset in range(1, min(25, len(env) - 7)):
+                if np.mean(env[offset:offset + 8]) < 0.62:
+                    continue
+                tail = offset * hop / sr
+                right = (last - tail) * fps
+                hits = np.searchsorted(peaks, right) - np.searchsorted(peaks, right - 2 * fps)
+                if hits >= 5 and np.mean(env[:offset]) < 0.4:
+                    features.update(tailSec=tail, pulse=min(1.0, hits / 8))
+                break
+        return {k: round(float(val), 3) for k, val in features.items()}
+
+    return {"introProfile": profile(True), "outroProfile": profile(False)}
+
+
+EDGE_STEP = 0.25            # seconds per cell of the edge maps
+EDGE_INTRO_SEC = 40.0
+EDGE_OUTRO_SEC = 64.0
+
+
+def _edge_maps(lo_sig: np.ndarray, mid_sig: np.ndarray, hi_sig: np.ndarray, onset: np.ndarray, flux: np.ndarray,
+               vocal_ratio: np.ndarray, stability: np.ndarray, fps: float, first: float, last: float,
+               sr: int = SAMPLE_RATE) -> dict:
+    """What each end of the song sounds like, four times a second, for the transition planner.
+
+    Bands are absolute dBFS, so two songs can be compared and added. `hit` is the strength of
+    the attack in the cell and `voc` the vocal estimate, both from 0 to 100."""
+    hop = round(sr * EDGE_STEP)
+    cells = max(1, len(lo_sig) // hop)
+
+    def level(x):
+        frames = x[:cells * hop].reshape(cells, -1)
+        return np.maximum(-80, np.round(20 * np.log10(np.sqrt(np.mean(frames * frames, axis=1)) + 1e-6))).astype(int)
+
+    bands = {"lo": level(lo_sig), "mi": level(mid_sig), "hi": level(hi_sig)}
+    n = min(len(onset), len(flux), len(vocal_ratio), len(stability))
+    peaks, props = signal.find_peaks(onset[:n], distance=round(fps * 0.10), prominence=0.85)
+    keep = flux[peaks] >= max(0.0001, 1.2 * float(np.median(flux[:n])))
+    strength = props["prominences"][keep]
+    hit = np.zeros(cells)
+    if strength.size:
+        np.maximum.at(hit, np.minimum(cells - 1, (peaks[keep] / fps / EDGE_STEP).astype(int)),
+                      np.clip(strength / max(0.85, float(np.percentile(strength, 75))), 0, 1))
+    at = np.minimum(cells - 1, (np.arange(n) / fps / EDGE_STEP).astype(int))
+    voice = np.bincount(at, vocal_ratio[:n] * (0.45 + 0.55 * stability[:n]), cells) / np.maximum(1, np.bincount(at, minlength=cells))
+    bands["hit"] = np.round(hit * 100).astype(int)
+    bands["voc"] = np.round(np.clip(voice, 0, 1) * 100).astype(int)
+
+    def cut(start, stop):
+        i = max(0, min(cells - 1, int(start / EDGE_STEP)))
+        j = max(i + 1, min(cells, math.ceil(stop / EDGE_STEP)))
+        return {"start": round(i * EDGE_STEP, 3), **{k: v[i:j].tolist() for k, v in bands.items()}}
+
+    return {"step": EDGE_STEP, "intro": cut(first, first + EDGE_INTRO_SEC), "outro": cut(last - EDGE_OUTRO_SEC, last)}
+
+
 def _compute_bar_profiles_and_phrases(
     duration: float,
     samples: np.ndarray,
@@ -673,18 +803,11 @@ def _compute_bar_profiles_and_phrases(
                 best_sc = sc
                 drop_sec = float(bar_times[b])
 
-    # Default Cue In: first downbeat in first 25% with real RMS energy > 0.15 (trimmed of < -45 dBFS silence)
-    in_cue = first_active
-    for b, bt in enumerate(bar_times):
-        if bt < first_active - 0.1:
-            continue
-        if bt > duration * 0.25:
-            break
-        if e_tot[b] > 0.15:
-            in_cue = float(bt)
-            break
-    else:
-        in_cue = min(bar_times, key=lambda t: abs(t - first_active)) if bar_times else first_active
+    # Only discard confirmed silence. A soft pickup can precede both firstActiveSec
+    # and the first tracked beat by many seconds. Leave 100 ms of headroom.
+    head = samples[:int(first_active * sr)]
+    audible = np.flatnonzero(np.abs(head) > 0.0001)
+    in_cue = max(0.0, (int(audible[0]) if audible.size else len(head)) / sr - 0.1)
 
     # Default Cue Out: phrase boundary in last 30% (>= 65% of duration) where bass or vocal drops
     out_floor = max(duration * 0.65, in_cue + bar_sec * 4.0)
@@ -772,6 +895,7 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         first_active, last_active, total_flux, vocal_ratio, vocal_stability, env_fps, SAMPLE_RATE,
     )
 
+    audible = min(first_active, structure["defaultInCue"] + 0.1)
     return {
         "videoId": video_id,
         "schemaVersion": SCHEMA_VERSION,
@@ -784,6 +908,11 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         "loudnessDb": loudness_db,
         "gainDb": gain_db,
         "energyAvg": energy_avg,
+        # A quiet pickup below the activity gate belongs to the intro we actually play.
+        **_edge_profiles(samples, lo_sig, onset, total_flux, vocal_ratio, vocal_stability, env_fps,
+                         audible, last_active),
+        "edges": _edge_maps(lo_sig, mid_sig, hi_sig, onset, total_flux, vocal_ratio, vocal_stability, env_fps,
+                            audible, last_active),
         "energyIn": structure["energyIn"],
         "energyOut": structure["energyOut"],
         "firstActiveSec": structure["firstActiveSec"],
@@ -849,12 +978,12 @@ def _unpack_bands(blob: bytes) -> tuple[list[float], list[float], list[float]] |
 
 
 class AnalysisStore:
-    """Thread-safe SQLite WAL cache for track musical analysis (SCHEMA_VERSION = 5)."""
+    """Thread-safe SQLite WAL cache for track musical analysis (see SCHEMA_VERSION)."""
 
     def __init__(self, db_path: Path | None = None):
         self.db_path = Path(db_path) if db_path else ANALYSIS_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -949,6 +1078,8 @@ class AnalysisStore:
             "gainDb": float(row[8]),
             "energyAvg": en_avg,
             "energyIn": float(struct.get("energyIn", en_avg)),
+            "introProfile": struct.get("introProfile"),
+            "outroProfile": struct.get("outroProfile"),
             "energyOut": float(struct.get("energyOut", en_avg)),
             "firstActiveSec": float(struct.get("firstActiveSec", 0.0)),
             "lastActiveSec": float(struct.get("lastActiveSec", max(0.0, float(row[2]) - 1.0))),
@@ -957,6 +1088,7 @@ class AnalysisStore:
             "introEndSec": float(struct.get("introEndSec", row[10])),
             "dropSec": float(struct.get("dropSec", row[10])),
             "outroStartSec": float(struct.get("outroStartSec", row[11])),
+            "edges": struct.get("edges"),
             "energyCurve": struct.get("energyCurve", []),
             "energyProfilePerBar": struct.get("energyProfilePerBar", []),
             "vocalPresencePerBar": struct.get("vocalPresencePerBar", []),
@@ -1055,6 +1187,8 @@ class AnalysisStore:
             "gainDb": float(row[8]),
             "energyAvg": en_avg,
             "energyIn": float(struct.get("energyIn", en_avg)),
+            "introProfile": struct.get("introProfile"),
+            "outroProfile": struct.get("outroProfile"),
             "energyOut": float(struct.get("energyOut", en_avg)),
             "firstActiveSec": float(struct.get("firstActiveSec", 0.0)),
             "lastActiveSec": float(struct.get("lastActiveSec", max(0.0, float(row[2]) - 1.0))),
@@ -1078,7 +1212,10 @@ class AnalysisStore:
             "firstActiveSec": float(data.get("firstActiveSec", 0.0)),
             "lastActiveSec": float(data.get("lastActiveSec", max(0.0, float(data.get("duration") or 180.0) - 1.0))),
             "energyIn": float(data.get("energyIn", data.get("energyAvg", 0.5))),
+            "introProfile": data.get("introProfile"),
+            "outroProfile": data.get("outroProfile"),
             "energyOut": float(data.get("energyOut", data.get("energyAvg", 0.5))),
+            "edges": data.get("edges"),
             "energyCurve": data.get("energyCurve") or [],
             "energyProfilePerBar": data.get("energyProfilePerBar") or [],
             "vocalPresencePerBar": data.get("vocalPresencePerBar") or [],
@@ -1121,6 +1258,10 @@ class AnalysisStore:
             self._conn.commit()
 
 
+# Songs of the playing queue kept downloaded and analyzed ahead of the listener.
+QUEUE_LOOKAHEAD = 12
+
+
 class AnalysisWorker:
     """Single-worker low-priority async analyzer with queue prioritization and instant fallbacks.
 
@@ -1128,7 +1269,7 @@ class AnalysisWorker:
       0 -> Currently playing track
       1 -> Next 2 tracks in playback queue
       2 -> Top of opened playlist / urgent editor fetch
-     10 -> Background playlist re-indexing (SCHEMA v4 -> v5 or new tracks)
+     10 -> Background playlist re-indexing (older analyses or new tracks)
     """
 
     def __init__(
@@ -1169,12 +1310,12 @@ class AnalysisWorker:
         duration: float = 180.0,
         priority: int = 1,
     ) -> dict[str, Any]:
-        """Non-blocking lookup: returns v5 if cached, else older v4 row or safe fallback immediately,
-        while enqueueing high-priority background upgrade to SCHEMA_VERSION = 5!
+        """Non-blocking lookup: returns the current analysis if cached, else older row or safe fallback immediately,
+        while enqueueing high-priority background upgrade to SCHEMA_VERSION!
         """
-        v5 = self.store.get(video_id, include_waveform=False)
-        if v5:
-            return v5
+        cached = self.store.get(video_id, include_waveform=False)
+        if cached:
+            return cached
         older = self.store.get(video_id, include_waveform=False, allow_older=True)
         self.enqueue_track(video_id, local_path=local_path, priority=priority)
         if older:
@@ -1197,7 +1338,7 @@ class AnalysisWorker:
             "energyIn": 0.5,
             "energyOut": 0.5,
             "firstActiveSec": 0.0,
-            "lastActiveSec": max(0.0, dur - 1.0),
+            "lastActiveSec": dur,
             "defaultInCue": 0.0,
             "defaultOutCue": max(0.0, dur - 16.0),
             "introEndSec": 0.0,
@@ -1210,20 +1351,26 @@ class AnalysisWorker:
             "downbeats": [],
         }
 
+    def _store_keeping_bpm(self, data: dict[str, Any], manual_bpm: float) -> dict[str, Any]:
+        """Save an analysis with the BPM the user corrected, with no moment in between without it."""
+        with self.store._lock:
+            self.store.put(data)
+            if manual_bpm > 0.0:
+                data = self.store.override_bpm(data["videoId"], manual_bpm) or data
+        return data
+
     def ensure_sync(self, video_id: str, local_path: str | None = None, include_waveform: bool = True) -> dict[str, Any]:
-        """Synchronously get or compute SCHEMA v5 analysis for a single track (editor/export/urgent)."""
+        """Synchronously get or compute the current analysis for a single track (editor/export/urgent)."""
         cached = self.store.get(video_id, include_waveform=include_waveform)
         if cached:
             return cached
-        # Preserve any user manual BPM override across v4 -> v5 re-index!
+        # Preserve any user manual BPM override during re-indexing.
         prev = self.store.get_summary(video_id, allow_older=True)
         manual_bpm = float(prev["bpm"]) if (prev and prev.get("manualBpm")) else 0.0
 
         audio_path = self.cache.ensure(video_id, local_path)
         data = analyze_audio_file(video_id, audio_path, low_priority=False)
-        self.store.put(data)
-        if manual_bpm > 0.0:
-            data = self.store.override_bpm(video_id, manual_bpm) or data
+        data = self._store_keeping_bpm(data, manual_bpm)
         self._emit({"event": "analysisReady", "videoId": video_id, "summary": self._strip_heavy(data)})
         if not include_waveform:
             out = dict(data)
@@ -1233,10 +1380,10 @@ class AnalysisWorker:
         return data
 
     def prioritize_queue(self, tracks: list[dict[str, Any]], current_index: int) -> None:
-        """Always analyze currently playing track (prio 0) + next 2 tracks (prio 1) ahead of batch work."""
+        """Follow the queue: the current song, then the next ones in order, ahead of batch work."""
         if not tracks or current_index < 0:
             return
-        for offset, prio in ((0, 0), (1, 1), (2, 1)):
+        for offset, prio in ((0, 0), (1, 1), (2, 1), *((n, 3) for n in range(3, QUEUE_LOOKAHEAD))):
             idx = current_index + offset
             if 0 <= idx < len(tracks):
                 t = tracks[idx]
@@ -1259,15 +1406,37 @@ class AnalysisWorker:
             prev_prio = self._queued_prio.get(video_id)
             if prev_prio is None or priority < prev_prio:
                 self._queued_prio[video_id] = priority
-                self._seq += 1
-                self._pq.put((priority, self._seq, (video_id, local_path, playlist_id)))
+            else:
+                return None
+        # Downloads happen side by side, so one slow song never holds back the
+        # analysis of those that already arrived.
+        fut = self.cache.prefetch(video_id, local_path, priority)
+        if prev_prio is None:
+            fut.add_done_callback(lambda f: self._downloaded(f, video_id, local_path, playlist_id))
+        elif fut.done():
+            self._put(video_id, local_path, playlist_id)
         return None
+
+    def _put(self, video_id: str, local_path: str | None, playlist_id: str | None) -> None:
+        with self._lock:
+            self._seq += 1
+            self._pq.put((self._queued_prio.get(video_id, 10), self._seq, (video_id, local_path, playlist_id)))
+
+    def _downloaded(self, fut, video_id: str, local_path: str | None, playlist_id: str | None) -> None:
+        if self._stop.is_set() or fut.cancelled():
+            return
+        exc = fut.exception()
+        if exc is None:
+            self._put(video_id, local_path, playlist_id)
+            return
+        self._emit({"event": "analysisError", "videoId": video_id, "error": str(exc)[:120]})
+        self._mark_done(video_id)
 
     def enqueue_playlist(self, playlist_id: str, tracks: list[dict[str, Any]]) -> dict[str, Any]:
         """Queue all unanalyzed (or older-schema) tracks in a playlist.
 
-        Returns already-cached v5 summaries AND fast v4 fallback summaries immediately so UI badges
-        stay populated while background v5 re-indexing runs at low priority!
+        Returns already-cached v7 summaries AND legacy fallback summaries immediately so UI badges
+        stay populated while background v7 re-indexing runs at low priority!
         """
         cached_map: dict[str, dict[str, Any]] = {}
         pending: list[tuple[str, str | None]] = []
@@ -1278,9 +1447,9 @@ class AnalysisWorker:
                 continue
             seen.add(vid)
             local_path = t.get("localPath") or t.get("path") or None
-            summary_v5 = self.store.get_summary(vid)
-            if summary_v5:
-                cached_map[vid] = summary_v5
+            summary = self.store.get_summary(vid)
+            if summary:
+                cached_map[vid] = summary
             else:
                 older = self.store.get_summary(vid, allow_older=True)
                 if older:
@@ -1301,7 +1470,7 @@ class AnalysisWorker:
                 self._batches.pop(playlist_id, None)
 
         for idx, (vid, local_path) in enumerate(pending):
-            prio = 2 if idx < 3 else 10
+            prio = 5 if idx < 3 else 10
             self.enqueue_track(vid, local_path=local_path, priority=prio, playlist_id=playlist_id)
 
         self._emit({
@@ -1334,6 +1503,8 @@ class AnalysisWorker:
             "gainDb": data["gainDb"],
             "energyAvg": data["energyAvg"],
             "energyIn": data.get("energyIn", data["energyAvg"]),
+            "introProfile": data.get("introProfile"),
+            "outroProfile": data.get("outroProfile"),
             "energyOut": data.get("energyOut", data["energyAvg"]),
             "firstActiveSec": data.get("firstActiveSec", 0.0),
             "lastActiveSec": data.get("lastActiveSec", data["duration"]),
@@ -1392,9 +1563,7 @@ class AnalysisWorker:
                 if self._stop.is_set():
                     break
                 data = analyze_audio_file(video_id, audio_path, low_priority=True)
-                self.store.put(data)
-                if manual_bpm > 0.0:
-                    data = self.store.override_bpm(video_id, manual_bpm) or data
+                data = self._store_keeping_bpm(data, manual_bpm)
                 self._emit({
                     "event": "analysisReady",
                     "videoId": video_id,

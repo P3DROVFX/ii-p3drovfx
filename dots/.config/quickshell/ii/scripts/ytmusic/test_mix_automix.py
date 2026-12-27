@@ -1,0 +1,294 @@
+"""Silent end-to-end checks for the automatic mixer's edge analysis and cue policy."""
+import inspect
+import itertools
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+import numpy as np
+
+import mix_planner
+from mix_analyzer import AnalysisWorker, analyze_audio_file
+from mix_daemon import MixDaemon
+from mix_dsp import DeckDSP, DualDeckEngine, SpecialFXUnit, WetTail
+from mix_exporter import export_mixed_audio
+from mix_storage import PlaylistMixStore
+from mix_fx import EXTRA_FX
+from mix_presets import (MIX_STYLES, build_curves_from_macro, compute_auto_transition,
+                         compute_smart_reorder,
+                         evaluate_transition, pair_reorder_cost, transition_duration_sec)
+
+
+def track(drive, *, bpm=120, vocal=0, fade=0):
+    edge = dict(drive=drive, motion=drive, level=drive, bass=drive, vocal=vocal, fade=fade)
+    return dict(bpm=bpm, camelot="8A", duration=180, lastActiveSec=178, firstActiveSec=0,
+                energyIn=0.7, energyOut=0.7, energyAvg=0.7, introProfile=edge, outroProfile=edge,
+                defaultInCue=16, downbeats=list(range(0, 180, 2)),
+                phraseBoundaries=[dict(kind="drop", time=32, bar=16)])
+
+
+def write_audio(path, audio, sr=22050):
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, sr, 0, "NONE", ""))
+        out.writeframes((audio * 32767).astype("<i2").tobytes())
+
+
+def driving_pair():
+    """Bright bars over a kick, then twelve seconds of bare chords; the next song opens on its bass."""
+    a, b = track(0.13, bpm=160), track(0.95, bpm=154)
+    a.update(duration=182, lastActiveSec=180, downbeats=[i * 1.5 for i in range(120)])
+    b["downbeats"] = [i * 240 / 154 for i in range(110)]
+
+    def cells(n, low, mid, high, hit, voice):
+        return dict(lo=[low] * n, mi=[mid] * n, hi=[high] * n, hit=[hit] * n, voc=[voice] * n)
+    body, coda = cells(208, -13, -13, -23, 75, 25), cells(48, -34, -17, -31, 0, 60)
+    a["edges"] = dict(step=0.25, outro=dict(start=116, **{k: body[k] + coda[k] for k in body}))
+    b["edges"] = dict(step=0.25, intro=dict(start=0, **cells(160, -12, -17, -34, 70, 5)))
+    return a, b
+
+
+class AutoMix(unittest.TestCase):
+    def test_waveform_fade_quiet_section_and_pickup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = np.arange(24 * 22050) / 22050
+            pad = 0.3 * np.sin(2 * np.pi * 180 * t)
+            path = Path(tmp) / "edge.wav"
+            write_audio(path, pad * np.minimum(1, (24 - t) / 10))
+            fading = analyze_audio_file("fade", path)
+            self.assertGreater(fading["outroProfile"]["fade"], 0.7)
+            self.assertLess(fading["outroProfile"]["drive"], 0.2)
+            self.assertLess(fading["introProfile"]["motion"], 0.1)
+            self.assertTrue(4 < fading["outroProfile"]["spanSec"] < 7)
+            write_audio(path, pad * np.exp(-14 * (t % 0.25)))
+            fast = analyze_audio_file("fast", path)
+            self.assertGreater(fast["outroProfile"]["motion"], 0.8)
+            self.assertGreater(fast["introProfile"]["drive"], 0.7)
+            write_audio(path, pad * np.where(t < 5, 0.004, np.where(t > 11, 0.1, 1)))
+            quiet = analyze_audio_file("quiet", path)
+            self.assertLess(quiet["outroProfile"]["level"], 0.2)
+            self.assertLess(quiet["outroProfile"]["fade"], 0.2)
+            self.assertGreater(quiet["firstActiveSec"], 4.8)
+            self.assertLess(quiet["introProfile"]["level"], 0.05)
+            self.assertEqual(quiet["defaultInCue"], 0, "preserve audio below the activity gate")
+            self.assertEqual(compute_auto_transition("a", "b", fading, quiet)["in_start_sec"], 0)
+            write_audio(path, pad * np.where(t < 3, 0, 1))
+            silent = analyze_audio_file("silent", path)
+            self.assertTrue(2.7 < silent["defaultInCue"] < 3)
+
+    def test_saved_order_retains_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = PlaylistMixStore(Path(tmp))
+            for manual in (False, True):
+                store.save("pl", dict(customOrder=["b", "a", "b"], orderByHand=manual, autoOrder=not manual))
+                saved = store.load("pl")
+                self.assertEqual(saved["customOrder"], ["b", "a", "b"])
+                self.assertEqual(saved["orderByHand"], manual)
+                self.assertEqual(saved["autoOrder"], not manual)
+
+    def test_directed_order_beats_whole_track_similarity(self):
+        calm = track(0.08, bpm=90)
+        loud = track(0.92, bpm=120, vocal=0.82)
+        for current, expected in ((track(0.09, fade=0.95), "calm"), (track(0.91), "loud")):
+            meta = {"now": current, "loud": loud, "calm": calm}
+            plan = compute_smart_reorder([{"videoId": k} for k in meta], meta,
+                                         anchor_video_id="now", multi_start=False)
+            self.assertEqual(plan["videoIds"][:2], ["now", expected])
+        self.assertGreater(pair_reorder_cost(calm, loud), pair_reorder_cost(calm, track(0.92)))
+
+    def test_smooth_order_measures_raw_tempo_and_minimizes_the_full_path(self):
+        meta = {str(bpm): track(0.7, bpm=bpm) for bpm in (172, 89, 154, 96, 163, 120, 133)}
+        meta["172"]["outroProfile"] = track(0.06, fade=1)["outroProfile"]
+        meta["163"]["introProfile"] = track(0.1)["introProfile"]
+        manual = dict(from_track_id="172", to_track_id="89", mode="custom", preset_name="blend", bars=2)
+        tracks = [dict(videoId=k) for k in meta]
+        plan = compute_smart_reorder(tracks, meta, [manual], "172", False)
+        self.assertEqual(plan["videoIds"][:2], ["172", "163"])
+        self.assertEqual(plan["stats"]["preservedCustomCount"], 0)
+        self.assertEqual(plan["stats"]["avgBpmJump"], 13.8)
+        costs = {(a, b): pair_reorder_cost(meta[a], meta[b]) for a, b in itertools.permutations(meta, 2)}
+        def cost(order):
+            return sum(costs[a, b] for a, b in zip(order, order[1:]))
+        self.assertAlmostEqual(cost(plan["videoIds"]),
+                               min(cost(("172", *rest)) for rest in itertools.permutations(list(meta)[1:])))
+        dense = track(0.6, bpm=140)
+        dense["introProfile"].update(bodyDensity=0.9, bodyBass=0.9)
+        sparse = track(0.6, bpm=140)
+        sparse["introProfile"].update(bodyDensity=0.3, bodyBass=0.5)
+        self.assertLess(pair_reorder_cost(dense, dense), pair_reorder_cost(dense, sparse))
+
+    def test_vocal_pickup_is_heard_at_once(self):
+        a, b = track(0.9, bpm=157), track(0.8, bpm=130, vocal=0.95)
+        for style in MIX_STYLES:
+            for i in range(12):
+                tr = compute_auto_transition(f"a{i}", "b", a, b, style=style)
+                seconds = transition_duration_sec(tr["bars"], 157, 130, tr["beatmatch_mode"])
+                # B is either brought up within a second or held back until its own drop.
+                began = max(0, -tr["in_start_sec"])
+                self.assertGreater(evaluate_transition(tr, min(1, (began + 1.0) / seconds))["gainB"], 0.6, tr["resolved_preset"])
+                self.assertLessEqual(tr["in_start_sec"], 0)
+
+    def test_a_song_that_loses_its_drums_hands_over_before_the_coda(self):
+        a, b = driving_pair()
+        for style in MIX_STYLES:
+            for i in range(8):
+                tr = compute_auto_transition(f"one{i}", "two", a, b, style=style)
+                seconds = transition_duration_sec(tr["bars"], 160, 154, tr["beatmatch_mode"])
+                self.assertLess(tr["out_start_sec"], 170, tr["resolved_preset"])
+                self.assertGreaterEqual(tr["out_start_sec"], 160)
+                self.assertAlmostEqual(tr["out_start_sec"] % 1.5, 0, delta=0.05) if tr["beatmatch_mode"] == "ramp" else None
+                lows = []
+                for p in np.linspace(0.02, 0.98, 40):
+                    now = evaluate_transition(tr, p)
+                    # Power of the bass of each song at the moment, through fader, isolator and filter.
+                    kick = 1.0 if tr["out_start_sec"] + p * tr["bars"] * 1.5 < 168 else 0.0
+                    thin = 1 if now["filterYB"] < 0.6 else 0
+                    on = 1 if p * seconds >= -tr["in_start_sec"] else 0
+                    lows.append((kick * now["gainA"] * now["eqA"][0], on * thin * now["gainB"] * now["eqB"][0]))
+                both = sum(min(x, y) > 0.7 for x, y in lows) / len(lows) * seconds
+                none = sum(max(x, y) < 0.3 for x, y in lows) / len(lows) * seconds
+                self.assertLess(both, 1.2, f"two basses at once in {tr['resolved_preset']}")
+                self.assertLess(none, 1.6, f"no bass at all in {tr['resolved_preset']}")
+
+    def test_a_returning_kick_is_not_cut(self):
+        a, b = driving_pair()
+        for key in ("lo", "mi", "hi", "hit"):
+            a["edges"]["outro"][key][-24:] = a["edges"]["outro"][key][:24]
+        for i in range(8):
+            tr = compute_auto_transition(f"one{i}", "two", a, b, style="club")
+            self.assertGreater(tr["out_start_sec"] + tr["bars"] * 1.5, 176, tr["resolved_preset"])
+
+    def test_calm_music_gets_no_drums_noise_or_brakes(self):
+        loud_fx = {"impact", "snare_build", "vinyl_brake", "spinback", "bitcrush", "gate_116", "roll_14", "roll_18", "noise_sweep"}
+        for style in MIX_STYLES:
+            for i in range(20):
+                a, b = track(0.2, bpm=80, fade=0.8), track(0.15, bpm=92)
+                tr = compute_auto_transition(f"a{i}", "b", a, b, style=style)
+                self.assertLessEqual(tr["in_start_sec"], 0)
+                used = {tr[k]["type"] for k in ("fx_a", "fx_b", "fx_a_2", "fx_b_2")}
+                self.assertFalse(used & loud_fx, (tr["resolved_preset"], used))
+
+    def test_variety_limits_and_repeatability(self):
+        a, b = track(0.9), track(0.9, bpm=124)
+        b["downbeats"] = [1.1 + x for x in b["downbeats"]]
+        seen = {}
+        for style in MIX_STYLES:
+            moves = seen[style] = {}
+            for i in range(60):
+                tr = compute_auto_transition(str(i), "b", a, b, style=style)
+                self.assertEqual(tr, compute_auto_transition(str(i), "b", a, b, style=style))
+                self.assertLessEqual(tr["in_start_sec"], 0)
+                self.assertLessEqual(transition_duration_sec(tr["bars"], 120, 124, tr["beatmatch_mode"]), 16.5)
+                moves[tr["resolved_preset"]] = moves.get(tr["resolved_preset"], 0) + 1
+            self.assertGreaterEqual(len(moves), 3 if style == "smooth" else 5, moves)
+            self.assertLess(max(moves.values()), 45, moves)
+            self.assertLess(moves.get("fade", 0) + moves.get("rise", 0), 10, moves)
+        legacy = dict(b, introProfile=None, firstActiveSec=16)
+        self.assertEqual(compute_auto_transition("a", "b", a, legacy)["in_start_sec"], 0)
+
+    def test_every_recipe_on_paper_matches_the_real_curves(self):
+        positions = mix_planner.P[::5]
+        for name in mix_planner.RECIPES:
+            curves = mix_planner._macro(name)["curves"]
+            spec = {**build_curves_from_macro(name), "schema_version": 2, "mode": "custom"}
+            for deck in "ab":
+                fader = mix_planner._sample(curves[f"vol_{deck}"], curves["vol_interp"], positions)
+                for p, value in zip(positions, fader):
+                    self.assertAlmostEqual(evaluate_transition(spec, p)[f"gain{deck.upper()}"], value, places=3, msg=name)
+
+    def test_new_effects_are_clean_and_their_tails_die(self):
+        t = np.arange(3 * 48000) / 48000
+        song = (0.2 * np.sin(2 * np.pi * 330 * t) + 0.4 * np.sin(2 * np.pi * 55 * t) * np.exp(-(t % 0.5) * 18))
+        song = np.repeat(song[:, None], 2, axis=1).astype(np.float32)
+        for name in EXTRA_FX + ("roll_build",):
+            fx, out = SpecialFXUnit(), []
+            for i in range(0, len(song), 64):
+                p = i / len(song)
+                amount = 1 - p if name == "downlifter" else min(1, p * 1.2)
+                dry, wet = fx.process(song[i:i + 64], name, amount, 0.75, 120.0, return_wet_separate=True, beat_phase=p * 6)
+                out.append(dry + wet)
+            out = np.vstack(out)
+            self.assertTrue(np.isfinite(out).all(), name)
+            self.assertLess(np.abs(out).max(), 1.6, name)
+            self.assertGreater(np.abs(out - song).max(), 0.02, f"{name} does nothing")
+            tail = WetTail([fx], 120.0)
+            rest = np.zeros((5 * 48000, 2), dtype=np.float32)
+            tail.add_to(rest)
+            self.assertLess(np.abs(rest[-48000:]).max(), 1e-4, name)
+            fx.reset()
+            self.assertFalse(fx.has_active_state(), name)
+
+    def test_skipping_while_an_echo_still_rings(self):
+        """The fade of a skipped song and the tail of an effect are two different things."""
+        for name in ("_tail", "_fx_tail"):
+            self.assertIn(f"self.{name}:", inspect.getsource(DualDeckEngine.__init__))
+        engine = DualDeckEngine.__new__(DualDeckEngine)
+        engine._src_a = engine._src_b = None
+        engine._tail = np.ones((64, 2), dtype=np.float32)
+        engine._close_decks()
+        self.assertIsNotNone(engine._tail, "closing the decks for the next song keeps the old one fading")
+        self.assertIsNone(engine._fx_tail)
+
+    def test_echo_rings_past_the_handover(self):
+        deck, t = DeckDSP(), np.arange(48000) / 48000
+        song = np.repeat((0.4 * np.sin(2 * np.pi * 440 * t))[:, None], 2, axis=1).astype(np.float32)
+        for i in range(0, 48000 - 63, 64):
+            deck.pull_and_process(64, lambda n, i=i: song[i:i + n] if len(song[i:i + n]) == n else np.zeros((n, 2), "f"),
+                                  1.0, 1.0, 1.0, (1, 1, 1), 0.5, "echo_34_out_end", 0.7, 0.75, 120.0)
+        tail = deck.take_tail()
+        self.assertIsNotNone(tail)
+        self.assertFalse(deck.special.tail_active, "the deck starts clean")
+        rest = np.zeros((96000, 2), dtype=np.float32)
+        tail.add_to(rest)
+        self.assertGreater(np.abs(rest[:24000]).max(), 0.05)
+        deck.close()
+
+    def test_export_and_editor_ignore_old_auto_seek_but_keep_manual(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            daemon = MixDaemon(silent=True, cache_dir=base / "audio", db_path=base / "db",
+                               playlists_dir=base / "playlists")
+            daemon.emit = lambda ev: None
+            try:
+                t = np.arange(8 * 22050) / 22050
+                write_audio(base / "a.wav", 0.2 * np.sin(2 * np.pi * 160 * t))
+                # This pitch only occurs in the very first 300 ms of B.
+                write_audio(base / "b.wav", 0.2 * np.sin(2 * np.pi * np.where(t < 0.3, 880, 440) * t))
+                tracks = [dict(videoId=k, localPath=str(base / f"{k}.wav")) for k in "ab"]
+                for row in tracks:
+                    data = daemon.analyzer.ensure_sync(row["videoId"], row["localPath"])
+                    summary = daemon.store.get_summary(row["videoId"])
+                    self.assertEqual(summary["introProfile"], data["introProfile"])
+                    self.assertEqual(summary["outroProfile"], AnalysisWorker._strip_heavy(data)["outroProfile"])
+                saved = dict(schema_version=2, from_track_id="a", to_track_id="b",
+                             mode="auto", preset_name="auto", in_start_sec=15, bars=8)
+                req = dict(op="getTransitionData", fromVideoId="a", toVideoId="b", transition=saved)
+                result = daemon.handle(req)
+                plan = result["transition"]
+                self.assertEqual(plan["in_start_sec"], 0)
+                self.assertEqual(plan["resolved_preset"], result["autoInfo"]["presetName"])
+                shown = daemon.handle(dict(op="autoPlans", pairs=[["a", "b"]]))["plans"]["a->b"]
+                for k in ("vol_a", "vol_b", "vol_interp"):
+                    self.assertEqual(shown["curves"][k], plan["curves"][k])
+                daemon.engine._tracks = tracks
+                daemon.engine._transitions = {"a->b": saved}
+                live = daemon.engine._transition_for(0, 1, result["analysisA"], result["analysisB"])
+                self.assertEqual(live["in_start_sec"], 0)
+                self.assertEqual(live["out_start_sec"], plan["out_start_sec"])
+                dest = base / "mix.wav"
+                export_mixed_audio("test", "test", tracks, [saved], daemon.cache, daemon.analyzer,
+                                   target_path=str(dest), fmt="wav")
+                with wave.open(str(dest), "rb") as src:
+                    rate = src.getframerate()
+                    src.setpos(round((plan["out_start_sec"] + 0.07) * rate))
+                    window = np.frombuffer(src.readframes(rate // 6), "<i2")[::2] / 32768
+                spectrum = np.abs(np.fft.rfft(window * np.hanning(len(window)))) / len(window)
+                self.assertGreater(spectrum[round(880 * len(window) / rate)], 0.01)
+                saved.update(mode="custom", preset_name="custom", in_start_sec=3)
+                self.assertEqual(daemon.handle(req)["transition"]["in_start_sec"], 3)
+            finally:
+                daemon.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,7 @@ and playback never download the same track twice.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import os
 import re
 import shutil
@@ -15,9 +16,9 @@ import subprocess
 import threading
 import time
 import urllib.request
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 CACHE_ROOT = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ii-p3drovfx" / "music-mix"
 AUDIO_CACHE_DIR = CACHE_ROOT / "audio"
@@ -38,6 +39,11 @@ def is_youtube_id(video_id: str) -> bool:
 
 def _safe_stem(video_id: str) -> str:
     return _SAFE_KEY_RE.sub("_", video_id)[:80]
+
+
+# Priorities up to this one belong to songs that play next.
+URGENT_PRIORITY = 2
+QUEUE_PRIORITY = 5
 
 
 class AudioCache:
@@ -61,15 +67,29 @@ class AudioCache:
         self.on_event = on_event
         self._lock = threading.Lock()
         self._inflight: dict[str, Future] = {}
-        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mix-fetch")
         self._closed = False
+        # Downloads run in priority order. The first two threads only take songs about to
+        # play, the second songs of the queue, and only one works through long lists: they
+        # never keep the next song waiting, nor take the connection from the rest of the app.
+        self._jobs: dict[str, dict[str, Any]] = {}
+        self._heap: list[tuple[int, int, str]] = []
+        self._seq = 0
+        self._work = threading.Condition(self._lock)
+        self._resolvers = ["--audio-signed", "--audio"]
+        for limit in (URGENT_PRIORITY, URGENT_PRIORITY, QUEUE_PRIORITY, None):
+            threading.Thread(target=self._fetch_loop, args=(limit,), name="mix-fetch", daemon=True).start()
         self._sources_lock = threading.Lock()
         self._sources = None
         self._source_revision = None
 
     def close(self) -> None:
         self._closed = True
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        with self._work:
+            for job in self._jobs.values():
+                job["future"].cancel()
+            self._jobs.clear()
+            self._heap.clear()
+            self._work.notify_all()
         with self._sources_lock:
             if self._sources:
                 self._sources.close()
@@ -111,32 +131,67 @@ class AudioCache:
         existing = self.find_cached(video_id, local_path)
         if existing:
             return existing
-        fut = self.prefetch(video_id, local_path)
+        fut = self.prefetch(video_id, local_path, priority=0)
         return fut.result(timeout=timeout)
 
-    def prefetch(self, video_id: str, local_path: str | None = None) -> Future:
-        """Schedule background download/caching; deduplicates concurrent requests."""
+    def prefetch(self, video_id: str, local_path: str | None = None, priority: int = 1) -> Future:
+        """Schedule a download. Asking again for the same song joins it and can only move it up."""
         existing = self.find_cached(video_id, local_path)
         if existing:
             fut: Future = Future()
             fut.set_result(existing)
             return fut
 
-        with self._lock:
+        with self._work:
             cur = self._inflight.get(video_id)
             if cur is not None and not cur.done():
+                job = self._jobs.get(video_id)
+                if job and priority < job["priority"]:
+                    self._push(video_id, job, priority)
                 return cur
-            fut = self._pool.submit(self._fetch_and_store, video_id, local_path)
+            fut = Future()
+            if self._closed:
+                fut.set_exception(RuntimeError("cache_closed"))
+                return fut
             self._inflight[video_id] = fut
-
-            def _cleanup(_f: Future) -> None:
-                with self._lock:
-                    if self._inflight.get(video_id) is _f:
-                        del self._inflight[video_id]
-
-        # Already completed futures invoke callbacks inline.
-        fut.add_done_callback(_cleanup)
+            self._push(video_id, {"future": fut, "local": local_path}, priority)
         return fut
+
+    def _push(self, video_id: str, job: dict[str, Any], priority: int) -> None:
+        job["priority"] = priority
+        self._jobs[video_id] = job
+        self._seq += 1
+        heapq.heappush(self._heap, (priority, self._seq, video_id))
+        self._work.notify_all()
+
+    def _fetch_loop(self, limit: int | None) -> None:
+        while True:
+            with self._work:
+                while not self._closed and not (self._heap and (limit is None or self._heap[0][0] <= limit)):
+                    self._work.wait()
+                if self._closed:
+                    return
+                priority, _seq, video_id = heapq.heappop(self._heap)
+                job = self._jobs.get(video_id)
+                if job is None or job["priority"] != priority:
+                    continue    # moved up or already taken
+                del self._jobs[video_id]
+            fut = job["future"]
+            if not fut.set_running_or_notify_cancel():
+                continue
+            try:
+                result = self._fetch_and_store(video_id, job["local"])
+            except BaseException as exc:
+                error, result = exc, None
+            else:
+                error = None
+            with self._lock:
+                if self._inflight.get(video_id) is fut:
+                    del self._inflight[video_id]
+            if error is not None:
+                fut.set_exception(error)
+            else:
+                fut.set_result(result)
 
     def _resolve_source(self, video_id):
         from sources import SourcesManager, _state_dir
@@ -224,8 +279,16 @@ class AudioCache:
         part = self.cache_dir / f"{stem}.{os.getpid()}.{threading.get_ident()}.part"
 
         try:
-            url = self._resolve_stream_url(video_id)
-            ext = self._download_url(url, part) if url else ""
+            ext = ""
+            # A resolved link can still be refused (403): try the other resolver before
+            # yt-dlp, and start with the one that worked last time.
+            for flag in list(self._resolvers):
+                url = self._resolve_stream_url(video_id, flag)
+                ext = self._download_url(url, part) if url else ""
+                if ext and part.is_file() and part.stat().st_size >= 4096:
+                    if self._resolvers[0] != flag:
+                        self._resolvers = [flag] + [f for f in self._resolvers if f != flag]
+                    break
             if not ext or not part.is_file() or part.stat().st_size < 4096:
                 if part.exists():
                     part.unlink(missing_ok=True)
@@ -253,25 +316,24 @@ class AudioCache:
             })
             raise
 
-    def _resolve_stream_url(self, video_id: str) -> str | None:
-        """Resolve signed stream URL using ii-p3drovfx's own worker (--audio / --audio-signed)."""
+    def _resolve_stream_url(self, video_id: str, flag: str) -> str | None:
+        """Resolve a stream URL with the app's own worker (--audio / --audio-signed)."""
         if not self.worker_script.is_file():
             return None
-        for flag in ("--audio", "--audio-signed"):
-            try:
-                proc = subprocess.run(
-                    [str(self.worker_script), flag, video_id],
-                    capture_output=True,
-                    text=True,
-                    timeout=22,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout:
-                    first = proc.stdout.splitlines()[0].strip()
-                    if first.startswith("http://") or first.startswith("https://"):
-                        return first
-            except Exception:
-                continue
+        try:
+            proc = subprocess.run(
+                [str(self.worker_script), flag, video_id],
+                capture_output=True,
+                text=True,
+                timeout=22,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                first = proc.stdout.splitlines()[0].strip()
+                if first.startswith("http://") or first.startswith("https://"):
+                    return first
+        except Exception:
+            pass
         return None
 
     def _download_url(self, url: str, dest: Path) -> str:

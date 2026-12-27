@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from concurrent.futures import Future
@@ -63,14 +64,53 @@ class MixerIntegration(unittest.TestCase):
             np.testing.assert_array_equal(actual, final)
 
     def test_completed_future_does_not_deadlock(self):
-        done = Future()
-        done.set_exception(FileNotFoundError())
-        with patch.object(self.cache._pool, "submit", return_value=done):
-            worker = threading.Thread(target=self.cache.prefetch, args=("missing",), daemon=True)
-            worker.start()
-            worker.join(1)
-            self.assertFalse(worker.is_alive())
+        with patch.object(self.cache, "_fetch_and_store", side_effect=FileNotFoundError()):
+            future = self.cache.prefetch("missing")
+            self.assertIsInstance(future.exception(timeout=2), FileNotFoundError)
             self.assertFalse(self.cache._inflight)
+
+    def test_downloads_follow_the_queue(self):
+        order, gate = [], threading.Event()
+
+        def fetch(video_id, _local=None):
+            order.append(video_id)
+            gate.wait(3)
+            return self.audio
+
+        with patch.object(self.cache, "_fetch_and_store", side_effect=fetch):
+            far = [self.cache.prefetch(f"far{i}", priority=10) for i in range(4)]
+            deadline = time.monotonic() + 2
+            while not order and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)
+            self.assertEqual(order, ["far0"])           # one at a time for long lists
+            soon = self.cache.prefetch("next", priority=1)
+            self.assertIs(self.cache.prefetch("far3", priority=0), far[3])
+            deadline = time.monotonic() + 2
+            while len(order) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(set(order[1:3]), {"next", "far3"})
+            gate.set()
+            soon.result(timeout=2)
+            for future in far:
+                future.result(timeout=2)
+
+    def test_refused_link_uses_the_other_resolver(self):
+        tried = []
+
+        def download(url, part):
+            tried.append(url)
+            if url == "--audio":
+                return ""
+            part.write_bytes(b"x" * 8192)
+            return ".webm"
+
+        self.cache._resolvers = ["--audio", "--audio-signed"]
+        with patch.object(self.cache, "_resolve_stream_url", side_effect=lambda _id, flag: flag), \
+                patch.object(self.cache, "_download_url", side_effect=download):
+            self.cache.ensure("AAAAAAAAAAA")
+            self.cache.ensure("BBBBBBBBBBB")
+        self.assertEqual(tried, ["--audio", "--audio-signed", "--audio-signed"])
 
     def test_stop_supersedes_blocked_play(self):
         daemon = MixDaemon(silent=True, cache_dir=self.base / "audio",

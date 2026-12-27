@@ -31,6 +31,8 @@ from mix_dsp import (
     DECK_B_ENTRY_FADE_MS,
     DeckDSP,
     DualDeckEngine,
+    deck_gain_db,
+    volume_to_gain,
     ExpSmoother,
     Isolator3Band,
     MASTER_CEILING_LIN,
@@ -792,8 +794,8 @@ def test_12_daemon_lru_and_exporter(tmp: Path, track_a: Path, track_b: Path, a: 
     print(f"  OK (daemon v2 RPCs + LRU + offline WAV export {exp_res['durationSec']}s)")
 
 
-def test_13_analyzer_schema_v5_profiles_and_silence_trim(tmp: Path) -> None:
-    print("[13/16] Testing SCHEMA v5 analyzer (~150fps 3-band, -45dBFS silence trim, vocal & phrase boundaries)...")
+def test_13_analyzer_schema_profiles_and_silence_trim(tmp: Path) -> None:
+    print("[13/16] Testing SCHEMA v7 analyzer (~150fps 3-band, -45dBFS silence trim, vocal & phrase boundaries)...")
     sr = 44100
     dur = 30.0
     n = int(dur * sr)
@@ -830,7 +832,7 @@ def test_13_analyzer_schema_v5_profiles_and_silence_trim(tmp: Path) -> None:
         wf.writeframes(np.column_stack([pcm16, pcm16]).ravel().tobytes())
 
     res = analyze_audio_file("structTrack", wav_path)
-    assert res["schemaVersion"] == ANALYZER_SCHEMA_VERSION == 5
+    assert res["schemaVersion"] == ANALYZER_SCHEMA_VERSION == 8
     assert res["waveformFps"] == WAVEFORM_FPS == 150.0
     assert len(res["waveform"]) >= int(dur * 145)
     assert len(res["waveformLow"]) == len(res["waveformMid"]) == len(res["waveformHigh"]) == len(res["waveform"])
@@ -848,8 +850,8 @@ def test_13_analyzer_schema_v5_profiles_and_silence_trim(tmp: Path) -> None:
     assert chorus_voc and outro_voc
     assert float(np.mean(chorus_voc)) > float(np.mean(outro_voc)) + 0.15, (np.mean(chorus_voc), np.mean(outro_voc))
 
-    # SQLite v5 roundtrip preserves bands_blob, energyIn/Out, vocalPresencePerBar & phraseBoundaries
-    st = AnalysisStore(tmp / "v5.db")
+    # SQLite v7 roundtrip preserves bands_blob, energyIn/Out, vocalPresencePerBar & phraseBoundaries
+    st = AnalysisStore(tmp / "v7.db")
     st.put(res)
     reloaded = st.get("structTrack", include_waveform=True)
     assert reloaded is not None and len(reloaded["waveformLow"]) == len(res["waveformLow"])
@@ -891,7 +893,7 @@ def test_14_low_prio_worker_priority_and_fast_fallback(tmp: Path, track_a: Path,
     fb_new = worker.get_or_fast_fallback("brandNewTrack", local_path=str(track_b), duration=180.0, priority=1)
     assert fb_new["isFallback"] is True and fb_new["bpm"] == 120.0
 
-    # 3. Wait for single low-priority worker to finish upgrading legacyTrack to v5 -> MUST keep manualBpm=142.5!
+    # 3. Wait for single low-priority worker to finish upgrading legacyTrack to v7 -> MUST keep manualBpm=142.5!
     deadline = time.time() + 15.0
     upgraded = None
     while time.time() < deadline:
@@ -899,10 +901,12 @@ def test_14_low_prio_worker_priority_and_fast_fallback(tmp: Path, track_a: Path,
         if upgraded is not None:
             break
         time.sleep(0.05)
-    assert upgraded is not None and upgraded["schemaVersion"] == 5
+    assert upgraded is not None and upgraded["schemaVersion"] == 8
     assert abs(upgraded["bpm"] - 142.5) < 0.05 and upgraded["manualBpm"] is True, upgraded
 
-    # 4. prioritize_queue assigns prio 0 to current and prio 1 to next 2 tracks
+    # 4. prioritize_queue: 0 for the current song, 1 for the next 2, 3 for the ones after
+    from concurrent.futures import Future
+    cache.prefetch = lambda *_args, **_kwargs: Future()     # downloads that never end
     worker.prioritize_queue(
         [{"videoId": "q0"}, {"videoId": "q1"}, {"videoId": "q2"}, {"videoId": "q3"}],
         current_index=0,
@@ -911,12 +915,12 @@ def test_14_low_prio_worker_priority_and_fast_fallback(tmp: Path, track_a: Path,
         assert worker._queued_prio.get("q0") == 0
         assert worker._queued_prio.get("q1") == 1
         assert worker._queued_prio.get("q2") == 1
-        assert "q3" not in worker._queued_prio
+        assert worker._queued_prio.get("q3") == 3
 
     worker.close()
     cache.close()
     st.close()
-    print(f"  OK (fast fallback in {dt*1000:.2f} ms, v4->v5 upgrade kept manualBpm=142.5, prio 0/1/1 verified)")
+    print(f"  OK (fast fallback in {dt*1000:.2f} ms, v4->v7 upgrade kept manualBpm=142.5, prio 0/1/1/3 verified)")
 
 
 def test_15_auto_decision_tree_and_vocal_clash_minimization() -> None:
@@ -926,11 +930,11 @@ def test_15_auto_decision_tree_and_vocal_clash_minimization() -> None:
     r_slam = resolve_auto_preset(100, 140, "8A", "8A", energy_a=0.6, energy_b=0.80)
     assert r_slam["resolvedPreset"] == "slam" and r_slam["recommendedBars"] == 1 and r_slam["beatmatchMode"] == "off"
 
-    # Branch 2: bpm_diff_pct > 15% + low energy_B -> fade / dissolve (4 bars, off)
+    # Branch 2: bpm_diff_pct > 15% + low energy_B -> dissolve (2 bars, off)
     r_fade = resolve_auto_preset(100, 140, "8A", "8A", energy_a=0.5, energy_b=0.5)
-    assert r_fade["resolvedPreset"] == "fade" and r_fade["recommendedBars"] == 4 and r_fade["beatmatchMode"] == "off"
+    assert r_fade["resolvedPreset"] == "dissolve" and r_fade["recommendedBars"] == 2 and r_fade["beatmatchMode"] == "off"
     r_dis = resolve_auto_preset(100, 140, "8A", "8A", energy_a=0.8, energy_b=0.3)
-    assert r_dis["resolvedPreset"] == "dissolve" and r_dis["recommendedBars"] == 4 and r_dis["beatmatchMode"] == "off"
+    assert r_dis["resolvedPreset"] == "dissolve" and r_dis["recommendedBars"] == 2 and r_dis["beatmatchMode"] == "off"
 
     # Branch 3: compatible BPM, camelot_dist<=1, high energy, low vocal_clash -> club_overlap (16 bars if >2:30, else 8)
     r_co16 = resolve_auto_preset(128, 130, "8A", "9A", energy_a=0.75, energy_b=0.78, vocal_clash=0.15, dur_a=200, dur_b=210)
@@ -954,9 +958,11 @@ def test_15_auto_decision_tree_and_vocal_clash_minimization() -> None:
     r_bl = resolve_auto_preset(126, 128, "8A", "10A", energy_a=0.55, energy_b=0.55, vocal_clash=0.1)
     assert r_bl["resolvedPreset"] == "blend" and r_bl["recommendedBars"] == 8
 
-    # Branch 8: compatible BPM + harmonic clash (camelot_dist == 5) -> echo_out (4 bars)
+    # Branch 8: compatible BPM + harmonic clash (camelot_dist == 5) -> echo_out (2 bars)
     r_cl = resolve_auto_preset(126, 128, "8A", "2B", energy_a=0.55, energy_b=0.55, vocal_clash=0.1)
-    assert r_cl["resolvedPreset"] == "echo_out" and r_cl["recommendedBars"] == 4
+    assert r_cl["resolvedPreset"] == "echo_out" and r_cl["recommendedBars"] == 2
+    r_cl_up = resolve_auto_preset(126, 128, "8A", "2B", energy_a=0.40, energy_b=0.80, vocal_clash=0.1)
+    assert r_cl_up["recommendedBars"] == 2, r_cl_up
 
     # Verify compute_auto_transition picks the low-vocal-clash phrase pair over a clashing one!
     # 41 bars @ 120 BPM (bar=2.0s, dur=82.0s, lastActiveSec=80.0s):
@@ -984,9 +990,10 @@ def test_15_auto_decision_tree_and_vocal_clash_minimization() -> None:
         "phraseBoundaries": [{"bar": 0, "time": 0.0, "energyDelta": 0.7, "kind": "intro"}],
     }
     auto_tr = compute_auto_transition("A", "B", meta_a, meta_b)
-    assert auto_tr["out_start_sec"] == 64.0, f"Expected vocal-free outro bar 32 (64s), got {auto_tr['out_start_sec']}"
+    # The first syllable must not spend eight bars hidden under the outgoing deck.
+    assert 78.0 <= auto_tr["out_start_sec"] < 80 and auto_tr["in_start_sec"] == 0
     assert auto_tr["auto_metrics"]["vocal_clash"] < 0.15, auto_tr["auto_metrics"]
-    assert auto_tr["resolved_preset"] == "club_overlap" and auto_tr["bars"] == 8
+    assert auto_tr["resolved_preset"] == "fade" and auto_tr["bars"] == 1
     assert harmonic_compatibility_label("8A", "9A") == "Armónico"
     assert harmonic_compatibility_label("8A", "10A") == "Cambio energía"
     assert harmonic_compatibility_label("8A", "2B") == "Disonante"
@@ -2281,6 +2288,7 @@ def test_24_boundary_continuity_t0_and_t1(tmp: Path) -> None:
         "volume_preset": "custom", "eq_preset": "none", "filter_preset": "none",
         "bars": 4, "out_start_sec": 6.0, "in_start_sec": 2.0,
         "beatmatch_mode": "off",
+        "fx_a": {"type": "none"},      # an echo or a reverb would ring on
         "curves": {
             "vol_a": [[0.0, 1.0], [1.0, 1.0]],
             "vol_b": [[0.0, 1.0], [1.0, 1.0]],
@@ -2867,6 +2875,8 @@ def test_29_beatmatching_r3_octave_norm_and_ramp_phase_continuity(tmp: Path) -> 
                 continue
             pk_a = lo + int(np.argmax(np.abs(sig_a[lo:hi])))
             pk_b = lo + int(np.argmax(np.abs(sig_b[lo:hi])))
+            if min(abs(sig_a[pk_a]), abs(sig_b[pk_b])) < 0.01:
+                continue    # the first click falls inside the entry fade: only noise to measure
             ab_err_ms = abs(pk_b - pk_a) * 1000.0 / sr
             worst_ab_ms = max(worst_ab_ms, ab_err_ms)
             assert ab_err_ms < 2.0, (
@@ -2897,6 +2907,109 @@ def test_29_beatmatching_r3_octave_norm_and_ramp_phase_continuity(tmp: Path) -> 
     )
 
 
+def test_30_skip_without_gap_and_queue_follow(tmp: Path, track_a: Path, track_b: Path, a: dict, b: dict) -> None:
+    print("[30/30] Testing skips that keep sounding, skips during a blend & queue updates that arrive late...")
+    cache = AudioCache(cache_dir=tmp / "skip_cache", max_bytes=64 * 1024 * 1024)
+    store = AnalysisStore(tmp / "skip_an.db")
+    store.put(a)
+    store.put(b)
+    worker = AnalysisWorker(cache, store)
+    events: list[dict] = []
+    eng = DualDeckEngine(cache, worker, on_event=events.append, silent=True)
+    va, vb = a["videoId"], b["videoId"]
+    rows = [
+        {"uid": "r0", "videoId": va, "localPath": str(track_a), "duration": a["duration"]},
+        {"uid": "r1", "videoId": vb, "localPath": str(track_b), "duration": b["duration"]},
+        {"uid": "r2", "videoId": va, "localPath": str(track_a), "duration": a["duration"]},
+    ]
+    tr = migrate_transition({
+        "from_track_id": va, "to_track_id": vb, "mode": "custom", "preset_name": "club_overlap",
+        "bars": 4, "out_start_sec": 4.0, "in_start_sec": 2.0, "beatmatch_mode": "ramp",
+    })
+
+    def until(cond, timeout=6.0) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    eng.play_queue("q", rows, 0, [tr], session=1)
+    assert until(lambda: eng.status()["position"] > 0.4)
+
+    # The new song takes a while to arrive: the old one keeps playing meanwhile.
+    real, seen = cache.ensure, []
+
+    def slow(*args, **kwargs):
+        start = eng.status()["position"]
+        time.sleep(0.5)
+        seen.append(eng.status()["position"] - start)
+        return real(*args, **kwargs)
+
+    cache.ensure = slow
+    eng.play_queue("q", rows, 2, [tr], session=2, keep=True)
+    cache.ensure = real
+    assert seen and seen[0] > 0.25, seen
+    assert events and [e for e in events if e["event"] == "trackChanged"][-1]["uid"] == "r2"
+
+    # Skipping to the song that is already coming in goes on from where it is.
+    eng.play_queue("q", rows, 0, [tr], start_sec=3.5, session=3)
+    assert until(lambda: eng.status().get("inTransition")), eng.status()
+    time.sleep(0.6)
+    res = eng.play_queue("q", rows, 1, [tr], session=4, keep=True)
+    st = eng.status()
+    assert st["index"] == 1 and not st["inTransition"], st
+    assert res["position"] >= 2.3, res
+
+    # A queue update that names the previous song, sent just before the change, still applies.
+    moved = [rows[0], rows[2], rows[1]]
+    up = eng.update_queue(moved, 0)
+    assert up["ok"] and up["currentIndex"] == 2, up
+    assert not eng.update_queue([rows[0]], 0)["ok"]
+
+    # The slider sounds like the normal player: 50% is an eighth of the amplitude.
+    assert abs(volume_to_gain(0.5) - 0.125) < 1e-9 and volume_to_gain(1.0) == 1.0
+    assert deck_gain_db({"gainDb": 12.0}) == 3.0
+    eng.close()
+    worker.close()
+    store.close()
+    cache.close()
+    print(f"  OK (old song played on for {seen[0]:.2f}s, blend continued at {res['position']:.2f}s)")
+
+
+def test_31_styles_key_match_and_plans() -> None:
+    import mix_presets as mp
+
+    keys = [f"{n}{l}" for n in range(1, 13) for l in "AB"]
+    for ka in keys:
+        for kb in keys:
+            shift, left = mp.key_match({"camelot": ka, "keyConfidence": 0.9}, {"camelot": kb, "keyConfidence": 0.9})
+            assert abs(shift) <= 2 and left <= 2, (ka, kb, shift, left)
+    assert mp.key_match({"camelot": "8A", "keyConfidence": 0.9}, {"camelot": "8A", "keyConfidence": 0.9})[0] == 0
+
+    def meta(bpm: float, key: str) -> dict:
+        edge = dict(drive=0.85, motion=0.9, bass=0.8, level=0.8, vocal=0.1, fade=0.0)
+        return {"introProfile": edge, "outroProfile": edge, "duration": 200.0, "bpm": bpm, "camelot": key, "keyConfidence": 0.9, "energyAvg": 0.6,
+                "energyIn": 0.6, "energyOut": 0.6, "defaultInCue": 0.0, "defaultOutCue": 170.0,
+                "firstActiveSec": 0.0, "lastActiveSec": 198.0, "beats": [], "downbeats": [], "waveform": []}
+
+    seen: dict[str, set] = {}
+    for style in mp.MIX_STYLES:
+        for i in range(24):
+            a, b = meta(120.0, "8A"), meta(122.0 if i % 2 else 124.0, keys[i])
+            tr = mp.compute_auto_transition(f"a{i}", f"b{i}", a, b, style=style)
+            again = mp.compute_auto_transition(f"a{i}", f"b{i}", a, b, style=style)
+            assert tr["resolved_preset"] == again["resolved_preset"], "a pair always gets the same move"
+            assert abs(tr["key_shift_b"]) <= 2
+            # What was announced is what plays.
+            spec = mp.resolve_transition_spec(tr, 120.0, b["bpm"], "8A", keys[i])
+            assert spec.get("resolved_preset", tr["resolved_preset"]) == tr["resolved_preset"]
+            seen.setdefault(style, set()).add(tr["resolved_preset"])
+    assert len(seen["club"]) >= 4 and len(seen["wild"]) >= 4, seen
+    assert seen["smooth"] != seen["wild"]
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="ii-mix-v2-test-") as td:
         tmp = Path(td)
@@ -2913,7 +3026,7 @@ def main() -> None:
         test_11_seek_in_transition_and_shuffle_fallback(tmp, ta, tb, a, b)
         test_12_daemon_lru_and_exporter(tmp, ta, tb, a, b)
         test_17_deck_b_entry_continuity_around_t0(tmp)
-        test_13_analyzer_schema_v5_profiles_and_silence_trim(tmp)
+        test_13_analyzer_schema_profiles_and_silence_trim(tmp)
         test_14_low_prio_worker_priority_and_fast_fallback(tmp, ta, tb)
         test_15_auto_decision_tree_and_vocal_clash_minimization()
         test_16_smart_reorder_cost_2opt_and_custom_preservation()
@@ -2929,7 +3042,9 @@ def main() -> None:
         test_27_sube_y_baja_counterphase_dsp_and_snap_js()
         test_28_graceful_missing_dependencies(tmp)
         test_29_beatmatching_r3_octave_norm_and_ramp_phase_continuity(tmp)
-    print("\nALL 29 TESTS PASSED (28 EXISTING + 1 BEATMATCHING R3/RAMP/OCTAVE TEST)!")
+        test_30_skip_without_gap_and_queue_follow(tmp, ta, tb, a, b)
+        test_31_styles_key_match_and_plans()
+    print("\nALL 31 TESTS PASSED!")
 
 
 if __name__ == "__main__":

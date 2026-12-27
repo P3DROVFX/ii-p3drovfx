@@ -39,6 +39,7 @@ from mix_presets import (
     compute_auto_transition,
     compute_smart_reorder,
     default_transition,
+    MIX_STYLES,
     migrate_transition,
     recompute_auto_transitions,
     resolve_auto_preset,
@@ -74,6 +75,7 @@ class UnavailableMixDaemon:
     def __init__(self, deps: dict[str, Any], playlists_dir: Path | None = None):
         self._out_lock = threading.Lock()
         self._deps = deps
+        self._restart = False
         self.playlist_store = PlaylistMixStore(playlists_dir=playlists_dir or PLAYLISTS_DIR)
         offsets_path = (playlists_dir.parent / "lyrics_offsets.json") if playlists_dir else None
         self.lyrics_offsets = LyricsOffsetStore(file_path=offsets_path)
@@ -88,6 +90,10 @@ class UnavailableMixDaemon:
 
     def handle(self, req: dict[str, Any]) -> dict[str, Any]:
         op = req["op"]
+        if op == "recheckDependencies":
+            # Python caches failed lookups and the DSP modules load at startup: look again in a fresh process.
+            self._restart = True
+            return {"restarting": True}
         if op == "ping":
             return {
                 "ok": True,
@@ -156,6 +162,9 @@ class UnavailableMixDaemon:
                 self.emit({"id": req_id, "error": str(exc)[:240]})
             else:
                 self.emit({"id": req_id, "result": res})
+            if self._restart:
+                # Same pipes, same arguments: the app only sees a new "ready" event.
+                os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 class MixDaemon:
@@ -284,7 +293,7 @@ class MixDaemon:
                     amap[vid] = full
             return compute_smart_reorder(
                 tracks, amap, existing_transitions=existing, anchor_video_id=anchor_id,
-                multi_start=multi_start, cancel=cancel, goal=goal,
+                multi_start=multi_start, cancel=cancel, goal=goal, style=self.engine.style,
             )
 
         if op == "recomputeAutoMix":
@@ -298,7 +307,7 @@ class MixDaemon:
                 full = self.store.get(vid, include_waveform=False) or self.store.get(vid, include_waveform=False, allow_older=True)
                 if full:
                     amap[vid] = full
-            trs, preserved = recompute_auto_transitions(ordered_ids, existing, amap)
+            trs, preserved = recompute_auto_transitions(ordered_ids, existing, amap, style=self.engine.style)
             return {"transitions": trs, "preservedCustomCount": preserved}
 
         if op == "cacheStats":
@@ -337,23 +346,21 @@ class MixDaemon:
             a = self.analyzer.ensure_sync(from_id, req.get("fromLocal"), include_waveform=True)
             b = self.analyzer.ensure_sync(to_id, req.get("toLocal"), include_waveform=True)
             tr = req.get("transition")
-            auto_ref = compute_auto_transition(from_id, to_id, a, b)
-            if not isinstance(tr, dict):
+            auto_ref = compute_auto_transition(from_id, to_id, a, b, style=self.engine.style)
+            tr = migrate_transition(tr) if isinstance(tr, dict) else None
+            if not tr or tr["mode"] == "auto":
                 tr = auto_ref
-            else:
-                tr = migrate_transition(tr) or auto_ref
             bars_opts = allowed_bars(a.get("bpm"), b.get("bpm"))
-            am = auto_ref.get("auto_metrics") or {}
-            auto_info = resolve_auto_preset(
-                a.get("bpm"), b.get("bpm"),
-                a.get("camelot"), b.get("camelot"),
-                float(am.get("energy_a", a.get("energyOut", a.get("energyAvg", 0.5)))),
-                float(am.get("energy_b", b.get("energyIn", b.get("energyAvg", 0.5)))),
-                vocal_clash=float(am.get("vocal_clash", 0.0)),
-                dur_a=float(a.get("duration") or 180.0),
-                dur_b=float(b.get("duration") or 180.0),
-            )
-            auto_info["vocalClash"] = float(am.get("vocal_clash", 0.0))
+            am = auto_ref["auto_metrics"]
+            auto_info = {
+                "presetName": auto_ref["resolved_preset"],
+                "resolvedPreset": auto_ref["resolved_preset"],
+                "recommendedBars": auto_ref["bars"],
+                "beatmatchMode": auto_ref["beatmatch_mode"],
+                "bpmDiffPct": am["bpm_diff_pct"],
+                "camelotDist": am["camelot_dist"],
+                "vocalClash": am["vocal_clash"],
+            }
             curves = sample_curves(
                 tr,
                 points=int(req.get("points") or 96),
@@ -408,6 +415,7 @@ class MixDaemon:
                 generation=req.get("_generation"),
                 paused=bool(req.get("paused")),
                 session=req.get("session"),
+                keep=bool(req.get("keep")),
                 repeat_one=bool(req.get("repeatOne")),
                 playlist_id=str(req.get("playlistId") or "queue"),
                 tracks=req.get("tracks") or [],
@@ -450,6 +458,37 @@ class MixDaemon:
 
         if op == "volume":
             self.engine.set_volume(float(req.get("value") or 0.0))
+            return {"ok": True}
+
+        if op == "mixStyle":
+            style = str(req.get("value") or "")
+            if style not in MIX_STYLES:
+                raise ValueError("unknown_style")
+            self.engine.set_style(style)
+            return {"ok": True}
+
+        if op == "autoPlans":
+            # What the mixer will do by itself between two songs, for the lists to announce.
+            plans = {}
+            for pair in (req.get("pairs") or [])[:200]:
+                a, b = (self.store.get(str(v), include_waveform=False) for v in pair)
+                if not a or not b:
+                    continue
+                tr = compute_auto_transition(str(pair[0]), str(pair[1]), a, b, style=self.engine.style)
+                plans[f"{pair[0]}->{pair[1]}"] = {
+                    "preset": tr["resolved_preset"], "bars": tr["bars"], "keyShift": tr["key_shift_b"],
+                    "curves": {k: tr["curves"][k] for k in ("vol_a", "vol_b", "vol_interp")},
+                    "keyDistance": tr["auto_metrics"]["camelot_dist"], "synced": tr["beatmatch_mode"] != "off",
+                }
+            return {"plans": plans}
+
+        if op == "normalize":
+            self.engine.normalize = bool(req.get("value"))
+            return {"ok": True}
+
+        if op == "prepare":
+            # Have a song on disk before the player hands over to the mixer.
+            self.cache.ensure(str(req.get("videoId") or ""), req.get("localPath") or None)
             return {"ok": True}
 
         if op == "muted":
@@ -520,6 +559,7 @@ class MixDaemon:
                     fmt=str(req.get("format") or "mp3"),
                     on_progress=lambda event: self.emit({**event, "jobId": job_id}),
                     cancel=req.get("_cancel_export"),
+                    style=self.engine.style,
                 )
             finally:
                 if job_id is not None:
@@ -591,7 +631,7 @@ class MixDaemon:
                 self._cancel_export = req["_cancel_export"] = ev
                 if job_id is not None:
                     self._export_cancels[job_id] = ev
-        async_ops = {"sampleCurves", "recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
+        async_ops = {"prepare", "sampleCurves", "recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
 
         def _exec() -> None:
             try:
@@ -645,7 +685,7 @@ def main() -> None:
             deps = dict(deps)
             deps["available"] = False
             deps["importError"] = _DSP_IMPORT_ERROR
-            deps["message"] = f"Mixer DSP no disponible: {_DSP_IMPORT_ERROR}"
+            deps["message"] = f"The mixer engine failed to load: {_DSP_IMPORT_ERROR}"
         UnavailableMixDaemon(deps, playlists_dir=args.playlists_dir).serve()
         return
     daemon = MixDaemon(

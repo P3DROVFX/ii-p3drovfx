@@ -29,6 +29,8 @@ import shutil
 import time
 from typing import Any
 
+from mix_install import install_plan
+
 TRANSITION_SCHEMA_VERSION = 2
 
 ALLOWED_BARS = (0, 1, 2, 4, 8, 16, 32)
@@ -63,6 +65,19 @@ ALLOWED_FX_TYPES = (
     "roll_18",
     "flanger",
     "vinyl_brake",
+    # mix_fx.py
+    "roll_build",
+    "phaser",
+    "bitcrush",
+    "gate_116",
+    "spinback",
+    "radio",
+    "dub_echo",
+    "freeze",
+    "impact",
+    "downlifter",
+    "swell",
+    "snare_build",
 )
 
 # Default subdivision metadata per Send FX ID
@@ -82,6 +97,7 @@ FX_DEFAULT_SUBDIV: dict[str, float] = {
     "volume_pump_1_inv": 1.0,
     "roll_14": 0.25,
     "roll_18": 0.125,
+    "gate_116": 0.25,
 }
 
 # Default Send FX curves calibrated to real Spotify Mix references
@@ -96,6 +112,17 @@ FX_DEFAULT_CURVES: dict[str, list[list[Any]]] = {
     "echo_12_out_end": [[0.0, 0.0], [0.58, 0.36], [1.0, 0.78]],
     "echo_34_out_end": [[0.0, 0.0], [0.58, 0.36], [1.0, 0.78]],
     "echo_1_out_end": [[0.0, 0.0], [0.58, 0.36], [1.0, 0.78]],
+    "roll_build": [[0.0, 0.0], [0.24, 0.0], [0.25, 0.3], [0.5, 0.5], [0.75, 0.8], [0.97, 1.0], [1.0, 0.0]],
+    "phaser": [[0.0, 0.0], [0.4, 0.7], [0.9, 0.9], [1.0, 0.0]],
+    "bitcrush": [[0.0, 0.0], [0.6, 0.45], [1.0, 1.0]],
+    "gate_116": [[0.0, 0.0], [0.2, 0.9], [0.94, 1.0], [1.0, 0.0]],
+    "spinback": [[0.0, 0.0], [0.7, 0.0], [0.71, 1.0], [1.0, 1.0]],
+    "dub_echo": [[0.0, 0.0], [0.4, 0.5], [0.8, 0.85], [1.0, 0.0]],
+    "freeze": [[0.0, 0.0], [0.45, 0.0], [0.5, 0.7], [1.0, 0.6]],
+    "impact": [[0.0, 0.0], [0.485, 0.0], [0.5, 0.9], [0.6, 0.0], [1.0, 0.0]],
+    "downlifter": [[0.0, 0.8], [0.8, 0.1], [1.0, 0.0]],
+    "swell": [[0.0, 0.0], [0.6, 0.25], [0.96, 1.0], [0.98, 0.0], [1.0, 0.0]],
+    "snare_build": [[0.0, 0.0], [0.05, 0.2], [0.5, 0.5], [0.96, 1.0], [0.98, 0.0], [1.0, 0.0]],
 }
 
 
@@ -116,6 +143,9 @@ def default_fx_curve(fx_id: str, is_deck_a: bool = True) -> list[list[Any]]:
         return [[0.0, 0.0], [0.125, 1.0], [0.875, 1.0], [1.0, 0.0]]
     if key in ("roll_14", "roll_18"):
         return [[0.0, 0.0], [0.5, 1.0], [0.94, 1.0], [1.0, 0.0]]
+    if key == "radio":
+        return ([[0.0, 0.0], [0.35, 1.0], [1.0, 1.0]] if is_deck_a
+                else [[0.0, 1.0], [0.6, 0.9], [0.8, 0.0], [1.0, 0.0]])
     if key == "vinyl_brake":
         return [[0.0, 0.0], [0.74, 0.0], [0.76, 1.0], [1.0, 1.0]]
     if key == "flanger":
@@ -220,11 +250,9 @@ def check_mixer_dependencies(
     missing_optional: list[str] = [] if has_rubberband else ["rubberband"]
 
     available = len(missing_required) == 0
-    install_hint = "ii-p3drovfx deps" if not available else ""
-    message = "" if available else (
-        f"ii Music Mix requires {', '.join(missing_required)}. "
-        f"Install ii Music Mix under Settings → About or run {install_hint}."
-    )
+    install = {} if available else install_plan(missing_required, missing_optional)
+    install_hint = next((o["command"] for o in install.get("options", []) if o["id"] == install["distro"]), "")
+    message = "" if available else f"ii Music Mix requires {', '.join(missing_required)}."
 
     return {
         "available": available,
@@ -232,6 +260,7 @@ def check_mixer_dependencies(
         "missingPackages": missing_pkgs,
         "missingOptional": missing_optional,
         "installHint": install_hint,
+        "install": install,
         "message": message,
         "details": {
             "numpy": has_numpy,
@@ -573,6 +602,258 @@ EXTRA_MACRO_PRESETS: dict[str, dict[str, Any]] = {
         "fx_a": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
         "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
     },
+    # ── DJ moves ──
+    "echo_drop": {
+        "bars": 2,
+        "beatmatch": "ramp",
+        "vol_a": [[0.0, 1.0], [0.49, 1.0], [0.5, 0.0], [1.0, 0.0]],
+        "vol_b": [[0.0, 0.0], [0.485, 0.0], [0.495, 1.0], [1.0, 1.0]],
+        "eq_preset": "none",
+        "filter_a": [[0.0, 0.5], [0.5, 0.66], [1.0, 0.8]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "echo", "subdivision": 0.75, "curve": [[0.0, 0.0], [0.2, 0.35], [0.48, 0.85], [0.8, 0.5], [1.0, 0.0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    "brake_drop": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0.0, 1.0], [0.93, 1.0], [0.985, 0.0], [1.0, 0.0]],
+        "vol_b": [[0.0, 0.0], [0.982, 0.0], [0.992, 1.0], [1.0, 1.0]],
+        "eq_preset": "none",
+        "filter_a": [[0.0, 0.5], [1.0, 0.5]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "vinyl_brake", "curve": [[0.0, 0.0], [0.7, 0.0], [0.72, 1.0], [1.0, 1.0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    "roll_drop": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0.0, 1.0], [0.975, 1.0], [0.99, 0.0], [1.0, 0.0]],
+        "vol_b": [[0.0, 0.0], [0.985, 0.0], [0.994, 1.0], [1.0, 1.0]],
+        "eq_preset": "none",
+        "filter_a": [[0.0, 0.5], [0.5, 0.56], [0.97, 0.9], [1.0, 0.9]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "roll_14", "subdivision": 0.25, "curve": [[0.0, 0.0], [0.499, 0.0], [0.5, 1.0], [0.749, 1.0], [0.75, 0.0], [1.0, 0.0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_a_2": {"type": "roll_18", "subdivision": 0.125, "curve": [[0.0, 0.0], [0.749, 0.0], [0.75, 1.0], [0.985, 1.0], [1.0, 0.0]]},
+    },
+    "riser_drop": {
+        "bars": 8,
+        "beatmatch": "ramp",
+        "vol_a": [[0.0, 1.0], [0.75, 0.92], [0.97, 0.7], [0.99, 0.0], [1.0, 0.0]],
+        "vol_b": [[0.0, 0.0], [0.35, 0.6], [0.97, 0.9], [1.0, 1.0]],
+        "eq_preset": "end_bass_swap",
+        "filter_a": [[0.0, 0.5], [0.5, 0.6], [0.97, 0.92], [1.0, 0.92]],
+        "filter_b": [[0.0, 0.8], [0.6, 0.72], [0.96, 0.62], [0.99, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "echo", "subdivision": 0.5, "curve": [[0.0, 0.0], [0.7, 0.0], [0.95, 0.5], [1.0, 0.0]]},
+        "fx_b": {"type": "noise_sweep", "curve": [[0.0, 0.0], [0.5, 0.05], [0.95, 0.45], [0.985, 0.0], [1.0, 0.0]]},
+    },
+    "pump_blend": {
+        "bars": 8,
+        "beatmatch": "ramp",
+        "volume_preset": "overlap",
+        "eq_preset": "center_bass",
+        "filter_a": [[0.0, 0.5], [0.6, 0.5], [1.0, 0.8]],
+        "filter_b": [[0.0, 0.68], [0.45, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "volume_pump_1", "subdivision": 1.0, "curve": [[0.0, 0.0], [0.4, 0.6], [1.0, 0.85]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    "loop_out": {
+        "bars": 8,
+        "beatmatch": "ramp",
+        "volume_preset": "overlap",
+        "eq_preset": "center_bass",
+        "loop_a_beats": 4,
+        "filter_a": [[0.0, 0.5], [0.35, 0.6], [1.0, 0.92]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "reverb", "curve": [[0.0, 0.0], [0.5, 0.15], [1.0, 0.55]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    "loop_tease": {
+        "bars": 8,
+        "beatmatch": "ramp",
+        "vol_a": [[0.0, 1.0], [0.8, 1.0], [0.97, 0.75], [0.99, 0.0], [1.0, 0.0]],
+        "vol_b": [[0.0, 0.0], [0.25, 0.65], [0.95, 0.9], [1.0, 1.0]],
+        "eq_preset": "end_bass_swap",
+        "loop_b_beats": 4,
+        "filter_a": [[0.0, 0.5], [0.7, 0.5], [0.98, 0.82], [1.0, 0.82]],
+        "filter_b": [[0.0, 0.86], [0.7, 0.66], [0.97, 0.56], [1.0, 0.5]],
+        "fx_a": {"type": "echo", "subdivision": 0.5, "curve": [[0.0, 0.0], [0.75, 0.0], [0.96, 0.5], [1.0, 0.0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # Both songs stay up and only the low end changes hands
+    "bass_swap": {
+        "bars": 8,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.6, 1], [1, 0]],
+        "vol_b": [[0, 0], [0.3, 0.9], [0.45, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "center_bass",
+        "filter_a": [[0.0, 0.5], [1.0, 0.5]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # A darkens and leaves in echoes while B comes in without bass
+    "handoff": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.36, 0.98], [0.5, 0.75], [0.82, 0.28], [1, 0]],
+        "vol_b": [[0, 0], [0.12, 0.4], [0.32, 0.6], [0.5, 0.9], [0.66, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "center_bass",
+        "filter_preset": "hpf_in_lpf_out",
+        "filter_a": [[0, 0.5], [0.45, 0.4], [1, 0.12]],
+        "filter_b": [[0, 0.86], [0.5, 0.5], [1, 0.5]],
+        "fx_a": {"type": "echo_34_out_end", "subdivision": 0.75, "curve": [[0, 0], [0.58, 0.3], [1, 0.6]]},
+        "fx_b": {"type": "echo_12_cut_end", "subdivision": 0.5, "curve": [[0, 0], [0.5, 0], [1, 0.3]]},
+    },
+    # A dissolves in tape echo while B takes the groove
+    "dub_out": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.4, 0.95], [0.62, 0.3], [0.8, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.35, 0.6], [0.6, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "quick_bass_cut",
+        "filter_a": [[0, 0.5], [0.6, 0.62], [1, 0.7]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "dub_echo", "subdivision": 0.75, "curve": [[0, 0], [0.3, 0.35], [0.6, 0.75], [0.85, 0.3], [1, 0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # A sweeps through a phaser as the bass changes hands
+    "phase_ride": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.6, 0.95], [1, 0]],
+        "vol_b": [[0, 0], [0.35, 0.8], [0.5, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "center_bass",
+        "filter_a": [[0, 0.5], [0.6, 0.56], [1, 0.8]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "phaser", "curve": [[0, 0], [0.35, 0.8], [1, 1]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # A is chopped in time with the beat of B
+    "gate_out": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.7, 0.85], [1, 0]],
+        "vol_b": [[0, 0], [0.3, 0.75], [0.5, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "center_bass",
+        "filter_a": [[0, 0.5], [0.5, 0.58], [1, 0.8]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "gate_116", "subdivision": 0.25, "curve": [[0, 0], [0.25, 0.85], [1, 1]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_a_2": {"type": "reverb_out_center", "curve": [[0, 0], [0.6, 0.2], [1, 0.3]]},
+    },
+    # B is heard through a small radio and opens up at the end
+    "radio_in": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.7, 0.9], [0.92, 0.2], [1, 0]],
+        "vol_b": [[0, 0], [0.12, 0.55], [0.7, 0.7], [0.8, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "end_bass_swap",
+        "filter_a": [[0, 0.5], [0.6, 0.5], [1, 0.3]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_b": {"type": "radio", "curve": [[0, 1], [0.68, 1], [0.84, 0], [1, 0]]},
+    },
+    # A breaks up into an old sampler
+    "crush_out": {
+        "bars": 4,
+        "beatmatch": "ramp",
+        "vol_a": [[0, 1], [0.55, 0.9], [1, 0]],
+        "vol_b": [[0, 0], [0.4, 0.75], [0.55, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "quick_bass_cut",
+        "filter_a": [[0, 0.5], [0.5, 0.45], [1, 0.26]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "bitcrush", "curve": [[0, 0], [0.5, 0.6], [1, 1]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # The last notes of A fill the room and B starts dry
+    "wash_out": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.3, 0.9], [0.6, 0.15], [0.75, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.3, 0.55], [0.55, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "start_bass_swap",
+        "filter_a": [[0, 0.5], [0.4, 0.56], [1, 0.64]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "reverb_out_end", "curve": [[0, 0], [0.25, 0.55], [0.6, 0.8], [1, 0.2]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # The last chord of A hangs in the air under B
+    "freeze_out": {
+        "bars": 4,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.12, 1], [0.3, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.12, 0.3], [0.4, 1], [1, 1]],
+        "vol_interp": "smooth",
+        "eq_preset": "start_bass_swap",
+        "filter_a": [[0.0, 0.5], [1.0, 0.5]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "freeze", "curve": [[0, 0], [0.06, 0], [0.1, 0.85], [0.5, 0.6], [1, 0.15]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # The record is thrown back and B drops
+    "spinback_drop": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.92, 1], [0.93, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.915, 0], [0.925, 1], [1, 1]],
+        "vol_interp": "linear",
+        "eq_preset": "none",
+        "filter_a": [[0.0, 0.5], [1.0, 0.5]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "spinback", "curve": [[0, 0], [0.7, 0], [0.705, 1], [1, 1]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # A snare roll builds up to the first beat of B
+    "snare_drop": {
+        "bars": 4,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.89, 1], [0.9, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.885, 0], [0.895, 1], [1, 1]],
+        "vol_interp": "linear",
+        "eq_preset": "none",
+        "filter_a": [[0, 0.5], [0.4, 0.55], [0.89, 0.84], [1, 0.84]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "snare_build", "curve": [[0, 0], [0.02, 0.15], [0.45, 0.4], [0.7, 0.6], [0.88, 1], [0.9, 0], [1, 0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_a_2": {"type": "reverb_out_end", "curve": [[0, 0], [0.6, 0.15], [0.89, 0.45], [0.91, 0], [1, 0]]},
+    },
+    # A is cut, a deep hit lands and B takes over
+    "impact_drop": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.49, 1], [0.5, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.485, 0], [0.495, 1], [1, 1]],
+        "vol_interp": "linear",
+        "eq_preset": "none",
+        "filter_a": [[0, 0.5], [0.45, 0.62], [1, 0.62]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "reverb_out_end", "curve": [[0, 0], [0.35, 0.2], [0.49, 0.7], [0.52, 0], [1, 0]]},
+        "fx_b": {"type": "impact", "curve": [[0, 0], [0.49, 0], [0.5, 0.8], [0.6, 0.8], [0.65, 0], [1, 0]]},
+    },
+    # A reversed cymbal swells out of a quiet ending into B
+    "swell_in": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.6, 0.85], [0.88, 0.4], [0.91, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.885, 0], [0.895, 1], [1, 1]],
+        "vol_interp": "linear",
+        "eq_preset": "none",
+        "filter_a": [[0, 0.5], [0.88, 0.6], [1, 0.6]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "swell", "curve": [[0, 0], [0.5, 0.25], [0.88, 1], [0.895, 0], [1, 0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+        "fx_a_2": {"type": "reverb_out_end", "curve": [[0, 0], [0.3, 0.3], [0.88, 0.6], [0.9, 0], [1, 0]]},
+    },
     "no_mix": {
         "bars": 0,
         "beatmatch": "off",
@@ -621,6 +902,26 @@ PRESET_META: dict[str, dict[str, str]] = {
     "melt":          {"label": "Melt",          "description": "Fusión larga de 16 compases con LPF profundo y reverb"},
     "dissolve":      {"label": "Dissolve",      "description": "Disolución etérea HPF + reverb wash"},
     "slam":          {"label": "Slam",          "description": "Corte seco de 1 compás con cola de eco 1/2"},
+    "echo_drop":     {"label": "Echo Drop",     "description": "The song leaves in an echo and the next one hits on the beat"},
+    "brake_drop":    {"label": "Vinyl Brake",   "description": "The record is stopped by hand and the next one starts"},
+    "roll_drop":     {"label": "Beat Roll",     "description": "The beat repeats faster and faster until the next song drops"},
+    "riser_drop":    {"label": "Riser",         "description": "Tension rises with noise until the bass of the next song arrives"},
+    "pump_blend":    {"label": "Pump",          "description": "The outgoing song pumps with the beat of the incoming one"},
+    "loop_out":      {"label": "Loop Out",      "description": "The last bar loops and fades while the next song comes in"},
+    "loop_tease":    {"label": "Loop Tease",    "description": "A loop of the next song teases before it is let go"},
+    "bass_swap": {"label": "Bass Swap", "description": "Both songs stay up and only the bass changes hands"},
+    "handoff": {"label": "Handoff", "description": "A darkens and leaves in echoes while B comes in without bass"},
+    "dub_out": {"label": "Dub Out", "description": "A dissolves in tape echo while B takes the groove"},
+    "phase_ride": {"label": "Phaser", "description": "A sweeps through a phaser as the bass changes hands"},
+    "gate_out": {"label": "Gate", "description": "A is chopped in time with the beat of B"},
+    "radio_in": {"label": "Radio In", "description": "B is heard through a small radio, then opens up"},
+    "crush_out": {"label": "Crush", "description": "A breaks up into an old sampler"},
+    "wash_out": {"label": "Wash Out", "description": "The last notes of A fill the room and B starts dry"},
+    "freeze_out": {"label": "Freeze", "description": "The last chord of A hangs in the air under B"},
+    "spinback_drop": {"label": "Spinback", "description": "The record is thrown back and B drops"},
+    "snare_drop": {"label": "Snare Build", "description": "A snare roll builds up to the first beat of B"},
+    "impact_drop": {"label": "Impact", "description": "A is cut, a deep hit lands and B takes over"},
+    "swell_in": {"label": "Swell", "description": "A reversed cymbal swells into B"},
     "fade":          {"label": "Fade",          "description": "Fundido equal-power clásico sin beatmatch"},
     "no_transition": {"label": "Sin transición","description": "Corte limpio sin solapamiento"},
 }
@@ -871,6 +1172,24 @@ def camelot_distance(code_a: str | None, code_b: str | None) -> int:
     return 5
 
 
+def key_match(meta_a: dict[str, Any], meta_b: dict[str, Any]) -> tuple[int, int]:
+    """Semitones that bring B to a key that goes with A, and the distance left after it.
+
+    One semitone is seven steps on the wheel, so two are enough for any pair of keys."""
+    a, b = parse_camelot(meta_a.get("camelot")), parse_camelot(meta_b.get("camelot"))
+    if not a or not b:
+        return 0, 2
+    plain = camelot_distance(meta_a.get("camelot"), meta_b.get("camelot"))
+    if plain <= 2:
+        return 0, plain
+    if min(float(m.get("keyConfidence", 1.0) or 0.0) for m in (meta_a, meta_b)) < 0.5:
+        return 0, 2     # one of the keys is a guess: moving the song could as well make it worse
+    def left(shift):
+        return camelot_distance(f"{a[0]}{a[1]}", f"{(b[0] - 1 + 7 * shift) % 12 + 1}{b[1]}")
+    best = min((-1, 1, -2, 2), key=lambda k: (left(k) > 2, abs(k), left(k)))
+    return best, left(best)
+
+
 def camelot_compatibility(code_a: str | None, code_b: str | None) -> float:
     a = parse_camelot(code_a)
     b = parse_camelot(code_b)
@@ -1096,26 +1415,25 @@ def resolve_auto_preset(
     candidates: list[tuple[str, int, str]] = []
     if bpm_diff_pct > 0.15:
         if en_b > 0.72:
-            candidates = [("slam", 1, "off"), ("echo_out", 4, "off")]
-        elif en_a > 0.65 and en_b < 0.45:
-            candidates = [("dissolve", 4, "off"), ("fade", 4, "off")]
+            candidates = [("slam", 1, "off"), ("echo_out", 2, "off")]
         else:
-            candidates = [("fade", 4, "off"), ("dissolve", 4, "off")]
+            # The beats cannot be locked: keep the overlap short and take the drums out of it.
+            candidates = [("dissolve", 2, "off"), ("echo_out", 2, "off")]
     else:
         if c_dist <= 1 and en_a > 0.6 and en_b > 0.6 and v_clash < 0.35:
             bars = 16 if (dur_a > 150.0 and dur_b > 150.0) else 8
             candidates = [("club_overlap", bars, "ramp"), ("blend", 8, "ramp")]
+        elif c_dist > 2:
+            # Keys that clash: never a long overlap, whatever the energy does.
+            candidates = [("echo_out", 2, "ramp"), ("dissolve", 2, "ramp")]
         elif en_b - en_a > 0.25:
             candidates = [("rise", 8, "ramp"), ("surge", 4, "ramp")]
         elif en_a - en_b > 0.25:
             candidates = [("melt", 8, "ramp"), ("dissolve", 8, "ramp")]
         elif v_clash >= 0.45:
             candidates = [("echo_out", 4, "ramp"), ("surge", 4, "ramp")]
-        elif c_dist <= 2:
-            candidates = [("blend", 8, "ramp"), ("club_overlap", 8, "ramp")]
         else:
-            # Harmonic clash (c_dist == 5) with compatible BPM
-            candidates = [("echo_out", 4, "ramp"), ("wave", 4, "ramp")]
+            candidates = [("blend", 8, "ramp"), ("club_overlap", 8, "ramp")]
 
     preset, bars, bm_mode = candidates[0]
     if avoid_preset and preset == avoid_preset and len(candidates) > 1:
@@ -1130,52 +1448,19 @@ def resolve_auto_preset(
     }
 
 
+MIX_STYLES = ("smooth", "club", "wild")
+
+
 def default_transition(
     from_id: str,
     to_id: str,
     analysis_a: dict[str, Any] | None = None,
     analysis_b: dict[str, Any] | None = None,
     avoid_preset: str | None = None,
+    style: str | None = None,
 ) -> dict[str, Any]:
-    """Create a schema v2 'auto' transition using full Phase 3 musical Auto cue + decision engine."""
-    return compute_auto_transition(from_id, to_id, analysis_a, analysis_b, avoid_preset=avoid_preset)
-
-
-def _bar_val(bar_profiles: list[dict[str, Any]], idx: int, field: str = "total", fallback: float = 0.5) -> float:
-    if not bar_profiles or idx < 0 or idx >= len(bar_profiles):
-        return fallback
-    v = bar_profiles[idx].get(field)
-    return clamp(float(v), 0.0, 1.0) if v is not None else fallback
-
-
-def _mean_slice(vals: list[float], start: int, end: int, fallback: float = 0.5) -> float:
-    if not vals:
-        return fallback
-    s = max(0, min(len(vals), start))
-    e = max(s, min(len(vals), end))
-    if e <= s:
-        return fallback
-    return sum(vals[s:e]) / float(e - s)
-
-
-def _compute_vocal_clash(
-    voc_a: list[float],
-    voc_b: list[float],
-    out_bar: int,
-    in_bar: int,
-    bars: int,
-) -> float:
-    if not voc_a or not voc_b or bars <= 0:
-        return 0.0
-    acc = 0.0
-    cnt = 0
-    for k in range(bars):
-        ia = out_bar + k
-        ib = in_bar + k
-        if 0 <= ia < len(voc_a) and 0 <= ib < len(voc_b):
-            acc += clamp(float(voc_a[ia]), 0.0, 1.0) * clamp(float(voc_b[ib]), 0.0, 1.0)
-            cnt += 1
-    return (acc / float(cnt)) if cnt > 0 else 0.0
+    """Create an automatic schema v2 transition."""
+    return compute_auto_transition(from_id, to_id, analysis_a, analysis_b, avoid_preset=avoid_preset, style=style)
 
 
 def compute_auto_transition(
@@ -1184,192 +1469,28 @@ def compute_auto_transition(
     analysis_a: dict[str, Any] | None = None,
     analysis_b: dict[str, Any] | None = None,
     avoid_preset: str | None = None,
+    style: str | None = None,
 ) -> dict[str, Any]:
-    """Complete Phase 3 Auto Mode Engine:
-    1. Trims silences (< -45 dBFS) via firstActiveSec / lastActiveSec.
-    2. Finds phrase-boundary Cue Out in last 30% (>= 65% duration) of A and Cue In in first 25% of B.
-    3. Minimizes vocal_clash = mean(vocal_A[k] * vocal_B[k]) over candidate downbeat pairs.
-    4. Evaluates Phase 3 Decision Tree using bpm_diff_pct, camelot_dist, energy_A (last 8 bars),
-       energy_B (first 8 bars), and vocal_clash.
-    """
-    a = analysis_a or {}
-    b = analysis_b or {}
-    bpm_a = float(a.get("bpm") or 120.0)
-    bpm_b = float(b.get("bpm") or 120.0)
-    dur_a = max(1.0, float(a.get("duration") or 180.0))
-    dur_b = max(1.0, float(b.get("duration") or 180.0))
-    bar_sec_a = (60.0 / max(bpm_a, 40.0)) * 4.0
-    bar_sec_b = (60.0 / max(bpm_b, 40.0)) * 4.0
+    """Plan from the end of A to the beginning of B, never seeking to a later phrase of B."""
+    from mix_planner import plan    # it builds on the presets of this module
 
-    last_active_a = clamp(float(a.get("lastActiveSec") or (dur_a - 1.0)), 1.0, dur_a)
-    first_active_b = clamp(float(b.get("firstActiveSec") or 0.0), 0.0, max(0.0, dur_b - 1.0))
-
-    bars_a: list[dict[str, Any]] = a.get("energyProfilePerBar") or []
-    bars_b: list[dict[str, Any]] = b.get("energyProfilePerBar") or []
-    voc_a: list[float] = a.get("vocalPresencePerBar") or []
-    voc_b: list[float] = b.get("vocalPresencePerBar") or []
-    phrases_a: list[dict[str, Any]] = a.get("phraseBoundaries") or []
-    phrases_b: list[dict[str, Any]] = b.get("phraseBoundaries") or []
-    db_a: list[float] = a.get("downbeats") or [p["time"] for p in bars_a]
-    db_b: list[float] = b.get("downbeats") or [p["time"] for p in bars_b]
-
-    # Preliminary decision using track-level energyOut / energyIn to estimate window width (`est_bars`)
-    en_out_est = float(a.get("energyOut") if a.get("energyOut") is not None else a.get("energyAvg", 0.5))
-    en_in_est = float(b.get("energyIn") if b.get("energyIn") is not None else b.get("energyAvg", 0.5))
-    prelim = resolve_auto_preset(
-        bpm_a, bpm_b, a.get("camelot"), b.get("camelot"),
-        en_out_est, en_in_est, vocal_clash=0.0, dur_a=dur_a, dur_b=dur_b, avoid_preset=avoid_preset,
-    )
-    est_bars = max(1, int(prelim["recommendedBars"] or 8))
-
-    # ── Candidate Cue Out bars in Track A (last 30%, strictly >= 65% of duration) ──
-    out_min_sec = dur_a * 0.65
-    out_max_sec = max(out_min_sec, last_active_a - min(est_bars, 4) * bar_sec_a)
-    out_cands: list[tuple[int, float, float]] = []  # (bar_idx, time_sec, phrase_bonus)
-
-    for pb in phrases_a:
-        bt = float(pb.get("time", 0.0))
-        bi = int(pb.get("bar", 0))
-        if out_min_sec <= bt <= out_max_sec and 0 <= bi < len(db_a):
-            # Prefer outro phrase boundaries where low-band or vocal drops
-            low_before = _mean_slice([p.get("low", 0.5) for p in bars_a], bi - 4, bi, 0.5)
-            low_after = _mean_slice([p.get("low", 0.5) for p in bars_a], bi, bi + 4, 0.5)
-            voc_before = _mean_slice(voc_a, bi - 4, bi, 0.3)
-            voc_after = _mean_slice(voc_a, bi, bi + 4, 0.3)
-            outro_drop = max(0.0, (low_before - low_after) + (voc_before - voc_after))
-            out_cands.append((bi, bt, 0.14 + 0.25 * outro_drop))
-
-    # Fallback: exact downbeat `est_bars` bars before last_active_sec (high-energy-to-end tracks!)
-    if db_a:
-        target_end_out = max(out_min_sec, last_active_a - est_bars * bar_sec_a)
-        valid_a = [(i, t) for i, t in enumerate(db_a) if out_min_sec <= t <= max(out_min_sec, last_active_a - bar_sec_a)]
-        if valid_a:
-            bi_end, bt_end = min(valid_a, key=lambda pair: abs(pair[1] - target_end_out))
-            if all(c[0] != bi_end for c in out_cands):
-                out_cands.append((bi_end, bt_end, 0.05))
-        elif db_a:
-            bi_last = max(0, len(db_a) - max(2, est_bars))
-            out_cands.append((bi_last, db_a[bi_last], 0.0))
-
-    # ── Candidate Cue In bars in Track B (first 25% of duration) ──
-    in_max_sec = max(first_active_b + bar_sec_b * 2.0, dur_b * 0.25)
-    in_cands: list[tuple[int, float, float]] = []  # (bar_idx, time_sec, phrase_bonus)
-
-    # Candidate 1: first downbeat >= first_active_b in first 25% with real energy (RMS > 0.15)
-    for i, bt in enumerate(db_b):
-        if bt < first_active_b - 0.15:
-            continue
-        if bt > in_max_sec:
-            break
-        if _bar_val(bars_b, i, "total", 0.5) > 0.15:
-            in_cands.append((i, bt, 0.10))
-            break
-
-    # Candidate 2: phrase boundary exactly `est_bars` before the first big drop in Track B
-    for pb in phrases_b:
-        if pb.get("kind") == "drop" and float(pb.get("time", 0.0)) <= dur_b * 0.50:
-            drop_bar = int(pb.get("bar", 0))
-            lead_bar = max(0, drop_bar - est_bars)
-            if 0 <= lead_bar < len(db_b):
-                lead_t = db_b[lead_bar]
-                if first_active_b - 0.15 <= lead_t <= in_max_sec and all(c[0] != lead_bar for c in in_cands):
-                    in_cands.append((lead_bar, lead_t, 0.18))
-            break
-
-    # Also add any other early phrase boundary within first 25%
-    for pb in phrases_b:
-        bt = float(pb.get("time", 0.0))
-        bi = int(pb.get("bar", 0))
-        if first_active_b - 0.15 <= bt <= in_max_sec and 0 <= bi < len(db_b):
-            if all(c[0] != bi for c in in_cands):
-                in_cands.append((bi, bt, 0.08))
-
-    if not in_cands and db_b:
-        bi0 = min(range(len(db_b)), key=lambda i: abs(db_b[i] - first_active_b))
-        in_cands.append((bi0, db_b[bi0], 0.0))
-
-    # ── Select (Cue Out, Cue In) pair minimizing vocal_clash while respecting phrasing ──
-    best_out_bar, best_out_sec = 0, max(0.0, float(a.get("defaultOutCue") or (last_active_a - est_bars * bar_sec_a)))
-    best_in_bar, best_in_sec = 0, max(0.0, float(b.get("defaultInCue") or first_active_b))
-    best_clash = 0.0
-
-    if out_cands and in_cands:
-        best_obj = 1e9
-        for ob, ot, obon in out_cands:
-            for ib, it, ibon in in_cands:
-                clash = _compute_vocal_clash(voc_a, voc_b, ob, ib, est_bars)
-                # Lower objective is better: minimize vocal_clash, reward true outro/drop phrasing
-                obj = clash - 0.35 * (obon + ibon)
-                if obj < best_obj:
-                    best_obj = obj
-                    best_out_bar, best_out_sec = ob, ot
-                    best_in_bar, best_in_sec = ib, it
-                    best_clash = clash
-
-    # Compute exact energy_A (last 8 bars before cut) & energy_B (first 8 bars after cut)
-    tot_a = [float(p.get("total", 0.5)) for p in bars_a]
-    tot_b = [float(p.get("total", 0.5)) for p in bars_b]
-    energy_a = _mean_slice(tot_a, best_out_bar - 8, best_out_bar, en_out_est) if tot_a else en_out_est
-    energy_b = _mean_slice(tot_b, best_in_bar, best_in_bar + 8, en_in_est) if tot_b else en_in_est
-
-    # Run the exact Phase 3 Decision Tree with real vocal_clash & boundary energies!
-    auto_info = resolve_auto_preset(
-        bpm_a, bpm_b,
-        a.get("camelot"), b.get("camelot"),
-        energy_a, energy_b,
-        vocal_clash=best_clash,
-        dur_a=dur_a,
-        dur_b=dur_b,
-        avoid_preset=avoid_preset,
-    )
-    resolved_name = auto_info["resolvedPreset"]
-    bars = auto_info["recommendedBars"]
-    bm_mode = auto_info["beatmatchMode"]
-    built = build_curves_from_macro(resolved_name)
-
-    # Recompute exact vocal_clash for final chosen bar count and guard out_start_sec against EOF
-    final_clash = _compute_vocal_clash(voc_a, voc_b, best_out_bar, best_in_bar, bars)
-    trans_sec = transition_duration_sec(bars, bpm_a, bpm_b, bm_mode)
-    if best_out_sec + trans_sec > last_active_a:
-        target_fit = max(0.0, last_active_a - trans_sec)
-        if db_a:
-            fit_cands = [t for t in db_a if t <= target_fit + 0.25]
-            best_out_sec = fit_cands[-1] if fit_cands else target_fit
-        else:
-            best_out_sec = target_fit
-
+    chosen = plan(str(from_id), str(to_id), analysis_a or {}, analysis_b or {}, style)
     return _attach_compat_aliases({
+        **chosen["built"],
         "schema_version": TRANSITION_SCHEMA_VERSION,
         "from_track_id": str(from_id),
         "to_track_id": str(to_id),
         "mode": "auto",
         "preset_name": "auto",
-        "resolved_preset": resolved_name,
-        "bars": bars,
-        "out_start_sec": round(max(0.0, best_out_sec), 3),
-        "in_start_sec": round(max(0.0, best_in_sec), 3),
-        "beatmatch_mode": bm_mode,
-        "bypass": False,
-        "loop_a_beats": built["loop_a_beats"],
-        "loop_b_beats": built["loop_b_beats"],
-        "soft_entry_beats": 0.0,
-        "volume_preset": built["volume_preset"],
-        "eq_preset": built["eq_preset"],
-        "filter_preset": built["filter_preset"],
-        "fx_a": built["fx_a"],
-        "fx_b": built["fx_b"],
-        "fx_a_2": built["fx_a_2"],
-        "fx_b_2": built["fx_b_2"],
-        "curves": built["curves"],
+        "resolved_preset": chosen["name"],
+        "bars": chosen["bars"],
+        "out_start_sec": round(chosen["start"], 3),
+        "in_start_sec": round(chosen["cue"], 3),
+        "key_shift_b": chosen["shift"],
+        "beatmatch_mode": chosen["mode"],
         "speed_override_a": 1.0,
         "speed_override_b": 1.0,
-        "auto_metrics": {
-            "bpm_diff_pct": auto_info["bpmDiffPct"],
-            "camelot_dist": auto_info["camelotDist"],
-            "energy_a": round(energy_a, 3),
-            "energy_b": round(energy_b, 3),
-            "vocal_clash": round(final_clash, 3),
-        },
+        "auto_metrics": chosen["metrics"],
     })
 
 
@@ -1390,6 +1511,7 @@ def recompute_auto_transitions(
     existing_transitions: list[dict[str, Any]] | None,
     analyses_map: dict[str, dict[str, Any]] | None,
     cancel=None,
+    style: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Recompute ONLY 'auto' / new pairs while preserving EVERY consecutive 'custom'/'none' transition untouched!
 
@@ -1420,7 +1542,7 @@ def recompute_auto_transitions(
             preserved_custom += 1
             last_preset = prev.get("preset_name")
         else:
-            tr = compute_auto_transition(fa, fb, amap.get(fa), amap.get(fb), avoid_preset=last_preset)
+            tr = compute_auto_transition(fa, fb, amap.get(fa), amap.get(fb), avoid_preset=last_preset, style=style)
             out.append(tr)
             last_preset = tr.get("resolved_preset")
 
@@ -1429,12 +1551,25 @@ def recompute_auto_transitions(
 
 # ── Phase 4: Smart Reorder (Exact Cost Matrix + Nearest-Neighbor + 2-opt) ────
 
+def _boundary_cost(outro: dict, intro: dict, bpm_diff: float, distance: int, jump: float) -> float:
+    """Directed cost shared with MusicMixLogic.pairReorderCost. Quiet tails lose their pulse."""
+    a, b = outro["drive"], intro["drive"]
+    calm = max(outro["fade"], 1 - a)
+    # Half/double time can align a beat grid but cannot make an 89 BPM song
+    # feel like 172 BPM. Prefer several small steps to one abrupt tempo cliff.
+    body = (0.95 * jump + 0.075 * max(0, jump - 14) ** 2
+            + 38 * abs(outro.get("bodyDensity", 0.5) - intro.get("bodyDensity", 0.5))
+            + 26 * abs(outro.get("bodyBass", 0.5) - intro.get("bodyBass", 0.5)))
+    return (body + min(36.0, bpm_diff) * (0.20 + 0.8 * a)
+            + distance * (2 + 3 * a)
+            + 32 * abs(a - b) + 32 * (a - b) ** 2 + 12 * abs(outro["motion"] - intro["motion"])
+            + 12 * abs(outro["level"] - intro["level"])
+            + 22 * intro["vocal"] * (calm + outro["vocal"])
+            + 14 * calm * b)
+
+
 def pair_reorder_cost(meta_a: dict[str, Any] | None, meta_b: dict[str, Any] | None) -> float:
-    """Exact Phase 4 cost function between consecutive tracks i -> j:
-    Cost(i, j) = 1.0 * min(|BPM_i - BPM_j|, |BPM_i - 2*BPM_j|, |BPM_i - 0.5*BPM_j|)
-               + 6.0 * camelot_dist(i, j)
-               + 8.0 * |energy_out(i) - energy_in(j)|
-    """
+    """Smooth ordering and statistics, with a fallback for legacy analyses."""
     a = meta_a or {}
     b = meta_b or {}
     bpm_a = float(a.get("bpm") or 0.0)
@@ -1443,7 +1578,9 @@ def pair_reorder_cost(meta_a: dict[str, Any] | None, meta_b: dict[str, Any] | No
         bpm_diff = min(abs(bpm_a - bpm_b), abs(bpm_a - 2.0 * bpm_b), abs(bpm_a - 0.5 * bpm_b))
     else:
         bpm_diff = 12.0
-    c_dist = float(camelot_distance(a.get("camelot"), b.get("camelot")))
+    c_dist = camelot_distance(a.get("camelot"), b.get("camelot"))
+    if a.get("outroProfile") and b.get("introProfile"):
+        return _boundary_cost(a["outroProfile"], b["introProfile"], bpm_diff, c_dist, abs(bpm_a - bpm_b))
     e_out = float(a.get("energyOut") if a.get("energyOut") is not None else a.get("energyAvg", 0.5))
     e_in = float(b.get("energyIn") if b.get("energyIn") is not None else b.get("energyAvg", 0.5))
     return 1.0 * bpm_diff + 6.0 * c_dist + 8.0 * abs(e_out - e_in)
@@ -1500,10 +1637,10 @@ def compute_smart_reorder(
     multi_start: bool = True,
     cancel=None,
     goal: str = "smooth",
+    style: str | None = None,
 ) -> dict[str, Any]:
     """Phase 4 Smart Reorder with goals (smooth, rise, wave, harmonic, cooldown).
-    Glues consecutive user-adjusted transitions into indivisible blocks so they
-    always stay together across every goal (including pairs with unanalysed tracks).
+    Retain edited pairs unless a measured tempo cliff conflicts with smooth ordering.
     When multi_start=False and anchor_video_id is given, the anchor is placed first
     (cutting only the glued link before the anchor, if any).
     """
@@ -1514,7 +1651,7 @@ def compute_smart_reorder(
     n = len(tracks)
     orig_ids = [str(t.get("videoId") or "") for t in tracks]
     if n <= 2:
-        new_trs, preserved = recompute_auto_transitions(orig_ids, existing_transitions, analyses_map)
+        new_trs, preserved = recompute_auto_transitions(orig_ids, existing_transitions, analyses_map, style=style)
         return {
             "videoIds": orig_ids,
             "analyzedCount": sum(1 for vid in orig_ids if float((analyses_map.get(vid) or {}).get("bpm") or 0) > 0),
@@ -1532,7 +1669,7 @@ def compute_smart_reorder(
     analyzed_flags = [bool(m and float(m.get("bpm") or 0.0) > 0.0) for m in metas]
     m_cnt = sum(1 for f in analyzed_flags if f)
     if m_cnt <= 2:
-        new_trs, preserved = recompute_auto_transitions(orig_ids, existing_transitions, analyses_map)
+        new_trs, preserved = recompute_auto_transitions(orig_ids, existing_transitions, analyses_map, style=style)
         return {
             "videoIds": orig_ids,
             "analyzedCount": m_cnt,
@@ -1559,9 +1696,14 @@ def compute_smart_reorder(
         tid = str(t.get("to_track_id") or t.get("toVideoId") or "")
         mode = str(t.get("mode") or "").lower()
         if fid and tid and mode == "custom" and t.get("bypass") is not True:
+            left, right = analyses_map.get(fid) or {}, analyses_map.get(tid) or {}
+            if (eff_goal == "smooth" and left.get("outroProfile") and right.get("introProfile")
+                    and left.get("bpm") and right.get("bpm")
+                    and abs(float(left["bpm"]) - float(right["bpm"])) >= 40):
+                continue
             custom_pairs.add((fid, tid))
 
-    # Build glued chains across ALL indices (analysed or not) so adjusted pairs never tear apart.
+    # Build glued chains across ALL indices (analysed or not) for retained pairs.
     # If multi_start=False and anchor_video_id is given, cut only the link BEFORE the anchor.
     lock_anchor = bool(anchor_video_id and not multi_start and anchor_video_id in orig_ids)
     blocks: list[list[int]] = []
@@ -1617,6 +1759,7 @@ def compute_smart_reorder(
     blk_cam_out: list[tuple[int, int] | None] = []
     blk_e_in: list[float] = []
     blk_e_out: list[float] = []
+    intros, outros = [], []
     blk_int: list[float] = []
     blk_fold_bpm: list[float] = []
 
@@ -1629,6 +1772,8 @@ def compute_smart_reorder(
         blk_cam_out.append(_parse_cam_fast(m_out.get("camelot")) if m_out else None)
         blk_e_in.append(float(m_in.get("energyIn") if m_in and m_in.get("energyIn") is not None else raw_e[blk[0]]))
         blk_e_out.append(float(m_out.get("energyOut") if m_out and m_out.get("energyOut") is not None else raw_e[blk[-1]]))
+        intros.append((m_in or {}).get("introProfile"))
+        outros.append((m_out or {}).get("outroProfile"))
         ana_in_blk = [k for k in blk if analyzed_flags[k]]
         if ana_in_blk:
             blk_int.append(sum(track_intensity[k] for k in ana_in_blk) / len(ana_in_blk))
@@ -1658,6 +1803,12 @@ def compute_smart_reorder(
         else:
             bpm_diff = 12.0
         cd = _fast_camelot_dist(blk_cam_out[ba], blk_cam_in[bb])
+        if outros[ba] and intros[bb]:
+            fit = _boundary_cost(outros[ba], intros[bb], bpm_diff, cd, abs(bpm_a - bpm_b))
+            if eff_goal == "smooth":
+                return fit
+            # Keep the chosen energy arc / harmonic goal dominant.
+            return w_bpm * bpm_diff + w_key * cd + 0.15 * fit
         if w_e > 0.0:
             return w_bpm * bpm_diff + w_key * cd + w_e * abs(blk_e_out[ba] - blk_e_in[bb])
         return w_bpm * bpm_diff + w_key * cd
@@ -1693,6 +1844,27 @@ def compute_smart_reorder(
     check_cancel()
     if b_cnt <= 1:
         path = list(range(b_cnt))
+    elif eff_goal == "smooth" and b_cnt <= 13:
+        # Exact directed shortest path through all blocks (Held–Karp). Two
+        # partial sets with the same visited mask and end have identical futures.
+        costs = [[edge_cost(i, j) for j in range(b_cnt)] for i in range(b_cnt)]
+        starts = [anchor_blk] if lock_anchor else range(b_cnt)
+        states = {(1 << i, i): (0.0, (i,)) for i in starts}
+        for _ in range(1, b_cnt):
+            check_cancel()
+            following = {}
+            for (mask, end), (cost, seq) in states.items():
+                remaining = ((1 << b_cnt) - 1) ^ mask
+                while remaining:
+                    bit = remaining & -remaining
+                    remaining ^= bit
+                    nxt = bit.bit_length() - 1
+                    key = (mask | bit, nxt)
+                    value = cost + costs[end][nxt]
+                    if key not in following or value < following[key][0]:
+                        following[key] = (value, seq + (nxt,))
+            states = following
+        path = list(min(states.values())[1])
     elif shaped:
         # 1. Construct initial order by matching intensity-sorted blocks to target-sorted positions.
         assignable_blks = [b for b in range(b_cnt) if not (lock_anchor and b == anchor_blk)]
@@ -1811,6 +1983,14 @@ def compute_smart_reorder(
         else:
             path = build_nn(anchor_blk)
 
+        if eff_goal == "smooth":
+            # A greedy pass can exhaust a tempo range and strand one fast
+            # song at the end. Consider ascending and descending seeds too.
+            rest = [b for b in range(b_cnt) if not lock_anchor or b != anchor_blk]
+            rest.sort(key=lambda b: blk_bpm_in[b])
+            prefix = [anchor_blk] if lock_anchor else []
+            path = min((path, prefix + rest, prefix + rest[::-1]), key=total_edge_cost)
+
         # 2. Local improvement: directed 2-opt (bounded window for huge sets, full for <= 160) + relocate.
         def _path_edge_slice(p_seq: list[int], lo: int, hi: int) -> float:
             s = 0.0
@@ -1919,7 +2099,7 @@ def compute_smart_reorder(
             total_cost += pair_reorder_cost(ma, mb)
             if ma and mb and float(ma.get("bpm") or 0) > 0 and float(mb.get("bpm") or 0) > 0:
                 ba, bb = float(ma["bpm"]), float(mb["bpm"])
-                bpm_sum += min(abs(ba - bb), abs(ba - 2.0 * bb), abs(ba - 0.5 * bb))
+                bpm_sum += abs(ba - bb)
                 bpm_pairs += 1
                 if camelot_distance(ma.get("camelot"), mb.get("camelot")) <= 1:
                     harm_pairs += 1
@@ -1931,7 +2111,7 @@ def compute_smart_reorder(
     # Negative when the chosen shape costs more than the current order: the page says so.
     red_pct = round(max(-9.99, (before_cost - after_cost) / max(before_cost, 1e-6)) * 100.0, 1) if before_cost > 0 else 0.0
 
-    new_trs, preserved_custom = recompute_auto_transitions(out_ids, existing_transitions, analyses_map, cancel)
+    new_trs, preserved_custom = recompute_auto_transitions(out_ids, existing_transitions, analyses_map, cancel, style)
 
     return {
         "videoIds": out_ids,
@@ -2195,6 +2375,8 @@ def migrate_transition(raw: Any) -> dict[str, Any] | None:
             "speed_override_a": speed_a,
             "speed_override_b": speed_b,
         }
+        if raw.get("key_shift_b"):
+            out_v2["key_shift_b"] = round(clamp(float(raw["key_shift_b"]), -2.0, 2.0), 2)
         if raw.get("resolved_preset"):
             out_v2["resolved_preset"] = str(raw["resolved_preset"])
         return _attach_compat_aliases(out_v2)
@@ -2429,7 +2611,7 @@ def resolve_transition_spec(
 
     soft_entry_val = normalize_soft_entry_beats(tr.get("soft_entry_beats", 0.0))
 
-    if mode == "auto" or preset_name == "auto":
+    if (mode == "auto" or preset_name == "auto") and not tr.get("resolved_preset"):
         info = resolve_auto_preset(bpm_a, bpm_b, camelot_a, camelot_b, energy_a, energy_b, vocal_clash, dur_a, dur_b)
         built = build_curves_from_macro(info["resolvedPreset"])
         return {
@@ -2486,7 +2668,7 @@ def resolve_transition_spec(
         "loop_a_beats": normalize_loop_beats(tr.get("loop_a_beats") or 0),
         "loop_b_beats": normalize_loop_beats(tr.get("loop_b_beats") or 0),
         "soft_entry_beats": soft_entry_val,
-        "resolved_preset": preset_name,
+        "resolved_preset": str(tr["resolved_preset"]) if preset_name == "auto" else preset_name,
     }
 
 

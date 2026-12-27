@@ -33,6 +33,9 @@ def default_playlist_state(playlist_id: str) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "playlistId": str(playlist_id),
         "mixEnabled": False,
+        "mixOff": False,
+        "orderByHand": False,
+        "autoOrder": False,
         "customOrder": [],
         "originalOrder": [],
         "transitions": [],
@@ -50,15 +53,16 @@ def sanitize_playlist_state(playlist_id: str, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return base
     base["mixEnabled"] = bool(raw.get("mixEnabled", False))
+    base["mixOff"] = bool(raw.get("mixOff", False)) and not base["mixEnabled"]
+    base["orderByHand"] = bool(raw.get("orderByHand", False))
+    base["autoOrder"] = bool(raw.get("autoOrder", False)) and not base["orderByHand"]
     for key in ("customOrder", "originalOrder"):
         vals = raw.get(key)
         if isinstance(vals, list):
-            seen: set[str] = set()
             clean: list[str] = []
             for v in vals:
                 s = str(v or "").strip()
-                if s and s not in seen:
-                    seen.add(s)
+                if s:
                     clean.append(s)
             base[key] = clean
     raw_tr = raw.get("transitions")

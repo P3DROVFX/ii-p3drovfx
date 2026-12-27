@@ -26,6 +26,7 @@ from mix_dsp import (
     DECK_B_ENTRY_FADE_MS,
     HOLD_A_POST_RAMP_SEC,
     MASTER_CEILING_LIN,
+    deck_gain_db,
     MAX_STRETCH_RATIO_DELTA,
     SAMPLE_RATE,
     SUB_BLOCK,
@@ -59,6 +60,7 @@ def export_mixed_audio(
     fmt: str = "mp3",
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     cancel=None,
+    style: str | None = None,
 ) -> dict[str, Any]:
     """Render all tracks + DJ transitions continuously to an MP3 or WAV file."""
     if not tracks:
@@ -80,6 +82,9 @@ def export_mixed_audio(
     for t in transitions or []:
         mig = migrate_transition(t)
         if mig:
+            # Replan automatic pairs, including old saved cues, as in playback.
+            if mig.get("mode") == "auto":
+                continue
             tr_map[f"{mig['from_track_id']}->{mig['to_track_id']}"] = mig
 
     def _check_cancel() -> None:
@@ -129,6 +134,7 @@ def export_mixed_audio(
     src_a: StreamDeckSource | None = None
     src_b: StreamDeckSource | None = None
     total_written_samples = 0
+    tail = None
 
     post_ramp_active = False
     post_ramp_elapsed = 0
@@ -147,7 +153,7 @@ def export_mixed_audio(
             _emit((idx / max(1, len(tracks))) * 97.0, idx, "rendering")
             has_next = idx + 1 < len(tracks)
             vid_a = str(tracks[idx].get("videoId") or "")
-            lg_a = 10.0 ** (float(meta_a.get("gainDb") or 0.0) / 20.0)
+            lg_a = 10.0 ** (deck_gain_db(meta_a) / 20.0)
             bpm_a = float(meta_a.get("bpm") or 120.0)
 
             tr_cfg = None
@@ -156,7 +162,7 @@ def export_mixed_audio(
             if has_next:
                 _, meta_b = prepare(idx + 1)
                 vid_b = str(tracks[idx + 1].get("videoId") or "")
-                tr_cfg = tr_map.get(f"{vid_a}->{vid_b}") or default_transition(vid_a, vid_b, meta_a, meta_b)
+                tr_cfg = tr_map.get(f"{vid_a}->{vid_b}") or default_transition(vid_a, vid_b, meta_a, meta_b, style=style)
                 bypass_tr = is_bypass_transition(tr_cfg)
                 out_cue = float(tr_cfg.get("out_start_sec", max(0.0, out_cue - 16.0)))
 
@@ -193,6 +199,8 @@ def export_mixed_audio(
                         sub, src_a.read, ratio, lg_a, 1.0, (1.0, 1.0, 1.0), 0.5, bpm=bpm_a * spd
                     )
                     pos += sub
+                if tail is not None:
+                    tail.add_to(blk)
                 enc.stdin.write(limiter.process(blk, 1.0).tobytes())
                 total_written_samples += len(blk)
 
@@ -270,6 +278,7 @@ def export_mixed_audio(
                         eq_gains=st0["eqB"],
                         filter_y=float(st0["filterYB"]),
                         entry_fade_ms=entry_fade,
+                        key_shift=float(tr_cfg.get("key_shift_b") or 0.0),
                     )
 
                     elapsed = 0
@@ -302,6 +311,8 @@ def export_mixed_audio(
             src_b = None
             dsp_a.beat_loop.reset()
             dsp_a, dsp_b = dsp_b, dsp_a
+            dsp_a.release_key()
+            tail = dsp_b.take_tail()
             dsp_b.reset(initial_gain=0.0)
             meta_a = meta_b
 

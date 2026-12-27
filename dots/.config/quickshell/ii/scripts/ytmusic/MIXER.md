@@ -26,6 +26,99 @@ analysis progress belong to `MusicMix.analysis`. Import, export and
 file dialogs belong to `MusicMix.files`. Keep process and request handling
 inside `MusicMix.backend`. The player continues to own the queue.
 
+## Playing
+
+The mixer is optional: `MusicStore.mixer` (Preferences, Audio) is off by default,
+and `MusicMix.enabled` hides every entry point and stops the daemon.
+
+- `playQueue` with `keep` leaves the current song sounding until the new one is
+  ready, and takes over a song already coming in through a transition. Turning Mix
+  on in the middle of a song sends `prepare` first for the same reason.
+- Events carry the `uid` of the row. The queue may have moved since they were
+  sent, so match by it, never by index.
+- `AudioCache.prefetch` takes a priority: 0 to 2 for the songs about to play, up to
+  5 for the rest of the queue ahead, 10 for long lists (one at a time).
+- `MusicPlayer.feedQueue()` loads the next page of the queue and, under Mix,
+  adds recommendations when few songs are left. `improveNextMix()` asks for the
+  analysis of the next 12 songs (`_analyzeAhead`) and lines up the free ones with
+  `MixLogic.chainAhead()`: radio picks, recommendations and free queue entries. Playlist and liked tracks follow the
+  order on the page. `syncPlaylistOrder()` preserves the active UID, shuffled
+  queues and manually placed rows, and waits for a running transition to end.
+- `MixCollectionPage` supplies the shared playlist delegate and editor to
+  `PlaylistPage` and `SourceCollectionView`. Unavailable source entries remain
+  removable below the playable set.
+- `MusicStore.mixAlways` makes Mix a mode, like shuffle: `wantsMix` takes over whatever
+  plays, even a single song. The Mix button in Now Playing and in the queue is this
+  switch. Turning Mix off in one playlist only marks that playlist (`mixOff`).
+- `MusicMix` also puts a playlist in a fitting order once its songs are analyzed
+  (`_arrangeSets`). `orderByHand` in the playlist state stops that.
+- `MusicStore.mixTaste` is sent as `mixStyle` (`smooth`, `club`, `wild`). It picks the
+  automatic moves, always the same one for a pair. `autoPlans` tells what they will be, and
+  `MusicMix.shownTransition()` is what lists should show.
+- During synchronized transitions, song B may move up to 2 semitones when both
+  key estimates are confident (`key_match`, `key_shift_b`). It slides back to its
+  own key after the transition.
+- Between transitions the source skips the stretcher, which changes the sound even
+  at 100% speed (`DeckDSP._pull_source`).
+
+## Automatic transitions
+
+Analysis v8 stores compact `introProfile` and `outroProfile` objects in SQLite
+and includes them in the events and summaries used by the queue. The worker
+upgrades older rows in the background and keeps manual BPM corrections.
+
+- Compare 250 ms RMS windows with the track's 80th percentile. Measure a
+  sustained fade over up to 12 seconds and the rate of attacks over four.
+  Spectral flux helps distinguish attacks from small fluctuations in steady tones.
+  The vocal score estimates sustained energy in the voice band. Instruments
+  in that band can also trigger it.
+- Keep `_boundary_cost` and `MusicMixLogic.pairReorderCost` in sync. A quiet
+  ending favours a quiet opening. The whole song contributes attack density
+  in eight-second sections, bass proportion and the absolute tempo jump.
+  Half/double matching is useful for sync but does not erase tempo changes.
+- Smooth uses an exact directed path for up to 13 blocks and tries tempo-sorted
+  seeds alongside nearest neighbours for larger sets. Edited pairs stay linked
+  except for measured jumps of at least 40 BPM in Smooth. Keep their settings
+  so that joining the same pair again restores the edit.
+- v8 also stores `edges`: bass, mids and highs in absolute dBFS, attacks and
+  voice, four times a second, for the first 40 s and the last 64 s. `store.get`
+  returns them. Summaries do not, so plan from the whole analysis (`_plan_meta`).
+- `mix_planner.py` picks the move. Each entry of `RECIPES` is tried at every
+  downbeat near the end of A, with several lengths. The curves are applied to
+  the edge maps and `_harm` counts seconds of trouble: holes in level or bass,
+  two basses or two voices at once, drums out of step, clashing keys, music
+  thrown away. `_fits` says how well a move suits the two sounds. A small
+  preference tied to the pair keeps a set varied; the same pair always gets the
+  same move, because `autoPlans` announces what will play.
+- The overlap is at most 16 s, and at most 12 s (or 10% of A) of the ending can
+  be left out. Drums that stop and come back are a break, not the end.
+- Smooth uses only blends, reverbs and the reversed swell. Moves in `HARD` never
+  join two calm songs. To add a move, write its macro in `mix_presets.py`, then
+  its line in `RECIPES` and its liking in `_fits`.
+- Songs still on an older analysis use their bar profiles, and unknown ones a
+  one-bar fade, until the worker gets to them.
+- Extra effects live in `mix_fx.py`. Inserts change the song; the wet ones add
+  sound beside it, and `WetTail` lets them ring up to 4 s after A has left.
+  `_fx_tail` holds that. `_tail` is the fade of a song that was skipped.
+- The activity gate at −45 dBFS is for analysis. Only the much quieter leading
+  silence below −80 dBFS is eligible for trimming, with 100 ms of preroll.
+  Before v6 the suggested cue could point to a later downbeat or drop.
+  Playback, the editor and export now recompute saved Auto pairs. A cue
+  edited by hand changes the pair to custom. Echo Drop delays B with a
+  negative cue while the fader is closed.
+
+Design references include [Mixxx Auto DJ](https://manual.mixxx.org/2.7/en/chapters/djing_with_mixxx),
+[Essentia FadeDetection](https://essentia.upf.edu/reference/std_FadeDetection.html)
+and [Vande Veire and De Bie on automatic DJ mixing](https://link.springer.com/article/10.1186/s13636-018-0134-8).
+The signal analysis uses the existing NumPy and SciPy dependencies.
+
+## Missing packages
+
+`mix_install.py` detects the distribution and writes the install command for
+only what is missing. The daemon sends it in `dependencies.install`, and
+`MixDepsCard` shows it. To support another distribution, add an entry to
+`_FAMILIES`. `MixBackend.recheck(callback)` restarts the daemon to look again.
+
 ## Local checks
 
 The optional dependency groups are `music-mixer` and
@@ -36,7 +129,10 @@ available. The Qt tests use a fake transport and require no running shell.
 ```sh
 QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/mix
 node tests/mix_controls.cjs
-python3 -m unittest test_mix_integration test_sources
+python3 -m unittest test_mix_automix test_mix_integration test_sources
 python3 test_mix_reorder.py
+python3 test_mix_install.py
+python3 ../../apps/music/tests/test_mix_player.py
+MUSIC_ISOLATE_XDG=1 MUSIC_SEED_MIX=1 python3 ../../apps/music/tests/run_test.py mix_collection.qml
 OPENBLAS_NUM_THREADS=1 python3 test_mix_backend.py
 ```
