@@ -38,7 +38,8 @@ Item {
                 organization: "subfolder",
                 writeM3u: false,
                 embedMetadata: true,
-                embedCoverArt: true
+                embedCoverArt: true,
+                embedLyrics: true
             },
             mediaTypes: [],
             audioFormats: [],
@@ -480,6 +481,19 @@ Item {
                 }
                 StyledToolTip {
                     text: Translation.tr("Embed the track or album cover artwork inside downloaded files when supported by the format.")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "lyrics"
+                text: Translation.tr("Embed lyrics")
+                checked: mediaMusicRoot.musicDownloads?.embedLyrics ?? Boolean(mediaMusicRoot.downloadDefaults.embedLyrics)
+                onCheckedChanged: {
+                    if (Config.options.musicApp?.downloads)
+                        Config.options.musicApp.downloads.embedLyrics = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Save the lyrics inside the downloaded file, synced when available, from the same sources as Automatic in Now playing.")
                 }
             }
 

@@ -22,6 +22,7 @@ ColumnLayout {
     property bool writeM3u: false
     property bool embedMetadata: true
     property bool embedCoverArt: true
+    property bool embedLyrics: true
     property bool configured: false
 
     property color fieldFill: MusicStyle.colSurfaceHighest
@@ -316,6 +317,12 @@ ColumnLayout {
                 onClicked: root._emit("embedCoverArt", !root.embedCoverArt)
             }
             MusicChip {
+                symbol: root.embedLyrics ? "check" : "lyrics"
+                label: Translation.tr("Embed lyrics")
+                selected: root.embedLyrics
+                onClicked: root._emit("embedLyrics", !root.embedLyrics)
+            }
+            MusicChip {
                 symbol: root.writeM3u ? "check" : "queue_music"
                 label: Translation.tr("Create .m3u")
                 selected: root.writeM3u
@@ -340,12 +347,22 @@ ColumnLayout {
         MusicSwitchRow {
             Layout.fillWidth: true
             first: false
-            last: !root.showConfiguredToggle
+            last: false
             symbol: "image"
             title: Translation.tr("Embed cover art")
             description: Translation.tr("Adds album artwork inside downloaded audio files.")
             checked: root.embedCoverArt
             onToggled: value => root._emit("embedCoverArt", value)
+        }
+        MusicSwitchRow {
+            Layout.fillWidth: true
+            first: false
+            last: false
+            symbol: "lyrics"
+            title: Translation.tr("Embed lyrics")
+            description: Translation.tr("Saves the lyrics inside the file, from the same sources as Automatic in Now playing.")
+            checked: root.embedLyrics
+            onToggled: value => root._emit("embedLyrics", value)
         }
         MusicSwitchRow {
             Layout.fillWidth: true

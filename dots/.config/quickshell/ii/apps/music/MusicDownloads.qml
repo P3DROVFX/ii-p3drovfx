@@ -48,7 +48,8 @@ Singleton {
                 organization: "subfolder",
                 writeM3u: false,
                 embedMetadata: true,
-                embedCoverArt: true
+                embedCoverArt: true,
+                embedLyrics: true
             },
             mediaTypes: [{ id: "audio", label: "Audio only", icon: "audiotrack" }, { id: "video", label: "Video (MP4)", icon: "movie" }],
             audioFormats: [{ id: "mp3", label: "MP3", lossy: true, vbrBytesPerSec: 30625 }],
@@ -106,6 +107,7 @@ Singleton {
     readonly property bool writeM3u: rawPrefs.writeM3u === undefined ? Boolean(defaults.writeM3u) : Boolean(rawPrefs.writeM3u)
     readonly property bool embedMetadata: rawPrefs.embedMetadata === undefined ? Boolean(defaults.embedMetadata) : Boolean(rawPrefs.embedMetadata)
     readonly property bool embedCoverArt: rawPrefs.embedCoverArt === undefined ? Boolean(defaults.embedCoverArt) : Boolean(rawPrefs.embedCoverArt)
+    readonly property bool embedLyrics: rawPrefs.embedLyrics === undefined ? Boolean(defaults.embedLyrics) : Boolean(rawPrefs.embedLyrics)
 
     property var pendingSetupItem: null
     property var pendingSetupTracks: null
@@ -255,7 +257,8 @@ Singleton {
             organization: root.organization,
             writeM3u: root.writeM3u,
             embedMetadata: root.embedMetadata,
-            embedCoverArt: root.embedCoverArt
+            embedCoverArt: root.embedCoverArt,
+            embedLyrics: root.embedLyrics
         };
     }
 
@@ -265,6 +268,7 @@ Singleton {
         case "writeM3u":
         case "embedMetadata":
         case "embedCoverArt":
+        case "embedLyrics":
             return Boolean(value);
         case "path":
             return String(value || "").trim() || root.defaultPath;
@@ -286,7 +290,7 @@ Singleton {
     function savePreferences(prefs): void {
         if (!prefs || typeof Config.setShellOption !== "function")
             return;
-        const keys = ["configured", "path", "mediaType", "audioFormat", "audioBitrate", "videoResolution", "organization", "writeM3u", "embedMetadata", "embedCoverArt"];
+        const keys = ["configured", "path", "mediaType", "audioFormat", "audioBitrate", "videoResolution", "organization", "writeM3u", "embedMetadata", "embedCoverArt", "embedLyrics"];
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i];
             const clean = root._sanitizePrefValue(key, prefs[key]);
@@ -772,7 +776,8 @@ Singleton {
             title: job.title,
             tracks: job.tracks,
             prefs: job.prefs,
-            network: job.network || root.networkPrefs
+            // Genius is one of the lyrics sources and needs the key of the user.
+            network: Object.assign({ geniusKey: KeyringStorage.keyringData?.apiKeys?.genius ?? "" }, job.network || root.networkPrefs)
         }) + "\n";
 
         const sizeNote = (job.estimatedBytes > 0)

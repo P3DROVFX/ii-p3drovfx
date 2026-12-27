@@ -89,6 +89,7 @@ ColumnLayout {
             writeM3u: MusicDownloads.writeM3u
             embedMetadata: MusicDownloads.embedMetadata
             embedCoverArt: MusicDownloads.embedCoverArt
+            embedLyrics: MusicDownloads.embedLyrics
             configured: MusicDownloads.configured
             showOpenFolder: true
             showConfiguredToggle: true

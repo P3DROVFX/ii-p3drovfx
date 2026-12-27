@@ -31,13 +31,15 @@ Item {
     property bool writeM3u: false
     property bool embedMetadata: true
     property bool embedCoverArt: true
+    property bool embedLyrics: true
 
     readonly property var estimate: MusicDownloads.estimateTracks(root.tracks, {
         mediaType: root.mediaType,
         audioFormat: root.audioFormat,
         audioBitrate: root.audioBitrate,
         videoResolution: root.videoResolution,
-        embedCoverArt: root.embedCoverArt
+        embedCoverArt: root.embedCoverArt,
+        embedLyrics: root.embedLyrics
     })
     readonly property string spaceState: (root.resolvingTracks || root.tracks.length === 0)
         ? "pending"
@@ -105,6 +107,7 @@ Item {
         root.writeM3u = Boolean(p.writeM3u);
         root.embedMetadata = p.embedMetadata === undefined ? true : Boolean(p.embedMetadata);
         root.embedCoverArt = p.embedCoverArt === undefined ? true : Boolean(p.embedCoverArt);
+        root.embedLyrics = p.embedLyrics === undefined ? true : Boolean(p.embedLyrics);
         root.open = true;
         diskProbeTimer.stop();
         root.refreshDiskSpace();
@@ -140,7 +143,8 @@ Item {
             organization: root.organization,
             writeM3u: root.writeM3u,
             embedMetadata: root.embedMetadata,
-            embedCoverArt: root.embedCoverArt
+            embedCoverArt: root.embedCoverArt,
+            embedLyrics: root.embedLyrics
         });
     }
 
@@ -155,6 +159,7 @@ Item {
         case "writeM3u": root.writeM3u = Boolean(value); break;
         case "embedMetadata": root.embedMetadata = Boolean(value); break;
         case "embedCoverArt": root.embedCoverArt = Boolean(value); break;
+        case "embedLyrics": root.embedLyrics = Boolean(value); break;
         }
     }
 
@@ -281,6 +286,7 @@ Item {
                         writeM3u: root.writeM3u
                         embedMetadata: root.embedMetadata
                         embedCoverArt: root.embedCoverArt
+                        embedLyrics: root.embedLyrics
                         onOptionChanged: (key, value) => root.applyOption(key, value)
                         onFolderEdited: value => root.downloadPath = value
                         onFolderAccepted: value => root.downloadPath = value

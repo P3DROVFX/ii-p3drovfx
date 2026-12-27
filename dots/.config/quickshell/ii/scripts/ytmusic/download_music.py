@@ -28,9 +28,12 @@ import yt_dlp
 from yt_dlp.utils import DownloadError
 
 import signed_audio
+import song_lyrics
 
 try:
     import mutagen
+    from mutagen.id3 import ID3, USLT
+    from mutagen.mp4 import MP4
 except ImportError:  # pragma: no cover
     mutagen = None
 
@@ -224,6 +227,7 @@ def normalize_network(raw: Any) -> dict[str, Any]:
         "proxy": proxy,
         "rateLimit": rate_limit,
         "extraArgs": extra_args,
+        "geniusKey": str(src.get("geniusKey") or "").strip(),
     }
 
 
@@ -381,6 +385,44 @@ def apply_tags(
         pass
 
 
+def embed_lyrics(file_path: Path, track: dict[str, Any], network: dict[str, Any], *, only_own: bool = False) -> str:
+    """Save the lyrics in the file's tags, unless it has some; returns the source they came from.
+    Never fails the download.
+
+    only_own: an existing file is touched only when its tags name this very video.
+    """
+    if mutagen is None:
+        return ""
+    try:
+        audio = mutagen.File(str(file_path))
+        if audio is None:
+            return ""
+        if only_own and (not audio.tags or track["videoId"] not in audio.tags.pprint()):
+            return ""
+        if audio.tags is None:
+            audio.add_tags()
+        tags = audio.tags
+        if isinstance(tags, ID3):
+            present = bool(tags.getall("USLT"))
+        else:
+            key = "\xa9lyr" if isinstance(audio, MP4) else "LYRICS"
+            present = bool(tags.get(key))
+        if present:
+            return ""
+        artist = clean_artist(track.get("artist") or track.get("artists"))
+        text, source = song_lyrics.find(track, artist, float(getattr(audio.info, "length", 0) or 0), network)
+        if not text:
+            return ""
+        if isinstance(tags, ID3):
+            tags.add(USLT(encoding=3, lang="und", desc="", text=text))
+        else:
+            tags[key] = [text]
+        audio.save()
+        return source
+    except Exception:
+        return ""
+
+
 def download_single(
     video_id: str,
     stage_dir: Path,
@@ -467,6 +509,7 @@ def normalize_prefs(raw: dict[str, Any]) -> dict[str, Any]:
         "writeM3u": bool(raw.get("writeM3u", DEFAULTS["writeM3u"])),
         "embedMetadata": bool(raw.get("embedMetadata", DEFAULTS["embedMetadata"])),
         "embedCoverArt": bool(raw.get("embedCoverArt", DEFAULTS["embedCoverArt"])),
+        "embedLyrics": bool(raw.get("embedLyrics", DEFAULTS["embedLyrics"])),
     }
 
 
@@ -580,12 +623,15 @@ def run_job(job: dict[str, Any]) -> int:
         stem = make_track_stem(track, idx, total, kind, prefs["organization"], used_stems)
         emit("trackStart", index=idx, total=total, title=title, videoId=vid)
 
+        lyrics_source = ""
         existing = find_existing_file(target_dir, stem, prefs)
         if existing is not None:
             skipped += 1
             last_file = str(existing)
+            if prefs["embedLyrics"]:
+                lyrics_source = embed_lyrics(existing, track, network, only_own=True)
             m3u_entries.append((existing, track))
-            emit("trackDone", index=idx, total=total, title=title, path=str(existing), bytes=existing.stat().st_size, skipped=True)
+            emit("trackDone", index=idx, total=total, title=title, path=str(existing), bytes=existing.stat().st_size, skipped=True, lyrics=lyrics_source)
             continue
 
         try:
@@ -645,6 +691,8 @@ def run_job(job: dict[str, Any]) -> int:
                             collection_kind=kind,
                             total_tracks=total,
                         )
+                    if prefs["embedLyrics"]:
+                        lyrics_source = embed_lyrics(staged_file, track, network)
                     if _cancelled:
                         raise KeyboardInterrupt
                     target_file = target_dir / f"{stem}{staged_file.suffix.lower()}"
@@ -675,7 +723,7 @@ def run_job(job: dict[str, Any]) -> int:
             downloaded += 1
             last_file = str(final_path)
             m3u_entries.append((final_path, track))
-            emit("trackDone", index=idx, total=total, title=title, path=str(final_path), bytes=file_bytes, skipped=False)
+            emit("trackDone", index=idx, total=total, title=title, path=str(final_path), bytes=file_bytes, skipped=False, lyrics=lyrics_source)
         else:
             if err_reason == "no_space":
                 failed += total - idx

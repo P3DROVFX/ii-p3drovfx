@@ -8,7 +8,8 @@
     "organization": "subfolder",
     "writeM3u": false,
     "embedMetadata": true,
-    "embedCoverArt": true
+    "embedCoverArt": true,
+    "embedLyrics": true
   },
   "mediaTypes": [
     { "id": "audio", "label": "Audio only", "icon": "audiotrack" },
