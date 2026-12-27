@@ -620,7 +620,10 @@ Singleton {
         // the screen. Surfaces that blur on purpose (session, task view, workspace overlay,
         // media mode, desktop widgets) keep their own rules.
         const panelBlur = root.shellTransparent ? "true" : "false";
-        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + " }) ";
+        // Keep the wrapped frame and its antialiased corners above the same blur threshold.
+        const panelAlpha = root.shellTransparent && Config.options.appearance.fakeScreenRounding === 3
+            ? Math.min(a, Math.max(0, root.bodyAlpha - 0.01)) : a;
+        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + ", ignore_alpha = " + panelAlpha + " }) ";
         if (root.popupBlurEnabled) {
             var popupA = root.popupIgnoreAlpha;
             script += "hl.layer_rule({ name = 'ii:appearance:popup-family', match = { namespace = 'quickshell:.*[pP]opup' }, blur = true, blur_popups = true, ignore_alpha = " + popupA + " }) ";
