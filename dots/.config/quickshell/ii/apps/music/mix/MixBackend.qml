@@ -103,14 +103,15 @@ QtObject {
             root.dependencyMessage = String(deps.message || "");
             root.dependencyInstallHint = String(deps.installHint || "");
         } else if (!isAvail) {
-            root.dependencyMessage = Translation.tr("Mixer deshabilitado: faltan dependencias opcionales (numpy, scipy, ffmpeg).");
+            root.dependencyMessage = Translation.tr("Mixer disabled: missing optional dependencies (numpy, scipy, ffmpeg).");
         }
     }
 
     function notifyUnavailable(): void {
-        const msg = root.dependencyMessage.length > 0
-            ? root.dependencyMessage
-            : Translation.tr("Mixer deshabilitado: faltan dependencias opcionales (numpy, scipy, ffmpeg).");
+        const miss = Array.from(root.missingDependencies || []).map(String);
+        const msg = miss.length > 0
+            ? Translation.tr("Mix needs %1 to work").arg(miss.join(", "))
+            : Translation.tr("The mixer could not start");
         MusicStore.toast(msg, "warning", "info", "", null);
     }
 
@@ -127,6 +128,21 @@ QtObject {
             });
         }
         root.received(msg);
+    }
+
+    function reprobe(cb): void {
+        if (root.closing) {
+            if (cb) cb({ ok: false, error: "closing" });
+            return;
+        }
+        root.request({ op: "ping" }, res => {
+            if (res.ok && res.data) {
+                root.rubberbandAvailable = !!res.data.rubberband;
+                if (res.data.dependencies || res.data.available !== undefined)
+                    root._applyDependencies(res.data.dependencies, res.data.available);
+            }
+            if (cb) cb(res);
+        });
     }
 
     function shutdown(): void {

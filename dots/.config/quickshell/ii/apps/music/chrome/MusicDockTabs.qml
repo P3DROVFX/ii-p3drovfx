@@ -89,6 +89,13 @@ Item {
                     Row {
                         Layout.alignment: Qt.AlignVCenter
                         spacing: 2
+                        MixPillButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            showLabel: false
+                            btnHeight: MusicStyle.dockTabsCtl
+                            btnWidth: MusicStyle.dockTabsCtl
+                            iconSize: 20
+                        }
                         MusicIconButton {
                             anchors.verticalCenter: parent.verticalCenter
                             symbol: "skip_previous"
@@ -132,6 +139,20 @@ Item {
                             onClicked: MusicStore.openQueuePanel()
                         }
                     }
+                }
+
+                MixBarOverlay {
+                    anchors.fill: parent
+                    z: 5
+                    curTrack: root.track
+                    cornerRadius: segment.radius
+                    showTransport: false
+                    showArtists: false
+                    showPercent: false
+                    showExpand: false
+                    coverSize: MusicStyle.dockTabsCover
+                    coverRadius: 15
+                    onExpandRequested: root.expandRequested()
                 }
             }
             MusicDockNav {

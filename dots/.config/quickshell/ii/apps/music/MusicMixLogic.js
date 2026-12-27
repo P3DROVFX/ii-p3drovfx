@@ -9,30 +9,30 @@
 var ALLOWED_BARS = [0, 1, 2, 4, 8, 16, 32];
 
 var SNAP_OPTIONS = [
-    { id: "1bar", label: "1 bar",  beats: 4.0,   hint: "Imanta cada compás completo (4 beats)" },
-    { id: "1/2",  label: "1/2",    beats: 2.0,   hint: "Imanta cada medio compás (2 beats)" },
-    { id: "1/4",  label: "1/4",    beats: 1.0,   hint: "Imanta a cada pulso / negra (1 beat)" },
-    { id: "1/8",  label: "1/8",    beats: 0.5,   hint: "Imanta a corcheas (1/2 beat)" },
-    { id: "1/16", label: "1/16",   beats: 0.25,  hint: "Imanta a semicorcheas (1/4 beat)" },
-    { id: "1/32", label: "1/32",   beats: 0.125, hint: "Imanta a fusas (1/8 beat, ideal bloques densos)" },
-    { id: "free", label: "Libre",  beats: 0.0,   hint: "Movimiento continuo sin cuantización (minGap 0.0005)" }
+    { id: "1bar", label: "1 bar",  beats: 4.0,   hint: "Snap to full bar (4 beats)" },
+    { id: "1/2",  label: "1/2",    beats: 2.0,   hint: "Snap to half bar (2 beats)" },
+    { id: "1/4",  label: "1/4",    beats: 1.0,   hint: "Snap to quarter note (1 beat)" },
+    { id: "1/8",  label: "1/8",    beats: 0.5,   hint: "Snap to eighth note (1/2 beat)" },
+    { id: "1/16", label: "1/16",   beats: 0.25,  hint: "Snap to sixteenth note (1/4 beat)" },
+    { id: "1/32", label: "1/32",   beats: 0.125, hint: "Snap to thirty-second note (1/8 beat)" },
+    { id: "free", label: "Free",   beats: 0.0,   hint: "Continuous movement without quantization" }
 ];
 
 var INTERP_MODES = [
-    { id: "smooth", label: "Suave",   hint: "Curva S progresiva entre nodos" },
-    { id: "linear", label: "Lineal",  hint: "Segmento recto entre nodos" },
-    { id: "step",   label: "Escalón", hint: "Salto seco en escalón exacto al llegar al siguiente nodo" }
+    { id: "smooth", label: "Smooth", hint: "Smooth S-curve between nodes" },
+    { id: "linear", label: "Straight curve", hint: "Straight line between nodes" },
+    { id: "step",   label: "Step",   hint: "Instant jump at the next node" }
 ];
 
 var BEATMATCH_MODES = [
-    { id: "ramp",              label: "Auto Sync Rampa" },
-    { id: "hold_a",            label: "Sostener BPM A" },
-    { id: "half_double_smart", label: "Half/Double Smart" },
-    { id: "off",               label: "OFF (Original)" }
+    { id: "ramp",              label: "Auto sync ramp" },
+    { id: "hold_a",            label: "Hold deck A BPM" },
+    { id: "half_double_smart", label: "Half/double smart" },
+    { id: "off",               label: "Off (original)" }
 ];
 
 var LOOP_BEATS_OPTIONS = [
-    { id: 0,     label: "Off" },
+    { id: 0,     label: "Loop off" },
     { id: 0.125, label: "1/8 beat" },
     { id: 0.25,  label: "1/4 beat" },
     { id: 0.5,   label: "1/2 beat" },
@@ -44,36 +44,36 @@ var LOOP_BEATS_OPTIONS = [
 ];
 
 var SOFT_ENTRY_OPTIONS = [
-    { id: 0.0,  label: "Off",      hint: "Sin rampa adicional al arranque de Pista B" },
-    { id: 0.25, label: "1/4 beat", hint: "Entrada suave rápida (1/4 de pulso) al entrar Pista B" },
-    { id: 0.5,  label: "1/2 beat", hint: "Entrada suave de medio pulso al entrar Pista B" },
-    { id: 1.0,  label: "1 beat",   hint: "Entrada suave de 1 pulso con curva S al entrar Pista B" },
-    { id: 2.0,  label: "2 beats",  hint: "Entrada suave progresiva de 2 pulsos al entrar Pista B" }
+    { id: 0.0,  label: "Loop off",      hint: "No extra ramp at deck B entry" },
+    { id: 0.25, label: "1/4 beat", hint: "Quick soft entry (1/4 beat) on deck B" },
+    { id: 0.5,  label: "1/2 beat", hint: "Half-beat soft entry on deck B" },
+    { id: 1.0,  label: "1 beat",   hint: "One-beat S-curve soft entry on deck B" },
+    { id: 2.0,  label: "2 beats",  hint: "Two-beat progressive soft entry on deck B" }
 ];
 
 var FX_TYPES = [
-    { id: "none",               label: "Ninguno",                      subdiv: 0.75 },
-    { id: "reverb_out_center",  label: "Reverb salida central",        subdiv: 0.75 },
-    { id: "reverb_cut_end",     label: "Reverb corte final",           subdiv: 0.75 },
-    { id: "reverb_out_end",     label: "Reverb salida final",          subdiv: 0.75 },
-    { id: "echo_12_cut_end",    label: "Eco 1/2 corte final",          subdiv: 0.5  },
-    { id: "echo_12_out_end",    label: "Eco 1/2 salida final",         subdiv: 0.5  },
-    { id: "echo_34_cut_end",    label: "Eco 3/4 corte final",          subdiv: 0.75 },
-    { id: "echo_34_out_end",    label: "Eco 3/4 salida final",         subdiv: 0.75 },
-    { id: "echo_1_cut_end",     label: "Echo 1 cut end (1 beat)",      subdiv: 1.0  },
-    { id: "echo_1_out_end",     label: "Echo 1 out end (1 beat)",      subdiv: 1.0  },
-    { id: "delay_12",           label: "Delay 1/2",                    subdiv: 0.5  },
-    { id: "delay_34",           label: "Delay 3/4",                    subdiv: 0.75 },
-    { id: "noise_out_end",      label: "Noise out end",                subdiv: 0.75 },
-    { id: "volume_pump_18",     label: "Sube y Baja 1/8 (Pump)",       subdiv: 0.5  },
-    { id: "volume_pump_116",    label: "Sube y Baja 1/16 (Pump)",      subdiv: 0.25 },
-    { id: "volume_pump_1",      label: "Sube y Baja 1 beat (Pump)",    subdiv: 1.0  },
-    { id: "volume_pump_12_inv", label: "Sube y Baja 1/2 (Invertido)",  subdiv: 0.5  },
-    { id: "volume_pump_1_inv",  label: "Sube y Baja 1 beat (Invertido)", subdiv: 1.0 },
-    { id: "roll_14",            label: "Loop 1/4 (Roll DJ)",           subdiv: 0.25 },
-    { id: "roll_18",            label: "Subida 1/8 (Roll rápido)",     subdiv: 0.125 },
-    { id: "flanger",            label: "Flanger (Barrido avión)",      subdiv: 0.5  },
-    { id: "vinyl_brake",        label: "Freno Vinilo (Vinyl Brake)",   subdiv: 0.75 }
+    { id: "none",               label: "None",                       subdiv: 0.75 },
+    { id: "reverb_out_center",  label: "Reverb out center",          subdiv: 0.75 },
+    { id: "reverb_cut_end",     label: "Reverb cut end",             subdiv: 0.75 },
+    { id: "reverb_out_end",     label: "Reverb out end",             subdiv: 0.75 },
+    { id: "echo_12_cut_end",    label: "Echo 1/2 cut end",           subdiv: 0.5  },
+    { id: "echo_12_out_end",    label: "Echo 1/2 out end",           subdiv: 0.5  },
+    { id: "echo_34_cut_end",    label: "Echo 3/4 cut end",           subdiv: 0.75 },
+    { id: "echo_34_out_end",    label: "Echo 3/4 out end",           subdiv: 0.75 },
+    { id: "echo_1_cut_end",     label: "Echo 1 cut end",             subdiv: 1.0  },
+    { id: "echo_1_out_end",     label: "Echo 1 out end",             subdiv: 1.0  },
+    { id: "delay_12",           label: "Delay 1/2",                  subdiv: 0.5  },
+    { id: "delay_34",           label: "Delay 3/4",                  subdiv: 0.75 },
+    { id: "noise_out_end",      label: "Noise out end",              subdiv: 0.75 },
+    { id: "volume_pump_18",     label: "Pump 1/8",                   subdiv: 0.5  },
+    { id: "volume_pump_116",    label: "Pump 1/16",                  subdiv: 0.25 },
+    { id: "volume_pump_1",      label: "Pump 1 beat",                subdiv: 1.0  },
+    { id: "volume_pump_12_inv", label: "Pump 1/2 (inverted)",        subdiv: 0.5  },
+    { id: "volume_pump_1_inv",  label: "Pump 1 beat (inverted)",     subdiv: 1.0  },
+    { id: "roll_14",            label: "Roll 1/4",                   subdiv: 0.25 },
+    { id: "roll_18",            label: "Roll 1/8",                   subdiv: 0.125 },
+    { id: "flanger",            label: "Flanger sweep",              subdiv: 0.5  },
+    { id: "vinyl_brake",        label: "Vinyl brake",                subdiv: 0.75 }
 ];
 
 var FX_LEGACY_LABELS = {
@@ -88,7 +88,7 @@ function fxLabel(fxId) {
         if (FX_TYPES[i].id === key) return FX_TYPES[i].label;
     }
     if (FX_LEGACY_LABELS[key]) return FX_LEGACY_LABELS[key];
-    return "Ninguno";
+    return "None";
 }
 
 function fxDefaultSubdiv(fxId) {
@@ -136,18 +136,18 @@ function defaultFxCurve(fxId, isDeckA) {
 
 var VOLUME_CURVES = [
     { id: "smooth_crossfade", label: "Smooth crossfade" },
-    { id: "crossfade",        label: "Crossfade lineal" },
+    { id: "crossfade",        label: "Linear crossfade" },
     { id: "overlap",          label: "Overlap" },
     { id: "fade_in_fade_out", label: "Fade in / Fade out" },
     { id: "cut_in_fade_out",  label: "Cut in / Fade out" },
     { id: "fade_in_cut_out",  label: "Fade in / Cut out" },
     { id: "fade_in_fast_out", label: "Fade in / Fast out" },
     { id: "center_cut",       label: "Center cut" },
-    { id: "custom",           label: "Curva manual (Personalizado)" }
+    { id: "custom",           label: "Custom curve" }
 ];
 
 var EQ_CURVES = [
-    { id: "none",            label: "None (Plano)" },
+    { id: "none",            label: "None (Flat)" },
     { id: "center_bass",     label: "Center bass" },
     { id: "start_bass_swap", label: "Start bass swap" },
     { id: "end_bass_swap",   label: "End bass swap" },
@@ -156,15 +156,15 @@ var EQ_CURVES = [
     { id: "bass_fade_out",   label: "Bass fade out" },
     { id: "start_fade_out",  label: "Start fade out" },
     { id: "3_band_fade",     label: "3-band fade" },
-    { id: "custom",          label: "Curva manual (Personalizado)" }
+    { id: "custom",          label: "Custom curve" }
 ];
 
 var FILTER_PATTERNS = [
     { id: "none",           label: "None (Bypass)" },
-    { id: "lpf_out",        label: "LPF out (A arriba)" },
-    { id: "lpf_in",         label: "LPF in (B abajo)" },
-    { id: "hpf_out",        label: "HPF out (A arriba)" },
-    { id: "hpf_in",         label: "HPF in (B abajo)" },
+    { id: "lpf_out",        label: "LPF out (A up)" },
+    { id: "lpf_in",         label: "LPF in (B down)" },
+    { id: "hpf_out",        label: "HPF out (A up)" },
+    { id: "hpf_in",         label: "HPF in (B down)" },
     { id: "lpf_in_hpf_out", label: "LPF in + HPF out" },
     { id: "lpf_in_lpf_out", label: "LPF in + LPF out" },
     { id: "hpf_in_hpf_out", label: "High pass in + High pass out" },
@@ -175,19 +175,20 @@ var FILTER_PATTERNS = [
 
 // Kept for Live DJ Deck (MusicDjDeck.qml)
 var LIVE_FX_PADS = [
-    { id: "echo_34",     label: "Eco Rítmico",  sub: "Repite al compás",  icon: "graphic_eq" },
-    { id: "reverb_wash", label: "Reverb",       sub: "Efecto estadio",    icon: "waves" },
-    { id: "roll_14",     label: "Loop 1/4",     sub: "Tartamudeo DJ",     icon: "repeat" },
-    { id: "roll_18",     label: "Subida 1/8",   sub: "Redoble rápido",    icon: "fast_forward" },
-    { id: "flanger",     label: "Flanger",      sub: "Barrido avión",     icon: "air" },
-    { id: "vinyl_brake", label: "Freno Vinilo", sub: "Apaga giradiscos",  icon: "album" }
+    { id: "echo_34",     label: "Echo",        sub: "Repeats on the beat", icon: "graphic_eq" },
+    { id: "reverb_wash", label: "Reverb",      sub: "Big room wash",       icon: "waves" },
+    { id: "roll_14",     label: "Loop 1/4",    sub: "Locks the beat",      icon: "repeat" },
+    { id: "roll_18",     label: "Build 1/8",   sub: "Fast roll",           icon: "fast_forward" },
+    { id: "flanger",     label: "Flanger",     sub: "Jet sweep",           icon: "air" },
+    { id: "vinyl_brake", label: "Vinyl brake", sub: "Stops the platter",   icon: "album" }
 ];
 
 var AUTO_REMIX_ARCS = [
-    { id: "club",     label: "Club · Subida",     desc: "Warm-up progresivo hacia el pico de energía" },
-    { id: "wave",     label: "Montaña rusa",      desc: "Alterna picos intensos y respiros atmosféricos" },
-    { id: "harmonic", label: "Armónico puro",     desc: "Máxima suavidad en la rueda de Camelot y BPM" },
-    { id: "chill",    label: "After · Cool-Down", desc: "Descenso suave con Echo Out y Reverb Wash" }
+    { id: "smooth",   label: "Smooth flow",   desc: "Smallest jumps between songs" },
+    { id: "rise",     label: "Warm-up rise",  desc: "Warms up and climbs to the peak" },
+    { id: "wave",     label: "Rollercoaster", desc: "Alternates peaks and breathers" },
+    { id: "harmonic", label: "Pure harmony",  desc: "Neighbouring keys first" },
+    { id: "cooldown", label: "Late-night",    desc: "Slowly winds down" }
 ];
 
 function deepClone(obj) {
@@ -608,11 +609,28 @@ function camelotDistance(codeA, codeB) {
 }
 
 function harmonicCompatibilityLabel(codeA, codeB) {
-    if (!parseCamelot(codeA) || !parseCamelot(codeB)) return "Sin clave";
+    return harmonyInfo(codeA, codeB).label;
+}
+
+function harmonyInfo(codeA, codeB) {
+    if (!parseCamelot(codeA) || !parseCamelot(codeB)) {
+        return { id: "unknown", label: "Unknown key", icon: "help_outline", dist: 2 };
+    }
     var d = camelotDistance(codeA, codeB);
-    if (d <= 1) return "Armónico";
-    if (d === 2) return "Cambio energía";
-    return "Disonante";
+    if (d <= 1) return { id: "harmonic", label: "Harmonic", icon: "check_circle", dist: d };
+    if (d === 2) return { id: "energy", label: "Energy shift", icon: "swap_vert", dist: d };
+    return { id: "clash", label: "Clash", icon: "warning", dist: d };
+}
+
+function bpmDiffInfo(bpmA, bpmB) {
+    var a = Number(bpmA || 0);
+    var b = Number(bpmB || 0);
+    if (!(a > 0) || !(b > 0)) return { diff: 0, label: "" };
+    var diff = Math.round(Math.min(Math.abs(a - b), Math.abs(a - 2.0 * b), Math.abs(a - 0.5 * b)));
+    return {
+        diff: diff,
+        label: diff === 0 ? "Same BPM" : ("Δ " + diff + " BPM")
+    };
 }
 
 function pairReorderCost(metaA, metaB) {
@@ -759,19 +777,40 @@ var _V2_LABELS = {
     "slam": "Slam",
     "fade": "Fade",
     "brake": "Vinyl Brake",
-    "no_transition": "Sin transición",
-    "no_mix": "Sin mix",
-    "custom": "Personalizado"
+    "no_transition": "Hard cut",
+    "no_mix": "No mix",
+    "custom": "By hand"
 };
 
 function transitionLabel(tr) {
     if (!tr) return "Auto";
-    if (isNoMix(tr)) return "Sin mix";
-    if (tr.mode === "none" || tr.preset_name === "no_transition" || tr.bars === 0) return "Sin transición";
+    if (isNoMix(tr)) return "No mix";
+    if (tr.mode === "none" || tr.preset_name === "no_transition" || tr.bars === 0) return "Hard cut";
     var name = String(tr.preset_name || tr.presetName || "auto").toLowerCase();
-    if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "Personalizado";
+    if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "By hand";
     if (_V2_LABELS[name]) return _V2_LABELS[name];
     return "Auto";
+}
+
+function transitionDisplay(tr) {
+    var name = transitionLabel(tr);
+    var preset = tr ? String(tr.preset_name || tr.presetName || "auto").toLowerCase() : "auto";
+    var adjusted = Boolean(tr && tr.mode === "custom");
+    if (isNoMix(tr)) {
+        return { kind: "nomix", name: "No mix", detail: "Both play in full", adjusted: adjusted, bars: 0, preset: "no_mix" };
+    }
+    if (tr && (tr.mode === "none" || preset === "no_transition" || tr.bars === 0)) {
+        return { kind: "cut", name: "Hard cut", detail: "Cuts silence at the end", adjusted: adjusted, bars: 0, preset: "no_transition" };
+    }
+    var bars = Number(tr && tr.bars || 8);
+    return {
+        kind: "mix",
+        name: name,
+        detail: bars === 1 ? "1 bar" : (bars + " bars"),
+        adjusted: adjusted,
+        bars: bars,
+        preset: preset
+    };
 }
 
 function formatBpm(bpm) {
@@ -811,4 +850,46 @@ function defaultTransitionObj(fromId, toId, analysisA, analysisB, macro) {
         speedA: 1.0,
         speedB: 1.0
     });
+}
+
+// Resolve real MixSeam curves from a transition object (custom or preset) + daemon catalog.
+function seamCurves(transition, catalog) {
+    var defA = [[0, 1], [0.5, 0.707], [1, 0]];
+    var defB = [[0, 0], [0.5, 0.707], [1, 1]];
+    var tr = transition || null;
+    if (isNoMix(tr)) {
+        return { kind: "nomix", bars: 0, interp: "step", volA: [[0, 1], [1, 1]], volB: [[0, 0], [1, 0]] };
+    }
+    var pname = tr ? String(tr.preset_name || tr.presetName || "auto").toLowerCase() : "auto";
+    if (tr && (tr.mode === "none" || pname === "no_transition" || Number(tr.bars) === 0)) {
+        return { kind: "cut", bars: 0, interp: "step", volA: [[0, 1], [1, 1]], volB: [[0, 0], [1, 0]] };
+    }
+    var cat = catalog || {};
+    var patches = cat.patches || {};
+    var vols = cat.volume_subpresets || {};
+    var patchKey = (pname === "auto" || !patches[pname]) ? "club_overlap" : pname;
+    var patch = patches[patchKey] || {};
+    var vp = (tr && tr.volume_preset) || patch.volume_preset || "smooth_crossfade";
+    var sub = vols[vp] || {};
+    var trCurves = (tr && tr.curves) || {};
+    var pCurves = patch.curves || {};
+    var va = (tr && Array.isArray(tr.vol_a) && tr.vol_a.length >= 2) ? tr.vol_a
+        : (Array.isArray(trCurves.vol_a) && trCurves.vol_a.length >= 2) ? trCurves.vol_a
+        : (Array.isArray(pCurves.vol_a) && pCurves.vol_a.length >= 2) ? pCurves.vol_a
+        : (Array.isArray(sub.vol_a) && sub.vol_a.length >= 2) ? sub.vol_a
+        : defA;
+    var vb = (tr && Array.isArray(tr.vol_b) && tr.vol_b.length >= 2) ? tr.vol_b
+        : (Array.isArray(trCurves.vol_b) && trCurves.vol_b.length >= 2) ? trCurves.vol_b
+        : (Array.isArray(pCurves.vol_b) && pCurves.vol_b.length >= 2) ? pCurves.vol_b
+        : (Array.isArray(sub.vol_b) && sub.vol_b.length >= 2) ? sub.vol_b
+        : defB;
+    var interp = (tr && tr.vol_interp) || trCurves.vol_interp || pCurves.vol_interp || sub.interp || "cosine";
+    var bars = Number((tr && tr.bars !== undefined && tr.bars > 0) ? tr.bars : (patch.bars || 8));
+    return {
+        kind: "mix",
+        bars: bars,
+        interp: String(interp),
+        volA: va,
+        volB: vb
+    };
 }

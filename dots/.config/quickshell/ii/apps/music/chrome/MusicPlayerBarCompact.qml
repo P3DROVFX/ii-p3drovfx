@@ -158,19 +158,17 @@ Rectangle {
                     RowLayout {
                         width: parent.width
                         spacing: MusicStyle.gapTiny
-                        MusicMixStatusBadge {
-                            Layout.alignment: Qt.AlignVCenter
-                            compact: true
-                        }
                         MusicArtistLinks {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            artists: root.artistLinks
+                            artists: (MusicMix.playback.active && MusicMix.playback.nextMixStartMs >= 0) ? [] : root.artistLinks
                             suffixText: (root.showInlineTime && root.artistLinks.length > 0) ? " · " + root.timeStr : ""
                             suffixTabular: true
-                            fallbackText: root.showInlineTime
-                                ? (root.artistText.length > 0 ? root.artistText + " · " + root.timeStr : root.timeStr)
-                                : (root.artistText.length > 0 ? root.artistText : root.timeStr)
+                            fallbackText: MusicMix.playback.active && MusicMix.playback.nextMixStartMs >= 0
+                                ? Translation.tr("Mix in %1").arg(MusicStyle.formatTime(Math.max(0, MusicMix.playback.nextMixStartMs - MusicPlayer.positionMs)))
+                                : (root.showInlineTime
+                                    ? (root.artistText.length > 0 ? root.artistText + " · " + root.timeStr : root.timeStr)
+                                    : (root.artistText.length > 0 ? root.artistText : root.timeStr))
                             color: MusicStyle.colSubtext
                             hoverColor: MusicStyle.colPrimary
                             pixelSize: MusicStyle.textSmallSize
@@ -252,6 +250,14 @@ Rectangle {
                     text: root.fullInfoText
                 }
             }
+        }
+
+        MixPillButton {
+            Layout.alignment: Qt.AlignVCenter
+            showLabel: false
+            btnHeight: root.ctlSize
+            btnWidth: root.ctlSize
+            iconSize: 22
         }
 
         // 2 · Grouped transport (Anterior · filled Play/Pause · Próxima).
@@ -364,5 +370,19 @@ Rectangle {
         mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
         playing: MusicPlayer.isPlaying
         onSeeked: ms => MusicPlayer.seek(ms)
+    }
+
+    MixBarOverlay {
+        anchors.fill: parent
+        z: 5
+        curTrack: root.cur
+        cornerRadius: root.radius
+        showTransport: false
+        showArtists: false
+        showPercent: false
+        showExpand: false
+        coverSize: root.coverSize
+        coverRadius: Math.round(root.coverSize / 3)
+        onExpandRequested: root.expandRequested()
     }
 }

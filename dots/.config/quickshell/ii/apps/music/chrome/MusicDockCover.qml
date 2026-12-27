@@ -92,6 +92,12 @@ Item {
                     }
                 }
             }
+            MixPillButton {
+                showLabel: false
+                btnHeight: MusicStyle.dockCoverCtl
+                btnWidth: MusicStyle.dockCoverCtl
+                iconSize: 20
+            }
             MusicIconButton {
                 visible: MusicStore.caps.like || (root.hasTrack && !MusicSources.isOnlineTrack(root.track))
                 isEnabled: !!root.track?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(root.track.videoId))
@@ -148,6 +154,20 @@ Item {
                 iconPx: MusicStyle.iconNormal
                 onClicked: MusicStore.openQueuePanel()
             }
+        }
+
+        MixBarOverlay {
+            anchors.fill: parent
+            z: 5
+            curTrack: root.track
+            cornerRadius: MusicStyle.dockCoverRadius
+            showTransport: true
+            showArtists: true
+            showPercent: true
+            showExpand: true
+            coverSize: 60
+            coverRadius: 20
+            onExpandRequested: root.expandRequested()
         }
     }
 

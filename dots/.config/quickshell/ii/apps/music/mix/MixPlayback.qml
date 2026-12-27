@@ -133,20 +133,20 @@ QtObject {
 
     function triggerMixNow(presetOverride: string): void {
         if (!root.active) {
-            MusicStore.toast(Translation.tr("Activá el modo Mix y reproducí una playlist primero"), "graphic_eq", "info", "", null);
+            MusicStore.toast(Translation.tr("Turn Mix on and play a playlist first"), "graphic_eq", "info", "", null);
             return;
         }
         root.backend.request({ op: "triggerMixNow", presetName: presetOverride || null }, res => {
             if (res.ok && res.data?.ok) {
                 MusicStore.toast(
-                    Translation.tr("Mezcla en vivo sincronizada al próximo compás (%1s)").arg(res.data.inSeconds ?? 0),
+                    Translation.tr("Mixing on the next bar"),
                     "graphic_eq",
                     "success",
                     "",
                     null
                 );
             } else {
-                MusicStore.toast(Translation.tr("No hay siguiente canción lista para mezclar ahora"), "info", "info", "", null);
+                MusicStore.toast(Translation.tr("The next song is not ready to mix yet"), "info", "info", "", null);
             }
         });
     }

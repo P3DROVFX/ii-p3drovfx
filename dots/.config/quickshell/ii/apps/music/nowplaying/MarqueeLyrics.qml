@@ -26,7 +26,7 @@ Item {
     readonly property var lines: lyrics.showSynced
         ? Array.from(lyrics.isSourceTrack ? lyrics.sourceSyncedLines : LyricsService.syncedLines) : []
     readonly property int currentLine: {
-        const at = root.clock.ms / 1000 + 0.05;
+        const at = root.clock.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
         let i = -1;
         while (i + 1 < root.lines.length && root.lines[i + 1].time <= at) i++;
         return i;
@@ -40,13 +40,15 @@ Item {
     readonly property var wordStarts: Layout.wordStarts(verseText.tokens, root.verse, root.lines[root.shownLine], root.lines[root.shownLine + 1]?.time ?? 0)
     readonly property int litWords: {
         if (root.currentLine < 0) return 0;
-        const at = root.clock.ms / 1000 + 0.05;
+        const at = root.clock.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
         let n = 0;
         while (n < root.wordStarts.length && root.wordStarts[n] <= at) n++;
         return n;
     }
     function jump(i: int): void {
-        if (i >= 0 && i < root.lines.length) MusicPlayer.seek(root.lines[i].time * 1000);
+        if (i >= 0 && i < root.lines.length) {
+            MusicPlayer.seek(Math.max(0, (Number(root.lines[i].time) - lyrics.lyricsOffsetSec) * 1000));
+        }
     }
 
     component Verse: MusicText {

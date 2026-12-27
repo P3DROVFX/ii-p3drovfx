@@ -14,12 +14,48 @@ QtObject {
     property bool exportActive: false
     property real exportPercent: 0.0
     property string exportStage: ""
+    property string exportError: ""
+    property string lastExportPath: ""
+    property string exportPlaylistId: ""
     property int jobId: 0
+    property bool exportWatched: false   // The project sheet is open and already shows the result.
+    readonly property bool choosingAudioFolder: audioExportPicker.running
+
+    // The toast is one line: the file and its folder are enough to find it.
+    function _shortPath(path): string {
+        return String(path || "").split("/").slice(-2).join("/");
+    }
 
     function receive(msg): void {
         if (!root.exportActive || msg.jobId !== root.jobId) return;
         root.exportPercent = Number(msg.percent || 0);
         root.exportStage = String(msg.stage || "");
+    }
+
+    // The last file made (or its error) was already seen.
+    function forgetResult(): void {
+        if (root.exportActive) return;
+        root.exportStage = "";
+        root.exportError = "";
+        root.lastExportPath = "";
+        root.exportPlaylistId = "";
+    }
+
+    // Give up on the folder window: it closes, and its answer no longer counts.
+    function cancelFolderChoice(): void {
+        root._pendingAudioPlaylistId = "";
+        root._pendingAudioTracks = [];
+        audioExportPicker.running = false;
+    }
+
+    function cancelExport(): void {
+        if (!root.exportActive) return;
+        const cancellingId = root.jobId;
+        root.jobId = cancellingId + 1;
+        root.backend.request({ op: "cancelExport", jobId: cancellingId }, null);
+        root.exportActive = false;
+        root.exportStage = "cancelled";
+        root.exportError = "";
     }
 
     // ── Export / Import Mix JSON & Export Continuous DJ Set Audio (MP3/WAV) ──
@@ -43,9 +79,9 @@ QtObject {
                 if (!pid || !picked) return;
                 root.backend.request({ op: "exportPlaylistMix", playlistId: pid, title: title, targetDir: picked }, res => {
                     if (res.ok && res.data?.path)
-                        MusicStore.toast(Translation.tr("Mix exportado en %1").arg(res.data.path), "download_done", "success", "", null);
+                        MusicStore.toast(Translation.tr("Project saved in %1").arg(root._shortPath(res.data.path)), "download_done", "success", "", null);
                     else
-                        MusicStore.toast(Translation.tr("No se pudo exportar el Mix JSON"), "error", "error", "", null);
+                        MusicStore.toast(Translation.tr("Could not save the project"), "error", "error", Translation.tr("Try again"), () => root.exportMix(pid, title));
                 });
             }
         }
@@ -64,12 +100,15 @@ QtObject {
                 root._pendingAudioTracks = [];
                 if (!pid || !picked || !tracks.length) return;
                 const st = root.playlists.stateOf(pid);
+                root.exportPlaylistId = pid;
                 root.exportActive = true;
                 root.exportPercent = 2;
                 root.exportStage = "preparing";
-                MusicStore.toast(Translation.tr("Renderizando DJ Set (%1)…").arg(fmt.toUpperCase()), "album", "info", "", null);
+                root.exportError = "";
+                root.lastExportPath = "";
+                const myJobId = ++root.jobId;
                 root.backend.request({
-                    op: "exportAudioSet", jobId: ++root.jobId,
+                    op: "exportAudioSet", jobId: myJobId,
                     playlistId: pid,
                     title: title,
                     tracks: tracks.map(t => ({
@@ -81,11 +120,23 @@ QtObject {
                     targetDir: picked,
                     format: fmt
                 }, res => {
+                    if (myJobId !== root.jobId) return;
                     root.exportActive = false;
-                    if (res.ok && res.data?.path)
-                        MusicStore.toast(Translation.tr("DJ Set exportado: %1").arg(res.data.path), "album", "success", "", null);
-                    else
-                        MusicStore.toast(Translation.tr("Error al exportar DJ Set: %1").arg(res?.error || ""), "error", "error", "", null);
+                    if (res.error === "cancelled") {
+                        root.exportStage = "cancelled";
+                        if (!root.exportWatched) MusicStore.toast(Translation.tr("Export cancelled"), "cancel", "info", "", null);
+                        return;
+                    }
+                    if (res.ok && res.data?.path) {
+                        root.exportStage = "done";
+                        root.exportError = "";
+                        root.lastExportPath = String(res.data.path);
+                        if (!root.exportWatched) MusicStore.toast(Translation.tr("Set saved in %1").arg(root._shortPath(res.data.path)), "album", "success", "", null);
+                    } else {
+                        root.exportStage = "error";
+                        root.exportError = String(res?.error || "");
+                        if (!root.exportWatched) MusicStore.toast(Translation.tr("Could not export the set"), "error", "error", "", null);
+                    }
                 });
             }
         }
@@ -110,7 +161,7 @@ QtObject {
         root._pendingExportTitle = title || playlistId;
         exportPicker.command = [
             "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Elegí carpeta para exportar Mix JSON"),
+            "--title", Translation.tr("Choose folder to export Mix JSON"),
             "--directory"
         ];
         exportPicker.running = true;
@@ -124,7 +175,7 @@ QtObject {
         root._pendingAudioFormat = fmt || "mp3";
         audioExportPicker.command = [
             "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Elegí carpeta para exportar DJ Set (%1)").arg((fmt || "mp3").toUpperCase()),
+            "--title", Translation.tr("Choose folder to export DJ Set (%1)").arg((fmt || "mp3").toUpperCase()),
             "--directory"
         ];
         audioExportPicker.running = true;
@@ -135,7 +186,7 @@ QtObject {
         root._pendingImportPlaylistId = playlistId;
         importPicker.command = [
             "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Importar Mix JSON"),
+            "--title", Translation.tr("Import Mix JSON"),
             "--filter", "JSON (*.json)|*.json"
         ];
         importPicker.running = true;

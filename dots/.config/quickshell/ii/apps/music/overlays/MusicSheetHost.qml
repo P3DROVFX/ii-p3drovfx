@@ -9,7 +9,8 @@ Item {
     property var stack: []
     readonly property var current: stack.length ? stack[stack.length - 1] : null
     readonly property bool open: !!current
-    readonly property bool pushes: width >= MusicStyle.sheetPushWidth
+    readonly property bool isMixProject: current?.kind === "mixProject"
+    readonly property bool pushes: !isMixProject && width >= MusicStyle.sheetPushWidth
     property real topInset: 0          // the header stays reachable above the sheet
 
     function push(kind, args) {
@@ -19,6 +20,10 @@ Item {
         if (!stack.length) return;
         const it = sheet.item;
         if (it && "busy" in it && it.busy) return;
+        if (isMixProject && MusicStyle.animate) {
+            if (!leave.running) leave.start();
+            return;
+        }
         stack = stack.slice(0, -1);
     }
     function requestClose() {
@@ -35,6 +40,32 @@ Item {
         stack = [];
     }
 
+    // The project sheet slides in over the page and back out.
+    property real shown: 1
+    onIsMixProjectChanged: {
+        leave.stop();
+        if (isMixProject && MusicStyle.animate) enter.restart();
+        else shown = 1;
+    }
+    NumberAnimation {
+        id: enter
+        target: root
+        property: "shown"
+        from: 0; to: 1
+        duration: MusicStyle.motionEnter.duration
+        easing.type: MusicStyle.motionEnter.type
+        easing.bezierCurve: MusicStyle.motionEnter.bezierCurve
+    }
+    NumberAnimation {
+        id: leave
+        target: root
+        property: "shown"
+        to: 0
+        duration: MusicStyle.motionFast.duration
+        easing.type: Easing.InCubic
+        onFinished: root.stack = root.stack.slice(0, -1)
+    }
+
     anchors.fill: parent
     z: 22
     visible: open
@@ -43,6 +74,7 @@ Item {
         anchors.fill: parent
         visible: !root.pushes
         color: MusicStyle.colScrim
+        opacity: Math.min(1, root.shown)
         MouseArea {
             anchors.fill: parent
             onClicked: root.requestClose()
@@ -54,12 +86,14 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.margins: MusicStyle.windowPadding
-        anchors.topMargin: root.topInset + MusicStyle.windowPadding
-        width: Math.min(MusicStyle.sheetWidth, root.width - MusicStyle.windowPadding * 2)
+        anchors.topMargin: (root.isMixProject ? 0 : root.topInset) + MusicStyle.windowPadding
+        width: Math.min(root.isMixProject ? 432 : MusicStyle.sheetWidth, root.width - MusicStyle.windowPadding * 2)
         focus: true
+        opacity: Math.min(1, root.shown * 1.6)
+        transform: Translate { x: (1 - root.shown) * 96 }
         // Recreated per stack entry so each sheet starts clean.
         sourceComponent: root.current ? sheets[root.current.kind] ?? null : null
-        readonly property var sheets: ({ playlistEdit: editSheet, addToPlaylist: addSheet, addSongs: songsSheet, saveQueue: saveQueueSheet })
+        readonly property var sheets: ({ playlistEdit: editSheet, addToPlaylist: addSheet, addSongs: songsSheet, saveQueue: saveQueueSheet, mixProject: mixProjectSheet })
         Keys.onEscapePressed: event => {
             event.accepted = true;
             root.requestClose();
@@ -91,6 +125,13 @@ Item {
     Component {
         id: saveQueueSheet
         SaveQueueSheet {
+            args: root.current.args
+            onDone: root.pop()
+        }
+    }
+    Component {
+        id: mixProjectSheet
+        MixProjectSheet {
             args: root.current.args
             onDone: root.pop()
         }

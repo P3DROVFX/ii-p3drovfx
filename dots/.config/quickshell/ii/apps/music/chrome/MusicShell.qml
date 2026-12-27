@@ -152,6 +152,9 @@ Rectangle {
         }
     }
 
+    // A full-window mix screen owns the keyboard: no key may act on what is under it.
+    readonly property bool pageKeys: !MusicMix.editorOpen && !MusicMix.reorderPreviewOpen
+
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
             || event.key === Qt.Key_Left || event.key === Qt.Key_Right
@@ -162,20 +165,23 @@ Rectangle {
 
     Shortcut {
         sequence: "Ctrl+F"
+        enabled: root.pageKeys
         onActivated: root.focusSearch()
     }
     Shortcut {
         sequences: ["F5", "Ctrl+R"]
         autoRepeat: false
-        enabled: !MusicStore.nowPlayingOpen
+        enabled: root.pageKeys && !MusicStore.nowPlayingOpen
         onActivated: MusicStore.refreshPage()
     }
     Shortcut {
         sequence: "Alt+Left"
+        enabled: root.pageKeys
         onActivated: MusicNav.back()
     }
     Shortcut {
         sequence: "Alt+Right"
+        enabled: root.pageKeys
         onActivated: MusicNav.forward()
     }
     Shortcut {
@@ -201,6 +207,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Ctrl+P"
+        enabled: root.pageKeys
         onActivated: MusicStore.nowPlayingOpen = !MusicStore.nowPlayingOpen && MusicPlayer.hasTrack
     }
     Shortcut {
@@ -211,7 +218,7 @@ Rectangle {
 
     Shortcut {
         sequence: "Ctrl+A"
-        enabled: !root.isTextInputFocused && !MusicStore.nowPlayingOpen
+        enabled: root.pageKeys && !root.isTextInputFocused && !MusicStore.nowPlayingOpen
         onActivated: {
             const list = pageLoader.item?.model;
             if (list && list.length && list[0]?.videoId) MusicSelection.add(list);
@@ -224,7 +231,7 @@ Rectangle {
     }
     Shortcut {
         sequences: ["F11", "F"]
-        enabled: !root.isTextInputFocused
+        enabled: root.pageKeys && !root.isTextInputFocused
         onActivated: MusicStore.ambientOpen = !MusicStore.ambientOpen
     }
     Shortcut {
@@ -242,22 +249,22 @@ Rectangle {
     }
     Shortcut {
         sequence: "L"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicStore.toggleLike(MusicPlayer.current)
     }
     Shortcut {
         sequence: "S"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicPlayer.toggleShuffle()
     }
     Shortcut {
         sequence: "R"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicPlayer.cycleRepeat()
     }
     Shortcut {
         sequence: "Q"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: {
             if (MusicStore.npFullPage && MusicStore.nowPlayingOpen && MusicStore.nowPlayingTab === "queue")
                 MusicStore.nowPlayingTab = "";
@@ -749,9 +756,11 @@ Rectangle {
     Loader {
         id: npLoader
         anchors.fill: parent
-        // Marquee and curtain bring their own head and cover the app's too.
-        anchors.topMargin: MusicStore.npFullPage ? 0 : sheetHost.topInset
-        z: 15
+        // Marquee and curtain bring their own head and cover the app's too; live mixes always do
+        // (and stay full-window until the exit fade finishes, preventing the 45 px header jump).
+        readonly property bool mixFullScreen: MusicMix.playback.inTransition || Boolean(item?.mixStageCovering)
+        anchors.topMargin: (MusicStore.npFullPage || mixFullScreen) ? 0 : sheetHost.topInset
+        z: mixFullScreen ? 25 : 15
         active: MusicStore.nowPlayingOpen || item !== null
         sourceComponent: MusicNowPlaying {
             npPal: coverPalette
@@ -795,12 +804,15 @@ Rectangle {
     }
 
     MusicToasts {
+        // Over the project sheet the notice stays readable, in the free part of the window.
+        readonly property bool besideSheet: sheetHost.isMixProject && root.width >= 1000
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: besideSheet ? -216 : 0
         anchors.bottom: parent.bottom
         anchors.bottomMargin: (root.dockStyle ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer)
             + (MusicSelection.active ? MusicStyle.iconButtonMedium + MusicStyle.gapSmall * 3 : 0)
         width: Math.min(MusicStyle.toastWidth, root.width - MusicStyle.dockSideMargin)
-        z: 20
+        z: sheetHost.isMixProject ? 23 : 20
     }
 
     Connections {
@@ -941,12 +953,22 @@ Rectangle {
         sourceComponent: MusicMixEditor {}
     }
 
+    property bool deskMounted: false
+    Connections {
+        target: MusicMix.playback
+        function onDjDeckOpenChanged() {
+            if (MusicMix.playback.djDeckOpen) root.deskMounted = true;
+        }
+    }
     Loader {
         id: djDeckLoader
         anchors.fill: parent
         z: 44
-        active: MusicMix.playback.djDeckOpen
-        sourceComponent: MusicDjDeck {}
+        active: MusicMix.playback.djDeckOpen || root.deskMounted
+        sourceComponent: MixDesk {
+            open: MusicMix.playback.djDeckOpen
+            onClosed: root.deskMounted = false
+        }
     }
 
     Loader {
@@ -954,7 +976,7 @@ Rectangle {
         anchors.fill: parent
         z: 46
         active: MusicMix.reorderPreviewOpen
-        sourceComponent: MusicReorderPreview {}
+        sourceComponent: MixOrganizePage {}
     }
 
     MusicDialog {

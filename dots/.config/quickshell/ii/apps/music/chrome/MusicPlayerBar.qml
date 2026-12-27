@@ -56,6 +56,7 @@ Rectangle {
     }
 
     readonly property bool modesShown: !root.isCompact
+        && !MusicMix.playback.active
         && root.width - root.sideFor(false, root.sourceDiffers) * 2 - root.modesTransportWidth >= MusicStyle.playerSeekFloor
     readonly property bool sliderShown: !root.isCompact
         && root.showVolume
@@ -170,10 +171,6 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: MusicStyle.gapTiny
-                    MusicMixStatusBadge {
-                        Layout.alignment: Qt.AlignVCenter
-                        compact: true
-                    }
                     MusicArtistLinks {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -260,7 +257,9 @@ Rectangle {
     RowLayout {
         id: center
         visible: !root.isCompact
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: MusicMix.playback.active ? -54 : 0
         spacing: 0
 
         RowLayout {
@@ -407,6 +406,12 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         spacing: MusicStyle.gapTiny
 
+        MixPillButton {
+            Layout.alignment: Qt.AlignVCenter
+            showLabel: true
+            btnHeight: MusicStyle.mixControlHeight
+        }
+
         MusicLikeButton {
             item: root.cur
             size: MusicStyle.playerTransport
@@ -511,6 +516,24 @@ Rectangle {
             iconPx: MusicStyle.iconLarge
             onClicked: root.expandRequested()
         }
+    }
+
+    // =========================================================================
+    // LIVE MIXING OVERLAY (two-colour split with transport, %, expand)
+    // =========================================================================
+    MixBarOverlay {
+        anchors.fill: parent
+        z: 5
+        visible: !root.isCompact && opacity > 0.01
+        curTrack: root.cur
+        cornerRadius: root.radius
+        showTransport: true
+        showArtists: true
+        showPercent: true
+        showExpand: true
+        coverSize: MusicStyle.playerBarCover
+        coverRadius: Math.round(MusicStyle.playerBarCover / 3)
+        onExpandRequested: root.expandRequested()
     }
 
     // =========================================================================

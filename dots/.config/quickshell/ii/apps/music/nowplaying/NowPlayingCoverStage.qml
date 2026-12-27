@@ -260,6 +260,8 @@ Item {
                 Layout.preferredHeight: MusicStyle.npCoverWaveHeight
                 positionMs: MusicPlayer.positionMs
                 durationMs: MusicPlayer.durationMs
+                mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+                mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
                 playing: MusicPlayer.isPlaying
                 strokeWidth: MusicStyle.npCoverWaveStroke
                 wavelength: MusicStyle.npCoverWaveLength

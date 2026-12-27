@@ -144,12 +144,8 @@ ColumnLayout {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: root.artistLinks.length > 0 || root.sourceText.length > 0 || root.hasActionableSource || MusicMix.playback.active
+                        visible: root.artistLinks.length > 0 || root.sourceText.length > 0 || root.hasActionableSource
                         spacing: MusicStyle.gapTiny
-                        MusicMixStatusBadge {
-                            Layout.alignment: Qt.AlignVCenter
-                            compact: true
-                        }
                         MusicArtistLinks {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -246,6 +242,13 @@ ColumnLayout {
                 }
             }
 
+            MixPillButton {
+                showLabel: false
+                btnHeight: root.tight ? MusicStyle.iconButtonTiny : MusicStyle.iconButtonSmall
+                btnWidth: root.tight ? MusicStyle.iconButtonTiny : MusicStyle.iconButtonSmall
+                iconSize: 20
+            }
+
             MusicIconButton {
                 visible: root.showInlineLike
                 symbol: "favorite"
@@ -329,6 +332,20 @@ ColumnLayout {
             mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
             playing: MusicPlayer.isPlaying
             onSeeked: ms => MusicPlayer.seek(ms)
+        }
+
+        MixBarOverlay {
+            anchors.fill: parent
+            z: 5
+            curTrack: root.track
+            cornerRadius: mini.topLeftRadius
+            showTransport: false
+            showArtists: false
+            showPercent: false
+            showExpand: false
+            coverSize: root.veryTight ? 44 : MusicStyle.dockCover
+            coverRadius: 15
+            onExpandRequested: root.expandRequested()
         }
     }
 

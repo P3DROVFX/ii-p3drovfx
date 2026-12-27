@@ -9,6 +9,8 @@ QtObject {
     property var analysisMap: ({})
     property int progressVersion: 0
     property var analysisProgress: ({})
+    property int errorVersion: 0
+    property var analysisErrors: ({})
 
     function receive(msg): void {
         if (msg.event === "analysisReady") {
@@ -18,6 +20,20 @@ QtObject {
                 next[vid] = msg.summary;
                 root.analysisMap = next;
                 root.analysisVersion++;
+                if (root.analysisErrors[vid]) {
+                    const errs = Object.assign({}, root.analysisErrors);
+                    delete errs[vid];
+                    root.analysisErrors = errs;
+                    root.errorVersion++;
+                }
+            }
+        } else if (msg.event === "analysisFailed" || msg.event === "analysisError") {
+            const vid = String(msg.videoId || "");
+            if (vid) {
+                const errs = Object.assign({}, root.analysisErrors);
+                errs[vid] = String(msg.error || msg.message || "analysis_failed");
+                root.analysisErrors = errs;
+                root.errorVersion++;
             }
         } else if (msg.event === "analysisProgress") {
             const pid = String(msg.playlistId || "");
@@ -69,6 +85,24 @@ QtObject {
             root.analysisVersion++;
         });
     }
+    function errorOf(videoId: string): string {
+        void root.errorVersion;
+        if (!videoId) return "";
+        return root.analysisErrors[videoId] || "";
+    }
+
+    function retryTrack(playlistId: string, track): void {
+        if (!playlistId || !track?.videoId) return;
+        const vid = String(track.videoId);
+        if (root.analysisErrors[vid]) {
+            const errs = Object.assign({}, root.analysisErrors);
+            delete errs[vid];
+            root.analysisErrors = errs;
+            root.errorVersion++;
+        }
+        root.analyzePlaylist(playlistId, [track]);
+    }
+
     function overrideTrackBpm(videoId: string, localPath: string, newBpm: real, cb): void {
         if (!videoId || !(newBpm > 0)) return;
         const clamped = Math.round(Math.max(45, Math.min(220, Number(newBpm))) * 10) / 10;

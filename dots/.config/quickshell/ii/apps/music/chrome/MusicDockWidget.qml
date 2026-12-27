@@ -106,6 +106,12 @@ Item {
             anchors.right: parent.right
             anchors.margins: MusicStyle.dockWidgetInset
             spacing: MusicStyle.dockGap
+            MixPillButton {
+                showLabel: false
+                btnHeight: MusicStyle.dockWidgetExpand
+                btnWidth: MusicStyle.dockWidgetExpand
+                iconSize: 18
+            }
             MusicIconButton {
                 symbol: "queue_music"
                 label: Translation.tr("Open queue")
@@ -214,6 +220,20 @@ Item {
                     onClicked: MusicPlayer.next()
                 }
             }
+        }
+
+        MixBarOverlay {
+            anchors.fill: parent
+            z: 5
+            curTrack: root.track
+            cornerRadius: MusicStyle.dockWidgetRadius
+            showTransport: false
+            showArtists: true
+            showPercent: true
+            showExpand: false
+            coverSize: 56
+            coverRadius: 18
+            onExpandRequested: root.expandRequested()
         }
     }
 }

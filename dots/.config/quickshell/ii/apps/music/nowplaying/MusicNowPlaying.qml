@@ -1203,7 +1203,7 @@ Rectangle {
                     : panelRect.isSheet ? 0 : MusicStyle.npPanelPad
                 anchors.bottomMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
                 anchors.rightMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
-                anchors.leftMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
+                anchors.leftMargin: panelRect.cleanLyricsTab ? MusicStyle.npCleanPanelPadLeft : (panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad)
                 spacing: panelRect.cleanLyricsTab ? MusicStyle.npCleanLyricGap : MusicStyle.gap
 
                 // Phone sheet: the grabber. Drag it down to close; a click closes too.
@@ -1310,7 +1310,6 @@ Rectangle {
                     id: panelContentLoader
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
                     sourceComponent: root.panelTab === "lyrics" ? lyricsTab
                         : root.panelTab === "related" ? relatedTab : queueTab
                 }
@@ -1324,4 +1323,14 @@ Rectangle {
     } }
     Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme; cleanStyle: root.cleanStyle; fadeColor: root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1 } }
     Component { id: relatedTab; NowPlayingRelated { scheme: root.panelScheme } }
+
+    // Mix full-page stage (during transition for every npStyle) and full-page Queue/Lyrics
+    // (when npFullPage && Mix active).
+    readonly property bool mixStageCovering: mixOverlay.stageCovering
+    NowPlayingMixOverlay {
+        id: mixOverlay
+        anchors.fill: parent
+        z: 50
+        np: root
+    }
 }

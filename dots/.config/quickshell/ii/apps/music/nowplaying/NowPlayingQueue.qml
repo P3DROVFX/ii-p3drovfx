@@ -370,19 +370,19 @@ Item {
                 kind: lit ? "filled" : "tonal"
                 size: MusicStyle.buttonHeightSmall
                 padX: root.compactControls ? root.iconOnlyPadX : MusicStyle.buttonPadSmall
-                symbol: "graphic_eq"
-                label: root.compactControls ? "" : (lit ? Translation.tr("Mix") : Translation.tr("Mixear"))
+                symbol: "join_inner"
+                label: root.compactControls ? "" : Translation.tr("Mix")
                 tooltip: !MusicMix.available
-                    ? (MusicMix.dependencyMessage.length > 0 ? MusicMix.dependencyMessage : Translation.tr("Mixer deshabilitado: faltan dependencias opcionales"))
+                    ? (MusicMix.dependencyMessage.length > 0 ? MusicMix.dependencyMessage : Translation.tr("Mixer unavailable: missing optional dependencies"))
                     : (lit
-                        ? Translation.tr("Desactivar modo Mix en la cola")
-                        : Translation.tr("Activar transiciones DJ en la cola"))
+                        ? Translation.tr("Turn off Mix mode in the queue")
+                        : Translation.tr("Turn on DJ transitions in the queue"))
                 isEnabled: list.count > 1 && (lit || MusicMix.available)
-                colBackground: MusicStyle.sc(root.scheme, lit ? "colPrimary" : "colSecondaryContainer")
-                colBackgroundHover: MusicStyle.sc(root.scheme, lit ? "colPrimaryHover" : "colSecondaryContainerHover")
-                colBackgroundActive: MusicStyle.sc(root.scheme, lit ? "colPrimaryActive" : "colSecondaryContainerActive")
+                colBackground: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainer")
+                colBackgroundHover: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerHover")
+                colBackgroundActive: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerActive")
                 colRipple: colBackgroundActive
-                customContentColor: MusicStyle.sc(root.scheme, lit ? "colOnPrimary" : "colOnSecondaryContainer")
+                customContentColor: MusicStyle.sc(root.scheme, lit ? "colOnTertiaryContainer" : "colOnSecondaryContainer")
                 onClicked: MusicPlayer.toggleQueueMix()
             }
         }
@@ -804,8 +804,9 @@ Item {
                     active: MusicMix.playback.active && !slot.played && slot.index < list.count - 1 && list.dragFrom < 0
                     visible: active
                     height: active ? 34 : 0
-                    sourceComponent: MusicTransitionPill {
+                    sourceComponent: NowPlayingMixTransitionRow {
                         scheme: root.scheme
+                        primaryPage: false
                         playlistId: MusicMix.playback.activePlaylistId || "queue"
                         fromTrack: MusicPlayer.queue.get(slot.index)
                         toTrack: MusicPlayer.queue.get(slot.index + 1)

@@ -105,7 +105,7 @@ Singleton {
         case "error": return colErrorContainer;
         case "danger": return colError;
         case "text": return colPrimarySoftHoverTransparent;
-        case "text-inverse": return ColorUtils.transparentize(colInversePrimary, 1);
+        case "text-inverse": return ColorUtils.transparentize(colInverseOnSurface, 1);
         case "text-neutral":
         case "text-surface":
         case "dashed":
@@ -129,7 +129,7 @@ Singleton {
         case "error": return colErrorContainerHover;
         case "danger": return colErrorHover;
         case "text": return colPrimarySoftHover;
-        case "text-inverse": return ColorUtils.transparentize(colInversePrimary, 0.88);
+        case "text-inverse": return ColorUtils.transparentize(colInverseOnSurface, 0.88);
         case "text-neutral":
         case "text-surface":
         case "dashed":
@@ -153,7 +153,7 @@ Singleton {
         case "error": return colErrorContainerActive;
         case "danger": return colErrorActive;
         case "text": return colPrimarySoftActive;
-        case "text-inverse": return ColorUtils.transparentize(colInversePrimary, 0.8);
+        case "text-inverse": return ColorUtils.transparentize(colInverseOnSurface, 0.8);
         case "text-neutral":
         case "text-surface":
         case "dashed":
@@ -177,7 +177,7 @@ Singleton {
         case "error": return colError;
         case "danger": return colOnError;
         case "text": return colPrimary;
-        case "text-inverse": return colInversePrimary;
+        case "text-inverse": return colInverseOnSurface;
         case "text-neutral": return colSubtext;
         case "text-surface": return colOnSurface;
         case "dashed": return colOnSurface;
@@ -495,7 +495,7 @@ Singleton {
     readonly property int toastWidth: 420
     readonly property int toastPadLeft: 18
     readonly property int toastPad: 8
-    readonly property int toastRadius: 23
+    readonly property int toastRadius: 28
     readonly property int toastDuration: 4000
     readonly property int toastActionDuration: 8000
     readonly property int emptyShape: 96
@@ -1152,6 +1152,68 @@ Singleton {
     readonly property real heroNowPlayingTracking: -2
     function heroTracking(size: real): real { return -size / 28; }
 
+    // ── Mixer ────────────────────────────────────────────────────────────────
+    readonly property bool mixIconFilled: false
+    readonly property int mixGroupGap: 3
+    readonly property int mixRowPitch: 110     // row 64 + transition 40 + two gaps
+    readonly property int mixToolbarHeight: 48
+    readonly property int mixToolbarLarge: 52
+    readonly property int mixControlSmall: 32
+    readonly property int mixControlHeight: 40
+    readonly property int mixControlLarge: 52
+    readonly property real mixInnerRadius: 6 * Appearance.rounding.scale
+    readonly property real mixInnerRadiusWide: 8 * Appearance.rounding.scale
+    readonly property int mixSeamRowW: 72
+    readonly property int mixSeamRowH: 28
+    readonly property int mixSeamChipW: 57
+    readonly property int mixSeamChipH: 34
+    readonly property int mixSeamBarW: 84
+    readonly property int mixSeamBarH: 34
+    readonly property int mixSeamHeroW: 348
+    readonly property int mixSeamHeroH: 76
+    readonly property int mixPopoverWidth: 320
+    readonly property int mixPopoverPadding: 14
+    readonly property int mixBpmCardWidth: 268
+    readonly property int mixBpmValueSize: 44
+    readonly property int mixSwitchWidth: 44
+    readonly property int mixSwitchHeight: 26
+    readonly property int mixSwitchThumb: 20
+    readonly property int mixWaveHeight: 20
+    readonly property real mixWaveAmplitude: 3.0
+    readonly property real mixWaveLength: 24.0
+    readonly property real mixSplitAmplitude: 9.0
+    readonly property real mixSplitWaveLength: 13.0
+    readonly property real mixSplitWaveSpeed: 3.0
+    readonly property int mixHeroTitleSize: 56
+    readonly property int mixDisplaySize: 40
+    readonly property int mixDeckTitleSize: 104
+    readonly property int mixDeckTitleMed: 88
+    readonly property int mixDeckTitleSm: 76
+    readonly property int mixNumberSize: 28
+    readonly property int mixBadgeHeight: 28
+    readonly property int mixRowGap: 6
+    // Constant font axes tokens (reuse existing faces where identical to save memory).
+    readonly property var axesMixHero: axesReliefVerse
+    readonly property var axesMixTitle: axesReliefTitle
+    readonly property var axesMixText: axesReliefText
+    readonly property var axesMixDeck: ({ "wght": 860, "wdth": 74, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixDeckA: ({ "wght": 860, "wdth": 100, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixNumber: ({ "wght": 800, "wdth": 110, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixDisplayWide: ({ "wght": 900, "wdth": 122, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixStageA: ({ "wght": 880, "wdth": 122, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixStageB: ({ "wght": 880, "wdth": 112, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixQueueTitle: ({ "wght": 830, "wdth": 114, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixLyricsLine: ({ "wght": 820, "wdth": 95, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixEditorTitle: ({ "wght": 820, "wdth": 110, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixEditorHelpTitle: ({ "wght": 820, "wdth": 108, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixCueValue: ({ "wght": 800, "wdth": 100, "ROND": 100, "opsz": 144 })
+    readonly property var axesMixStyleLabel: ({ "wght": 650, "wdth": 70, "ROND": 100 })
+    readonly property var axesMixStyleLabelTight: ({ "wght": 650, "wdth": 52, "ROND": 100 })
+    readonly property var axesMixOrganizeTitle: ({ "wght": 820, "wdth": 112, "ROND": 100, "opsz": 144 })
+    function mixDark(c: color, factor: real): color {
+        return Qt.rgba(c.r * factor, c.g * factor, c.b * factor, c.a);
+    }
+
     readonly property bool animate: !Appearance.reducedMotion
     readonly property bool scrollBounce: animate && !(Config.options?.appearance?.settingsPerformanceMode ?? false)
     readonly property QtObject motionFast: Appearance.animation.elementMoveFast
@@ -1193,6 +1255,25 @@ Singleton {
         if (/(i\d*\.ytimg\.com|img\.youtube\.com)\/vi\//.test(u) && u.indexOf("?") === -1 && step <= 320)
             return u.replace(/\/(hq720|maxresdefault|sddefault|hqdefault)\.jpg$/, "/mqdefault.jpg");
         return u;
+    }
+
+    // Numbers in the mixer follow the interface language, not the system locale.
+    // Style names (Blend, Wave…) are names: only "By hand" and the kinds are translated.
+    function mixStyleName(disp): string {
+        const name = String(disp?.name || "Auto");
+        return disp?.kind === "mix" && name !== "By hand" ? name : Translation.tr(name);
+    }
+
+    // Text on a container is light in dark themes: as a shadow it would glow.
+    readonly property bool mixDarkTheme: root.colOnSecondaryContainer.hslLightness > 0.5
+    readonly property color mixShadow: root.mixDarkTheme ? Qt.rgba(0, 0, 0, 0.45) : Qt.alpha(root.colOnSecondaryContainer, 0.22)
+    // Thin lines of deck A on a dark card: its container colour would be lost there.
+    readonly property color mixThreadA: root.mixDarkTheme ? root.colPrimary : root.colPrimaryContainer
+
+    readonly property bool decimalComma: !/^(en|zh|ja|ko|he|hi|th)/i.test(String(Translation.languageCode || "en"))
+    function decimal(value): string {
+        const s = String(value);
+        return root.decimalComma ? s.replace(".", ",") : s;
     }
 
     function plural(n: int, one: string, many: string): string {

@@ -170,6 +170,12 @@ Singleton {
 
     function ensurePlaylistLoaded(playlistId: string, tracks): void {
         if (!playlistId) return;
+        if (root.playlistStates[playlistId] !== undefined) {
+            root._loadedPlaylists[playlistId] = true;
+            if (root.isMixEnabled(playlistId) && Array.isArray(tracks) && tracks.length > 0)
+                root.analysis.analyzePlaylist(playlistId, tracks);
+            return;
+        }
         if (root._loadedPlaylists[playlistId]) {
             if (root.isMixEnabled(playlistId) && Array.isArray(tracks) && tracks.length > 0)
                 root.analysis.analyzePlaylist(playlistId, tracks);
@@ -228,6 +234,11 @@ Singleton {
         if (enabled && Array.isArray(tracks) && tracks.length > 0) {
             root.analysis.analyzePlaylist(playlistId, tracks);
         }
+        // The set that is playing right now starts mixing from where it is.
+        if (enabled && !root.playback.active && MusicPlayer.hasTrack && MusicPlayer.queue.count >= 2
+                && String(MusicPlayer.current?.sourceId || "") === playlistId) {
+            MusicPlayer.startMix(playlistId, Math.max(0, MusicPlayer.currentIndex), MusicPlayer.positionMs, !MusicPlayer.isPlaying);
+        }
         if (!enabled && root.playback.active && root.playback.activePlaylistId === playlistId) {
             MusicPlayer.leaveMix();
         }
@@ -257,12 +268,12 @@ Singleton {
 
     function openReorderPreview(playlistId: string, rawTracks, anchorVideoId: string): bool {
         if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 3) {
-            MusicStore.toast(Translation.tr("Se necesitan al menos 3 canciones para Smart Reorder"), "auto_awesome", "info", "", null);
+            MusicStore.toast(Translation.tr("Need at least 3 songs to organize the set"), "auto_awesome", "info", "", null);
             return false;
         }
         const curTracks = root.orderedTracks(playlistId, rawTracks);
         if (curTracks.filter(t => Number(root.analysis.analysisMap[t.videoId]?.bpm) > 0).length < 3) {
-            MusicStore.toast(Translation.tr("Analizando pistas… esperá unos segundos a que terminen los BPM"), "hourglass_top", "info", "", null);
+            MusicStore.toast(Translation.tr("Analyzing songs… wait a moment for BPM detection"), "hourglass_top", "info", "", null);
             root.analysis.analyzePlaylist(playlistId, rawTracks);
             return false;
         }
@@ -302,33 +313,49 @@ Singleton {
         root._commitState(playlistId, cur, null);
 
         const st = plan.stats || {};
-        const summary = Translation.tr("Smart Reorder guardado · -%1% costo · %2/%3 armónicos")
-            .arg(st.costReductionPct ?? 0)
-            .arg(st.harmonicPairs ?? 0)
-            .arg(st.totalPairs ?? 0);
-        MusicStore.toast(summary, "auto_awesome", "success", Translation.tr("Deshacer"), () => root.undoReorder(playlistId));
+        const cut = Math.round(Number(st.costReductionPct || 0));
+        const parts = [Translation.tr("Set order saved")];
+        if (cut > 0) parts.push(Translation.tr("−%1% jumps").arg(cut));
+        const summary = parts.join(" · ");
+        MusicStore.toast(summary, "auto_awesome", "success", Translation.tr("Undo"), () => root.undoReorder(playlistId));
     }
 
-    function requestOrder(playlistId, tracks, anchor, multiStart, cb): void {
+    function requestOrder(playlistId, tracks, goal, fromCurrent, cb, onError): void {
         const state = root.playlistStates[playlistId];
+        const isBoolGoal = (typeof goal === "string" && goal.length > 0 && ["smooth", "rise", "wave", "harmonic", "cooldown"].indexOf(goal) >= 0);
+        const effGoal = isBoolGoal ? goal : "smooth";
+        const effFromCurrent = isBoolGoal ? Boolean(fromCurrent) : Boolean(goal);
+        const anchor = effFromCurrent ? String(MusicPlayer.current?.videoId || "") : (typeof goal === "string" && !isBoolGoal ? goal : "");
+        const multiStart = typeof fromCurrent === "boolean" && !isBoolGoal ? fromCurrent : !effFromCurrent;
         root.backend.request({
             op: "previewSmartReorder", playlistId: playlistId,
             tracks: tracks.map(t => ({ videoId: t.videoId })),
             existingTransitions: state?.transitions || [],
-            anchorVideoId: anchor, multiStart: multiStart
+            anchorVideoId: anchor, multiStart: multiStart, goal: effGoal
         }, res => {
-            if (res.error === "superseded" || state !== root.playlistStates[playlistId]) return;
-            if (!res.ok || !res.data?.videoIds) {
-                MusicStore.toast(Translation.tr("Could not reorder playlist"), "error", "error", "", null);
+            if (res.error === "superseded") {
+                if (typeof onError === "function") onError("superseded");
                 return;
             }
-            cb(res.data);
+            if (state !== root.playlistStates[playlistId]) {
+                if (typeof onError === "function") onError("stale");
+                return;
+            }
+            if (!res.ok || !res.data?.videoIds) {
+                const msg = String(res?.error || "error");
+                if (typeof onError === "function") onError(msg);
+                else MusicStore.toast(Translation.tr("Could not reorder playlist"), "error", "error", "", null);
+                return;
+            }
+            if (typeof cb === "function") cb(res.data);
         });
     }
 
     function autoRemix(playlistId: string, rawTracks, arcMode: string): void {
         if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 2) return;
-        root.requestOrder(playlistId, rawTracks, "", true, plan => {
+        const map = { club: "rise", wave: "wave", harmonic: "harmonic", chill: "cooldown" };
+        const goal = map[arcMode] || arcMode || "smooth";
+        root.requestOrder(playlistId, rawTracks, goal, false, plan => {
             if (plan.analyzedCount < 2) {
                 root.analysis.analyzePlaylist(playlistId, rawTracks);
                 return;
@@ -347,7 +374,37 @@ Singleton {
         delete snaps[playlistId];
         root._undoSnapshots = snaps;
         root._commitState(playlistId, cur, null);
-        MusicStore.toast(Translation.tr("Estado anterior restaurado"), "undo", "info", "", null);
+        MusicStore.toast(Translation.tr("Previous state restored"), "undo", "info", "", null);
+    }
+
+    function moveTrack(playlistId: string, rawTracks, fromIdx: int, toIdx: int): void {
+        const list = Array.from(rawTracks || []);
+        if (!playlistId || list.length < 2) return;
+        const from = Math.max(0, Math.min(list.length - 1, fromIdx));
+        const to = Math.max(0, Math.min(list.length - 1, toIdx));
+        if (from === to) return;
+
+        const ordered = root.orderedTracks(playlistId, list);
+        const ids = ordered.map(t => String(t?.videoId || "")).filter(Boolean);
+        if (ids.length < 2 || from >= ids.length || to >= ids.length) return;
+
+        const cur = Object.assign({}, root.stateOf(playlistId));
+        const snaps = Object.assign({}, root._undoSnapshots);
+        snaps[playlistId] = {
+            prevCustomOrder: Array.isArray(cur.customOrder) ? cur.customOrder.slice() : [],
+            prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
+        };
+        root._undoSnapshots = snaps;
+
+        if (!Array.isArray(cur.originalOrder) || cur.originalOrder.length === 0) {
+            cur.originalOrder = list.map(t => String(t?.videoId || "")).filter(Boolean);
+        }
+        const [moved] = ids.splice(from, 1);
+        ids.splice(to, 0, moved);
+        cur.mixEnabled = true;
+        cur.customOrder = ids;
+        root._commitState(playlistId, cur, null);
+        MusicStore.toast(Translation.tr("Song moved in the set"), "swap_vert", "success", Translation.tr("Undo"), () => root.undoReorder(playlistId));
     }
 
     function restoreOriginalOrder(playlistId: string): void {
@@ -363,10 +420,10 @@ Singleton {
         cur.customOrder = [];
         root._commitState(playlistId, cur, null);
         MusicStore.toast(
-            Translation.tr("Orden original de YouTube Music restaurado"),
-            "restore",
+            Translation.tr("Original order is back"),
+            "undo",
             "info",
-            Translation.tr("Deshacer"),
+            Translation.tr("Undo"),
             () => root.undoReorder(playlistId)
         );
     }
@@ -420,7 +477,7 @@ Singleton {
             speed_override_b: 1.0
         });
         root.saveTransition(playlistId, tr, null);
-        MusicStore.toast(Translation.tr("Marcado sin transición (corte limpio)"), "content_cut", "info", "", null);
+        MusicStore.toast(Translation.tr("Marked as hard cut"), "content_cut", "info", "", null);
     }
 
     function setNoMix(playlistId: string, fromId: string, toId: string): void {
@@ -450,7 +507,7 @@ Singleton {
             speed_override_b: 1.0
         });
         root.saveTransition(playlistId, tr, null);
-        MusicStore.toast(Translation.tr("Sin mix activado para este par (pista completa)"), "link_off", "info", "", null);
+        MusicStore.toast(Translation.tr("No mix here: both songs play in full"), "link_off", "info", "", null);
     }
 
     function toggleNoMix(playlistId: string, fromId: string, toId: string): bool {
@@ -473,7 +530,7 @@ Singleton {
             return !(fid === fromId && tid === toId);
         });
         root._commitState(playlistId, cur, null);
-        MusicStore.toast(Translation.tr("Transición restablecida a Auto"), "auto_fix_high", "info", "", null);
+        MusicStore.toast(Translation.tr("Transition reset to Auto"), "auto_fix_high", "info", "", null);
     }
 
     function copyTransition(playlistId: string, fromId: string, toId: string): void {
@@ -492,7 +549,7 @@ Singleton {
         delete cloned.inCueSec;
         root.clipboardTransition = cloned;
         MusicStore.toast(
-            Translation.tr("Transición copiada (%1)").arg(MixLogic.transitionLabel(src)),
+            Translation.tr("%1 transition copied").arg(MusicStyle.mixStyleName(MixLogic.transitionDisplay(src))),
             "content_copy",
             "info",
             "",
@@ -517,7 +574,7 @@ Singleton {
         });
         root.saveTransition(playlistId, next, null);
         MusicStore.toast(
-            Translation.tr("Transición pegada (%1 · %2 bars)").arg(MixLogic.transitionLabel(next)).arg(clampedBars),
+            Translation.tr("%1 transition pasted").arg(MusicStyle.mixStyleName(MixLogic.transitionDisplay(next))),
             "content_paste",
             "success",
             "",
@@ -541,9 +598,9 @@ Singleton {
                 root.playlistStates = map;
                 root.stateVersion++;
                 root.playlistStateChanged(playlistId);
-                MusicStore.toast(Translation.tr("Mix importado correctamente"), "upload_file", "success", "", null);
+                MusicStore.toast(Translation.tr("Project opened"), "upload_file", "success", Translation.tr("Undo"), () => root.undoReorder(playlistId));
             } else {
-                MusicStore.toast(Translation.tr("Archivo Mix JSON inválido"), "error", "error", "", null);
+                MusicStore.toast(Translation.tr("This file is not an ii Music project"), "error", "error", Translation.tr("Choose another"), () => root.files.importMix(playlistId));
             }
         });
     }

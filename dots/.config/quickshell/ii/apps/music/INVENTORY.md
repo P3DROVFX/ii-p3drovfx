@@ -105,6 +105,15 @@ O teste usa uma pasta de estado temporária e renderização fora da tela. Confe
 - **Bandeja do sistema:** Ctrl+B, botão minimizar, menu, IPC `music background` ou, com "Continuar tocando ao fechar a janela", o próprio fechar. [MusicSwap](MusicSwap.qml) abre um processo sem janela (`launch.sh --swap`), que assume o backend por um socket (op `detach`, `Handover.kt`) e lê fila, página e modo de [MusicHandoff](MusicHandoff.qml); a música não para. Sem janela o processo usa ~70 MB (PSS) em vez de ~170: destruir a janela no mesmo processo só devolvia ~24. Se o processo novo não subir em 20 s, o atual fica na bandeja. Abrir de novo cria a janela no mesmo processo. O ícone é [MusicTray](chrome/MusicTray.qml).
 - **Testes:** `test_stats.py`, `test_selection.py`, `test_mini.py` (precisa de `MUSIC_KWIN`), `scripts/ytmusic/tests/test_subsonic.py`, `gapless_e2e.py`, `handover_e2e.py`.
 
+## Mix (transições entre músicas)
+
+- **Estado:** [MusicMix](MusicMix.qml) e as partes em `mix/*.qml`; a API do editor está em [MIXER.md](../../scripts/ytmusic/MIXER.md). Deck A usa `primaryContainer` e deck B `tertiaryContainer` em todas as telas.
+- **Peças:** `mix/ui/` tem o que as telas dividem: `MixSeam` e `MixSplit` (divisa em onda, por shader), `MixSegment`, `MixStepper`, `MixPopover`, `MixScope` (diz se a mudança vale só ali ou para sempre).
+- **Playlist e Curtidas:** `mix/playlist/` (barra, ritmo do set, linhas de transição, avisos). Com o Mix desligado, a página só ganha o botão Mix.
+- **Editor:** [MusicMixEditor](overlays/MusicMixEditor.qml) + `mix/editor/`. **Organizar:** `mix/organize/`. **Mesa ao vivo:** `mix/desk/`. **Projeto e exportação:** [MixProjectSheet](sheets/MixProjectSheet.qml).
+- **Tocando agora:** [NowPlayingMixOverlay](nowplaying/NowPlayingMixOverlay.qml) cobre qualquer `npStyle` durante a mistura e nas abas Letra e Fila; fora disso o estilo escolhido aparece igual.
+- **Capturas:** `tests/mix_shot.qml` (`MUSIC_CASE`, `MUSIC_STEPS` com cliques e teclas reais, `MUSIC_FIXTURE_DIR`).
+
 ## Tocando agora: letreiro, cortina e relevo
 
 `npStyle` `marquee`, `curtain` e `relief` ocupam a janela inteira (`MusicStore.npFullPage`: cabeçalho próprio, abrem no player e não na última aba) e os dois primeiros tingem o app com a capa, como o estilo Capa (`MusicStore.npArtColors`).

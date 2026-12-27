@@ -131,26 +131,19 @@ Item {
         }
     }
 
-    // Subtle scheduled DJ Mix zone + start cue tick (visible only when a non-bypass mix is armed)
-    Rectangle {
-        visible: root.hasMixMarker && (root.mixEndRatio - root.mixStartRatio) > 0.004
-        x: root.width * root.mixStartRatio
-        width: Math.max(2, root.width * (root.mixEndRatio - root.mixStartRatio))
-        anchors.verticalCenter: parent.verticalCenter
-        height: root.flat ? root.strokeWidth : Math.max(4, root.strokeWidth + 1)
-        radius: height / 2
-        color: Qt.rgba(root.indicatorColor.r, root.indicatorColor.g, root.indicatorColor.b, root.flat ? 0.34 : 0.24)
-    }
-
+    // Orange scheduled DJ Mix zone (visible only when a non-bypass mix is armed)
     Rectangle {
         visible: root.hasMixMarker
-        x: Math.max(0, Math.min(root.width - width, root.width * root.mixStartRatio - width / 2))
+        x: Math.max(0, Math.min(root.width - width, root.width * root.mixStartRatio))
+        width: {
+            if (root.mixEndRatio > root.mixStartRatio + 0.004)
+                return Math.max(10, root.width * (root.mixEndRatio - root.mixStartRatio));
+            return Math.max(10, root.width - x);
+        }
         anchors.verticalCenter: parent.verticalCenter
-        width: 2
-        height: root.flat ? Math.max(6, root.strokeWidth + 4) : Math.min(root.height - 2, 12)
-        radius: 1
-        color: root.indicatorColor
-        opacity: 0.88
+        height: root.flat ? Math.max(6, root.strokeWidth + 3) : 10
+        radius: height / 2
+        color: MusicStyle.colTertiary
     }
 
     MouseArea {

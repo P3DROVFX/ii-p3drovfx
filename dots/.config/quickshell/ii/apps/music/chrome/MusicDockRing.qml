@@ -96,6 +96,13 @@ Item {
                 visible: root.hasTrack
                 Layout.alignment: Qt.AlignVCenter
                 spacing: MusicStyle.dockGap
+                MixPillButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    showLabel: false
+                    btnHeight: MusicStyle.dockTabsCtl
+                    btnWidth: MusicStyle.dockTabsCtl
+                    iconSize: 20
+                }
                 MusicIconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     symbol: "skip_previous"
