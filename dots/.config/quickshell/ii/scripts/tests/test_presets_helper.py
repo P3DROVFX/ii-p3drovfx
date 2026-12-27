@@ -1714,6 +1714,46 @@ def merge_preset_into_config(preset, local_config):
             return json.load(f)
 
 
+class TestIiToolsStaysLocal(unittest.TestCase):
+    """iiTools settings (ports, Tailscale away-from-home, web setup, toggles) stay local."""
+
+    def test_ii_tools_blacklisted_on_export(self):
+        input_data = {
+            "appearance": {"palette": "vynx"},
+            "iiTools": {
+                "enable": True,
+                "port": 47210,
+                "tailscale": {"enable": True},
+                "web": {"enable": True, "name": "my-pc"},
+            },
+        }
+        sanitized = presets_helper.sanitize_data(copy.deepcopy(input_data), "/home/testuser")
+        self.assertNotIn("iiTools", sanitized)
+        self.assertEqual(sanitized["appearance"]["palette"], "vynx")
+
+    def test_preset_ii_tools_does_not_overwrite_local(self):
+        preset = {
+            "appearance": {"palette": "nord"},
+            "iiTools": {
+                "enable": True,
+                "tailscale": {"enable": False},
+                "web": {"enable": False, "name": "other-pc"},
+            },
+        }
+        local_config = {
+            "appearance": {"palette": "vynx"},
+            "iiTools": {
+                "enable": True,
+                "tailscale": {"enable": True},
+                "web": {"enable": True, "name": "my-pc"},
+            },
+        }
+        merged = merge_preset_into_config(preset, local_config)
+        self.assertEqual(merged["appearance"]["palette"], "nord")
+        self.assertTrue(merged["iiTools"]["tailscale"]["enable"])
+        self.assertEqual(merged["iiTools"]["web"]["name"], "my-pc")
+
+
 class TestScreenTimeStaysLocal(unittest.TestCase):
     """Daily limits and the usage tracker never leave a machine in a preset, nor overwrite the importer's."""
 

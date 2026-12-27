@@ -80,6 +80,8 @@ Singleton {
         // pomodoro, world clocks and time format (presets_helper.py CLOCK_PATHS).
         "clockApp",
         "time",
+        // ii tools phone link, Tailscale away-from-home, ports and integrations (presets_helper.py II_TOOLS_PATHS).
+        "iiTools",
         "language",
         "policies",
         "workSafety",
