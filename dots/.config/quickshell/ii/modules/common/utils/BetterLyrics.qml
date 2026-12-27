@@ -318,7 +318,9 @@ Item {
                 const bgText = decodeXmlEntities(frag.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
                 if (!bgText)
                     continue;
-                const bgStart = bgWords.length > 0 ? bgWords[0].begin : (time + 0.01 * (b + 1));
+                // Untimed parents keep 0: an offset would sort every background line to the end.
+                const parentTimed = beginMatch || words.length > 0;
+                const bgStart = bgWords.length > 0 ? bgWords[0].begin : (parentTimed ? time + 0.01 * (b + 1) : time);
                 const bgEnd = bgWords.length > 0 ? bgWords[bgWords.length - 1].end : endTime;
                 parsed.push({
                     time: bgStart,
@@ -338,7 +340,8 @@ Item {
     function _hasRealTiming(lines) {
         if (!lines || lines.length === 0)
             return false;
-        return lines.some(l => (Number(l.time) > 0) || (Number(l.endTime) > 0) || (l.words && l.words.length > 0));
+        // A background line's small start offset is synthetic (parseTtmlLyrics), so it proves nothing.
+        return lines.some(l => (Number(l.time) > 0 && !l.isBackground) || (Number(l.endTime) > 0) || (l.words && l.words.length > 0));
     }
 
     function syncedLyricIndexForPosition(positionSeconds) {
