@@ -532,6 +532,10 @@ Singleton {
     // stays wide. A higher configured threshold still wins.
     readonly property real bodyAlpha: Math.max(0, 1 - root.backgroundTransparency)
     readonly property real islandIgnoreAlpha: Math.min(root.shellTransparent ? Math.max(root.ignoreAlpha, 0.65 * root.bodyAlpha) : 1, Math.max(0, root.bodyAlpha - 0.01))
+    // Fullscreen panels (topLayer, vertical bar): keep the wrapped frame and its antialiased
+    // corners above the same blur threshold. A property, so toggling the frame re-pushes the rules.
+    readonly property real panelIgnoreAlpha: root.shellTransparent && (Config.options?.appearance?.fakeScreenRounding ?? 1) === 3
+        ? Math.min(root.layerIgnoreAlpha, Math.max(0, root.bodyAlpha - 0.01)) : root.layerIgnoreAlpha
 
     // The dock's tray is colLayer0 (background transparency): hold the threshold just
     // under it, as for the bar, or every antialiased edge of its widgets blurs too and
@@ -620,7 +624,7 @@ Singleton {
         // the screen. Surfaces that blur on purpose (session, task view, workspace overlay,
         // media mode, desktop widgets) keep their own rules.
         const panelBlur = root.shellTransparent ? "true" : "false";
-        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + ", ignore_alpha = " + root.panelIgnoreAlpha + " }) ";
         if (root.popupBlurEnabled) {
             var popupA = root.popupIgnoreAlpha;
             script += "hl.layer_rule({ name = 'ii:appearance:popup-family', match = { namespace = 'quickshell:.*[pP]opup' }, blur = true, blur_popups = true, ignore_alpha = " + popupA + " }) ";
@@ -684,6 +688,7 @@ Singleton {
     }
 
     onIgnoreAlphaChanged: root.pushHyprlandLayerRules()
+    onPanelIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onBarIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onDockIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onBackgroundWidgetsRulesChanged: root.pushHyprlandLayerRules()
