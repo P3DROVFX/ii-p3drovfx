@@ -426,6 +426,13 @@ Singleton {
         root.setAppDndBypass(targetKey, !root.appDndBypass(targetKey));
     }
 
+    // Keep the lightweight wrapper readable until the panel releases its
+    // fading row. Server references and timers are still dropped immediately.
+    readonly property int rowExitDuration: {
+        const speed = Config.options?.appearance?.animationMultiplier ?? 1;
+        return speed <= 0.25 ? 0 : Math.round(240 * speed);
+    }
+
     function releaseNotificationObject(notifObject) {
         if (!notifObject || notifObject._releasing)
             return;
@@ -445,12 +452,7 @@ Singleton {
         notifObject.customActions = [];
         notifObject.internalActionPayload = ({});
         notifObject._qsFilePath = "";
-        // Destroy on the next event-loop turn: Repeater releases pooled
-        // delegates deferred, and binding re-evaluation against a wrapper
-        // destroyed in this same tick logs "assign [undefined]" per property
-        // and races in-flight image requests. The fields are already cleared
-        // above, so those reads land on empty strings instead.
-        Qt.callLater(() => notifObject.destroy());
+        notifObject.destroy(root.rowExitDuration);
     }
     
     onListChanged: {

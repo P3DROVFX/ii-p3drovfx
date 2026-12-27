@@ -19,8 +19,8 @@ StyledListView { // Scrollable window
     property real zoom: popup ? (Config.options.notifications.zoomPercent / 100) : 1.0
     dismissToLeft: popup && (Config.options.notifications.position ?? "top_right").endsWith("left")
     useSlideInAnimation: popup
-    // The sidebar has its own entrance choreography (NotificationGroup's
-    // entrance properties); every ListView transition stays off there.
+    // Panel rows animate their own height on removal. Let the view place
+    // siblings on each frame, even when several sections disappear together.
     //
     // The popup owns its motion in the delegate instead (NotificationGroup): a
     // vertical slide in from the nearest screen edge, and every later shift
@@ -79,6 +79,42 @@ StyledListView { // Scrollable window
 
         width: ListView.view.width // https://doc.qt.io/qt-6/qml-qtquick-listview.html
         height: implicitHeight
+        clip: ListView.delayRemove
+        enabled: !ListView.delayRemove
+
+        // Adding a notification while reading the panel is independent of
+        // the optional stagger when the whole dashboard opens.
+        ListView.onAdd: {
+            if (!root.popup && !isHeader && root.visible)
+                item?.startEntrance(true);
+        }
+
+        ListView.onRemove: {
+            if (root.popup || Appearance.reducedMotion || !root.visible)
+                return;
+            ListView.delayRemove = true;
+            closeRow.start();
+        }
+
+        ParallelAnimation {
+            id: closeRow
+            NumberAnimation {
+                target: rowDelegate
+                property: "opacity"
+                to: 0
+                duration: Math.round(150 * Appearance.animMultiplier)
+                easing.type: Easing.OutQuad
+            }
+            NumberAnimation {
+                target: rowDelegate
+                property: "height"
+                to: 0
+                duration: Notifications.rowExitDuration
+                easing.type: Easing.InOutQuad
+            }
+            onFinished: rowDelegate.ListView.delayRemove = false
+        }
+
         z: root.popup ? (100 - Math.max(0, index)) : 1
         sourceComponent: isHeader ? sectionHeaderComponent : groupComponent
 
@@ -215,12 +251,12 @@ StyledListView { // Scrollable window
                 readonly property var currentGroup: root.popup
                     ? Notifications.popupGroupsByAppName[rowDelegate.modelData]
                     : (rowDelegate.modelData?.group ?? Notifications.sectionGroupsByKey[rowDelegate.modelData?.key])
-                // A popup row stays alive through its exit slide after the group left the
+                // A removed row stays alive through its exit after the group left the
                 // model; keep drawing the last group instead of collapsing to an empty card.
                 property var lastGroup: null
                 onCurrentGroupChanged: if (currentGroup) lastGroup = currentGroup
                 Component.onCompleted: lastGroup = currentGroup ?? null
-                notificationGroup: currentGroup ?? (root.popup ? lastGroup : null)
+                notificationGroup: currentGroup ?? lastGroup
                 entranceTrigger: root.entranceTrigger
                 entranceAnimationsEnabled: root.entranceAnimationsEnabled
                 globalIndex: rowDelegate.index

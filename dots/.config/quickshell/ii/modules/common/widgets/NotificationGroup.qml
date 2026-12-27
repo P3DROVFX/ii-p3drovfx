@@ -34,57 +34,33 @@ MouseArea { // Notification group area
     property int rowIndex: -1
     readonly property int effectiveRowIndex: rowIndex >= 0 ? rowIndex : (typeof index === "number" ? index : 0)
 
-    // Entrance animation properties
-    property real _entranceOpacity: 0
-    property real _entranceScale: 0.65
-    property real _entranceTranslateY: 50
-    // A popup is born done: its entrance is the slide, and starting at false made
-    // the card fade in from 0 through background's opacity Behavior.
-    property bool _entranceDone: popup
+    property real entranceProgress: 1
 
     function finishEntrance() {
         entranceAnim.stop();
-        _entranceDone = true;
-        _entranceOpacity = 1;
-        _entranceScale = 1;
-        _entranceTranslateY = 0;
+        entranceProgress = 1;
     }
 
-    function startEntrance() {
-        _entranceDone = false;
-        _entranceOpacity = 0;
-        _entranceScale = 0.65;
-        _entranceTranslateY = 50;
-        Qt.callLater(function() {
-            if (root.popup || root.entranceAnimationsEnabled)
-                entranceAnim.start();
-        });
-    }
-
-    onEntranceTriggerChanged: {
-        if (popup)
+    function startEntrance(added = false) {
+        if (popup || Appearance.reducedMotion || (!added && (!entranceAnimationsEnabled || entranceTrigger < 0))) {
+            finishEntrance();
             return;
-        if (entranceAnimationsEnabled)
-            root.startEntrance();
-        else
-            root.finishEntrance();
+        }
+        entranceAnim.stagger = !added;
+        entranceAnim.restart();
     }
 
+    onEntranceTriggerChanged: startEntrance()
     onEntranceAnimationsEnabledChanged: {
-        if (!popup && !entranceAnimationsEnabled)
-            root.finishEntrance();
+        if (!entranceAnimationsEnabled)
+            finishEntrance();
     }
 
     Component.onCompleted: {
-        if (popup) {
-            // The popup's motion is the slide below; the fade/scale/+50 px entrance
-            // is the sidebar's (its +50 px pushed a card into the next one's slot).
-            root.finishEntrance();
-            root.beginPopupEntrance();
-        } else if (entranceAnimationsEnabled && entranceTrigger >= 0)
-            root.startEntrance();
+        if (popup)
+            beginPopupEntrance();
         else
-            root.finishEntrance();
+            startEntrance();
     }
 
     // ── Popup motion ──
@@ -120,6 +96,7 @@ MouseArea { // Notification group area
 
     // Newer groups sit on top, so a card entering below slides in from behind them.
     z: popup ? 100 - Math.max(0, effectiveRowIndex) : 1
+    opacity: entranceProgress
     transform: Translate { y: root.popupOffsetY }
 
     function beginPopupEntrance() {
@@ -189,31 +166,19 @@ MouseArea { // Notification group area
 
     SequentialAnimation {
         id: entranceAnim
+        property bool stagger: true
+        PropertyAction { target: root; property: "entranceProgress"; value: 0 }
         PauseAnimation {
-            duration: Math.round(Appearance.animation.elementMove.duration
-                * (0.35 + Math.min(Math.max(root.globalIndex, 0), 15) * 0.15))
+            duration: entranceAnim.stagger ? Math.round(Math.min(Math.max(root.globalIndex, 0), 6) * 26 * Appearance.animMultiplier) : 0
         }
-        ParallelAnimation {
-            NumberAnimation {
-                target: root; property: "_entranceOpacity"; from: 0; to: 1
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-            }
-            NumberAnimation {
-                target: root; property: "_entranceScale"; from: 0.65; to: 1
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-            }
-            NumberAnimation {
-                target: root; property: "_entranceTranslateY"; from: 50; to: 0
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-            }
+        NumberAnimation {
+            target: root
+            property: "entranceProgress"
+            from: 0
+            to: 1
+            duration: Math.round(320 * Appearance.animMultiplier)
+            easing.type: Easing.OutQuad
         }
-        PropertyAction { target: root; property: "_entranceDone"; value: true }
     }
 
     onExpandedChanged: {
@@ -248,12 +213,6 @@ MouseArea { // Notification group area
     }
     property real padding: 10 * zoom
     implicitHeight: background.implicitHeight
-    // Always layout scale 1.0. The popup used to be born at 0.65 and an OutBack
-    // Behavior grew it to 1 the moment its entrance finished, which read as a
-    // scale-in under the slide; in the sidebar a transient scale lets the next
-    // group paint over this one.
-    scale: 1.0
-
     property real dragConfirmThreshold: 70 // Drag further to discard notification
     property real dismissOvershoot: 20 // Account for gaps and bouncy animations
     property var qmlParent: root?.parent?.parent // There's something between this and the parent ListView
@@ -263,6 +222,8 @@ MouseArea { // Notification group area
     property real xOffset: dragIndexDiff == 0 ? parentDragDistance : Math.abs(parentDragDistance) > dragConfirmThreshold ? 0 : dragIndexDiff == 1 ? (parentDragDistance * 0.3) : dragIndexDiff == 2 ? (parentDragDistance * 0.1) : 0
 
     function destroyWithAnimation(left = undefined) {
+        if (destroyAnimation.running)
+            return;
         if (left === undefined) {
             const pos = Config?.options.notifications.position ?? "top_right";
             if (pos.endsWith("left"))
@@ -297,6 +258,7 @@ MouseArea { // Notification group area
             });
     }
 
+    readonly property int dismissDuration: Appearance.reducedMotion ? 0 : Math.round(210 * Appearance.animMultiplier)
     SequentialAnimation { // Drag finish animation
         id: destroyAnimation
         property bool left: true
@@ -307,17 +269,17 @@ MouseArea { // Notification group area
                 target: background.anchors
                 property: "leftMargin"
                 to: (root.width + root.dismissOvershoot) * (destroyAnimation.left ? -1 : 1)
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                duration: root.popup ? Appearance.animation.elementMove.duration : root.dismissDuration
+                easing.type: root.popup ? Appearance.animation.elementMove.type : Easing.InOutQuad
+                easing.bezierCurve: root.popup ? Appearance.animation.elementMove.bezierCurve : []
             }
             NumberAnimation {
                 target: background
                 property: "opacity"
                 to: 0.0
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                duration: root.popup ? Appearance.animation.elementMove.duration : root.dismissDuration
+                easing.type: root.popup ? Appearance.animation.elementMove.type : Easing.InOutQuad
+                easing.bezierCurve: root.popup ? Appearance.animation.elementMove.bezierCurve : []
             }
         }
         onFinished: () => {
@@ -386,18 +348,14 @@ MouseArea { // Notification group area
         anchors.leftMargin: root.xOffset
 
         opacity: {
-            if (!root._entranceDone) return root._entranceOpacity;
             if (!dragManager.dragging)
                 return 1.0;
             var u = root.width > 0 ? Math.min(1.0, Math.abs(root.xOffset) / root.width) : 0.0;
             return (1.0 - u * u * u) * (1.0 - u * u * u);
         }
-        scale: 1.0
-        // Fix: translateY only for popup. In sidebar the +50px shift pushed the card
-        // into the next item's ListView slot causing visible overlap.
-        transform: Translate {
-            y: (root._entranceDone || !root.popup) ? 0 : root._entranceTranslateY
-        }
+        // Keep the transformed card inside its slot as it settles.
+        transformOrigin: Item.Bottom
+        scale: 0.94 + 0.06 * root.entranceProgress
 
         Behavior on opacity {
             enabled: !entranceAnim.running

@@ -30,9 +30,12 @@ Item { // Notification item area
     property var dragIndexDiff: Math.abs(parentDragIndex - index)
     property real xOffset: dragIndexDiff == 0 ? parentDragDistance : Math.abs(parentDragDistance) > dragConfirmThreshold ? 0 : dragIndexDiff == 1 ? (parentDragDistance * 0.3) : dragIndexDiff == 2 ? (parentDragDistance * 0.1) : 0
 
-    implicitHeight: background.implicitHeight
+    property real remainingHeight: 1
+    implicitHeight: background.implicitHeight * remainingHeight
 
     function destroyWithAnimation(left = undefined) {
+        if (destroyAnimation.running)
+            return;
         if (left === undefined) {
             const pos = Config?.options.notifications.position ?? "top_right";
             if (pos.endsWith("left"))
@@ -53,6 +56,7 @@ Item { // Notification item area
         destroyAnimation.running = true;
     }
 
+    readonly property int dismissDuration: Appearance.reducedMotion ? 0 : Math.round(210 * Appearance.animMultiplier)
     SequentialAnimation { // Drag finish animation
         id: destroyAnimation
         property bool left: true
@@ -63,18 +67,27 @@ Item { // Notification item area
                 target: background.anchors
                 property: "leftMargin"
                 to: (root.width + root.dismissOvershoot) * (destroyAnimation.left ? -1 : 1)
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                duration: root.popup ? Appearance.animation.elementMove.duration : root.dismissDuration
+                easing.type: root.popup ? Appearance.animation.elementMove.type : Easing.InOutQuad
+                easing.bezierCurve: root.popup ? Appearance.animation.elementMove.bezierCurve : []
             }
             NumberAnimation {
                 target: background
                 property: "opacity"
                 to: 0.0
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                duration: root.popup ? Appearance.animation.elementMove.duration : root.dismissDuration
+                easing.type: root.popup ? Appearance.animation.elementMove.type : Easing.InOutQuad
+                easing.bezierCurve: root.popup ? Appearance.animation.elementMove.bezierCurve : []
             }
+        }
+        // An expanded stack uses a Column, so close the individual slot
+        // before the Repeater releases it. ListView handles whole groups.
+        NumberAnimation {
+            target: root
+            property: "remainingHeight"
+            to: !root.popup && root.expanded && !root.onlyNotification ? 0 : 1
+            duration: !root.popup && root.expanded && !root.onlyNotification ? root.dismissDuration : 0
+            easing.type: Easing.InOutQuad
         }
         onFinished: () => {
             Notifications.discardNotification(notificationObject.notificationId);

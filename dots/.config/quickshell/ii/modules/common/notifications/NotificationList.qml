@@ -22,7 +22,7 @@ Item {
     /// Icon and label scale inside that row, so a taller row is not three small buttons
     /// floating in it.
     property real statusContentScale: 1
-    readonly property bool entranceAnimationsEnabled: Config.options.sidebar.dashboardEntranceAnimations
+    readonly property bool entranceAnimationsEnabled: Config.options.sidebar.dashboardEntranceAnimations && !Appearance.reducedMotion
     property real _entranceScale: 1
     property bool _entranceDone: true
     readonly property real listStatusSpacing: 5
@@ -100,7 +100,14 @@ Item {
                 PauseAnimation { duration: Math.round(Appearance.animation.elementMove.duration * 0.25) }
                 ParallelAnimation {
                     SidebarGroupAnimation { target: root; property: "_entranceScale"; from: 0.94; to: 1; animationSpec: Appearance.animation.elementMove }
-                    SidebarGroupAnimation { target: statusRow; property: "_entranceOpacity"; from: 0; to: 1; animationSpec: Appearance.animation.elementMove }
+                    NumberAnimation {
+                        target: statusRow
+                        property: "_entranceOpacity"
+                        from: 0
+                        to: 1
+                        duration: Appearance.animation.elementMove.duration
+                        easing.type: Easing.InOutQuad
+                    }
                     SidebarGroupAnimation { target: statusRow; property: "_leftTranslateX"; from: -40; to: 0; animationSpec: Appearance.animation.elementMove }
                     SidebarGroupAnimation { target: statusRow; property: "_rightTranslateX"; from: 40; to: 0; animationSpec: Appearance.animation.elementMove }
                 }
@@ -175,6 +182,25 @@ Item {
         PagePlaceholder {
             anchors.fill: parent
             shown: Notifications.list.length === 0
+            animateVisibility: false
+            property real reveal: shown ? 1 : 0
+            opacity: reveal * (statusRow._entranceDone ? 1 : statusRow._entranceOpacity)
+            scale: 0.88 + 0.12 * opacity
+
+            // The placeholder also derives its rotation and vertical offset
+            // from opacity. Drive all three with one interruptible curve.
+            Behavior on reveal {
+                id: revealBehavior
+                enabled: !Appearance.reducedMotion
+                SequentialAnimation {
+                    PauseAnimation { duration: revealBehavior.targetValue === 1 ? Math.round(120 * Appearance.animMultiplier) : 0 }
+                    NumberAnimation {
+                        duration: Math.round((revealBehavior.targetValue === 1 ? 360 : 140) * Appearance.animMultiplier)
+                        easing.type: Easing.InOutQuad
+                    }
+                }
+            }
+
             fitToParent: true
             sizeScale: root.placeholderScale
             icon: "notifications_active"
