@@ -37,5 +37,6 @@ available. The Qt tests use a fake transport and require no running shell.
 QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/mix
 node tests/mix_controls.cjs
 python3 -m unittest test_mix_integration test_sources
+python3 test_mix_reorder.py
 OPENBLAS_NUM_THREADS=1 python3 test_mix_backend.py
 ```

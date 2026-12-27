@@ -39,8 +39,10 @@ from mix_cache import AudioCache
 from mix_presets import (
     beatmatch_ramp_curve,
     beatmatch_ramp_integral,
+    build_curves_from_macro,
     clamp,
     clamp_bars,
+    default_fx_curve,
     default_transition,
     effective_bpm_with_multiplier,
     evaluate_transition,
@@ -4048,18 +4050,54 @@ class DualDeckEngine:
             pos += sub
         return blk
 
+    @staticmethod
+    def resolve_live_mix_override(base_cfg: dict[str, Any], preset_override: str) -> dict[str, Any]:
+        """Materialize a live 'Join with' preset override with full volume/EQ/filter/FX/bars curves."""
+        raw = str(preset_override or "").strip().lower()
+        if not raw or raw == "auto":
+            return base_cfg
+        macro = build_curves_from_macro(raw)
+        curves = dict(macro["curves"])
+        patched = dict(base_cfg)
+        patched["schema_version"] = 2
+        patched["mode"] = "custom"
+        patched["preset_name"] = macro["preset_name"]
+        patched["bars"] = macro["bars"]
+        patched["beatmatch_mode"] = macro["beatmatch_mode"]
+        patched["bypass"] = macro["bypass"]
+        patched["loop_a_beats"] = macro["loop_a_beats"]
+        patched["loop_b_beats"] = macro["loop_b_beats"]
+        patched["soft_entry_beats"] = macro["soft_entry_beats"]
+        patched["volume_preset"] = macro["volume_preset"]
+        patched["eq_preset"] = macro["eq_preset"]
+        patched["filter_preset"] = macro["filter_preset"]
+        patched["fx_a"] = dict(macro["fx_a"])
+        patched["fx_b"] = dict(macro["fx_b"])
+        patched["fx_a_2"] = dict(macro["fx_a_2"])
+        patched["fx_b_2"] = dict(macro["fx_b_2"])
+        # "vinyl_brake" / "brake" live override actually brakes Deck A down to a stop before Deck B drops in.
+        if raw in ("vinyl_brake", "brake"):
+            patched["preset_name"] = "vinyl_brake"
+            patched["bars"] = 1
+            patched["beatmatch_mode"] = "off"
+            patched["fx_a"] = {"type": "vinyl_brake", "subdivision": 0.75}
+            patched["volume_preset"] = "custom"
+            curves["vol_a"] = [[0.0, 1.0], [0.94, 1.0], [1.0, 0.0]]
+            curves["vol_b"] = [[0.0, 0.0], [0.90, 0.0], [1.0, 1.0]]
+            curves["fx_a"] = [[0.0, 0.0], [0.05, 0.0], [0.08, 1.0], [1.0, 1.0]]
+        patched["curves"] = curves
+        return migrate_transition(patched) or base_cfg
+
     def _activate_transition_locked(self, next_idx: int) -> list[dict]:
         """Enter transition at exact t = 0.0 without resetting Deck A or pre-warmed Deck B stretcher."""
         self._in_transition = True
         self._trans_cfg = self._transition_for(self._current_index, next_idx, self._meta_a, self._meta_b)
         preset_overridden = False
         if self._mix_now_requested and self._mix_now_preset:
-            patched = dict(self._trans_cfg)
-            patched["mode"] = "custom"
-            patched["preset_name"] = self._mix_now_preset
-            patched["schema_version"] = 1
-            self._trans_cfg = migrate_transition(patched) or self._trans_cfg
-            preset_overridden = True
+            raw_preset = str(self._mix_now_preset).strip().lower()
+            if raw_preset and raw_preset != "auto":
+                self._trans_cfg = self.resolve_live_mix_override(self._trans_cfg, raw_preset)
+                preset_overridden = True
         self._mix_now_requested = False
         self._mix_now_preset = None
 

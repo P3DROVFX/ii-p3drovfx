@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
@@ -57,6 +58,7 @@ def export_mixed_audio(
     target_dir: str | None = None,
     fmt: str = "mp3",
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel=None,
 ) -> dict[str, Any]:
     """Render all tracks + DJ transitions continuously to an MP3 or WAV file."""
     if not tracks:
@@ -72,7 +74,7 @@ def export_mixed_audio(
         dest = folder / f"ii-djset-{slug}.{fmt}"
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dest = dest.with_name(f".{dest.stem}.{os.getpid()}.part.{fmt}")
+    tmp_dest = dest.with_name(f".{dest.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.part.{fmt}")
 
     tr_map: dict[str, dict[str, Any]] = {}
     for t in transitions or []:
@@ -80,7 +82,12 @@ def export_mixed_audio(
         if mig:
             tr_map[f"{mig['from_track_id']}->{mig['to_track_id']}"] = mig
 
+    def _check_cancel() -> None:
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError("cancelled")
+
     def _emit(pct: float, idx: int, stage: str) -> None:
+        _check_cancel()
         if on_progress:
             try:
                 on_progress({
@@ -156,6 +163,7 @@ def export_mixed_audio(
             # 1. Solo Deck A up to exact audible out_start_sec (or full EOF on last track / Sin mix)
             last_solo_spd = 1.0
             while not src_a.eof:
+                _check_cancel()
                 spd = 1.0
                 if post_ramp_active:
                     u = clamp(post_ramp_elapsed / float(max(1, post_ramp_total)), 0.0, 1.0)
@@ -192,6 +200,7 @@ def export_mixed_audio(
             if (not has_next or bypass_tr) and src_a.eof:
                 drain = int(round(dsp_a.stretcher_latency_sec * SAMPLE_RATE))
                 while drain > 0:
+                    _check_cancel()
                     step = min(BLOCK_SIZE, drain)
                     blk = np.empty((step, CHANNELS), dtype=np.float32)
                     pos = 0
@@ -209,7 +218,9 @@ def export_mixed_audio(
                 break
 
             # 2. Dual-Deck transition Deck A -> Deck B (or direct clean handoff for Sin mix / 0 bars)
+            _check_cancel()
             path_b = cache.ensure(vid_b, tracks[idx + 1].get("localPath") or tracks[idx + 1].get("path"), timeout=90.0)
+            _check_cancel()
             if bypass_tr:
                 src_b = StreamDeckSource(path_b, start_sec=0.0, rate=SAMPLE_RATE)
                 src_b.prebuffer(min_sec=0.3, timeout=3.0)
@@ -263,6 +274,7 @@ def export_mixed_audio(
 
                     elapsed = 0
                     while elapsed < total_t and not (src_a.eof and src_b.eof):
+                        _check_cancel()
                         step_n = min(BLOCK_SIZE, total_t - elapsed)
                         mixed, _va, _vb, _ra = DualDeckEngine.render_transition_block(
                             dsp_a, dsp_b, src_a.read, src_b.read,
@@ -293,11 +305,13 @@ def export_mixed_audio(
             dsp_b.reset(initial_gain=0.0)
             meta_a = meta_b
 
+        _check_cancel()
         enc.stdin.close()
         enc.wait(timeout=60)
         if enc.returncode != 0 or not tmp_dest.is_file():
             err = (enc.stderr.read() if enc.stderr else b"").decode("utf-8", errors="replace")[:160]
             raise RuntimeError(f"ffmpeg_export_failed:{err or enc.returncode}")
+        _check_cancel()
         os.replace(tmp_dest, dest)
         _emit(100.0, len(tracks), "done")
         return {
@@ -308,6 +322,12 @@ def export_mixed_audio(
             "bytes": dest.stat().st_size,
         }
     except Exception:
+        try:
+            if enc.poll() is None:
+                enc.kill()
+                enc.wait(timeout=2.0)
+        except Exception:
+            pass
         tmp_dest.unlink(missing_ok=True)
         raise
     finally:
@@ -318,7 +338,22 @@ def export_mixed_audio(
         dsp_a.close()
         dsp_b.close()
         try:
+            if enc.stdin and not enc.stdin.closed:
+                enc.stdin.close()
+        except Exception:
+            pass
+        try:
             if enc.poll() is None:
                 enc.terminate()
+                try:
+                    enc.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    enc.kill()
+                    enc.wait(timeout=1.5)
+        except Exception:
+            pass
+        try:
+            if enc.stderr and not enc.stderr.closed:
+                enc.stderr.close()
         except Exception:
             pass

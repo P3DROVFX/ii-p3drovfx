@@ -189,6 +189,8 @@ class MixDaemon:
         )
         self._reorder_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mix-order")
         self._cancel_order = threading.Event()
+        self._export_cancels: dict[Any, threading.Event] = {}
+        self._export_lock = threading.Lock()
         self._io_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="mix-rpc")
 
     def _on_worker_event(self, ev: dict[str, Any]) -> None:
@@ -251,11 +253,21 @@ class MixDaemon:
             self._cancel_order.set()
             return {"ok": True}
 
+        if op == "cancelExport":
+            job_id = req.get("jobId")
+            with self._export_lock:
+                if job_id is not None and job_id in self._export_cancels:
+                    self._export_cancels[job_id].set()
+                elif job_id is None and hasattr(self, "_cancel_export"):
+                    self._cancel_export.set()
+            return {"ok": True}
+
         if op == "previewSmartReorder":
             pid = str(req.get("playlistId") or "")
             tracks = req.get("tracks") or []
             anchor_id = str(req.get("anchorVideoId") or "") or None
             multi_start = bool(req.get("multiStart", True))
+            goal = str(req.get("goal") or "smooth")
             existing = req.get("existingTransitions")
             if existing is None and pid:
                 existing = self.playlist_store.load(pid).get("transitions") or []
@@ -271,7 +283,8 @@ class MixDaemon:
                 if full:
                     amap[vid] = full
             return compute_smart_reorder(
-                tracks, amap, existing_transitions=existing, anchor_video_id=anchor_id, multi_start=multi_start, cancel=cancel
+                tracks, amap, existing_transitions=existing, anchor_video_id=anchor_id,
+                multi_start=multi_start, cancel=cancel, goal=goal,
             )
 
         if op == "recomputeAutoMix":
@@ -493,18 +506,26 @@ class MixDaemon:
 
         if op == "exportAudioSet":
             pid = str(req.get("playlistId") or "mix")
-            return export_mixed_audio(
-                playlist_id=pid,
-                title=str(req.get("title") or pid),
-                tracks=req.get("tracks") or [],
-                transitions=req.get("transitions") or [],
-                cache=self.cache,
-                analyzer=self.analyzer,
-                target_path=req.get("targetPath"),
-                target_dir=req.get("targetDir"),
-                fmt=str(req.get("format") or "mp3"),
-                on_progress=lambda event: self.emit({**event, "jobId": req.get("jobId")}),
-            )
+            job_id = req.get("jobId")
+            try:
+                return export_mixed_audio(
+                    playlist_id=pid,
+                    title=str(req.get("title") or pid),
+                    tracks=req.get("tracks") or [],
+                    transitions=req.get("transitions") or [],
+                    cache=self.cache,
+                    analyzer=self.analyzer,
+                    target_path=req.get("targetPath"),
+                    target_dir=req.get("targetDir"),
+                    fmt=str(req.get("format") or "mp3"),
+                    on_progress=lambda event: self.emit({**event, "jobId": job_id}),
+                    cancel=req.get("_cancel_export"),
+                )
+            finally:
+                if job_id is not None:
+                    with self._export_lock:
+                        if self._export_cancels.get(job_id) is req.get("_cancel_export"):
+                            self._export_cancels.pop(job_id, None)
 
         if op == "loadPlaylistMix":
             pid = str(req.get("playlistId") or "")
@@ -560,6 +581,16 @@ class MixDaemon:
         if op == "previewSmartReorder":
             self._cancel_order.set()
             self._cancel_order = req["_cancel"] = threading.Event()
+        if op == "exportAudioSet":
+            ev = threading.Event()
+            job_id = req.get("jobId")
+            with self._export_lock:
+                prev = getattr(self, "_cancel_export", None)
+                if prev is not None:
+                    prev.set()
+                self._cancel_export = req["_cancel_export"] = ev
+                if job_id is not None:
+                    self._export_cancels[job_id] = ev
         async_ops = {"sampleCurves", "recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
 
         def _exec() -> None:

@@ -150,6 +150,54 @@ class MixerIntegration(unittest.TestCase):
         self.assertCountEqual(result["videoIds"], meta.keys())
         self.assertEqual(result["videoIds"][0], "7")
 
+    def test_live_mix_override_matches_catalog_and_brakes(self):
+        import numpy as np
+        from mix_dsp import DualDeckEngine, SpecialFXUnit, SAMPLE_RATE, SUB_BLOCK
+        from mix_presets import build_curves_from_macro, default_transition
+
+        base = default_transition("track_a", "track_b")
+        # Every catalog macro style in the "Join with" strip resolves to its exact catalog spec.
+        for name in ("club_overlap", "drop_build", "echo_out", "rise", "blend"):
+            expected = build_curves_from_macro(name)
+            got = DualDeckEngine.resolve_live_mix_override(base, name)
+            self.assertEqual(got["preset_name"], expected["preset_name"], name)
+            self.assertEqual(got["bars"], expected["bars"], name)
+            self.assertEqual(got["beatmatch_mode"], expected["beatmatch_mode"], name)
+            self.assertEqual(got["volume_preset"], expected["volume_preset"], name)
+            self.assertEqual(got["eq_preset"], expected["eq_preset"], name)
+            self.assertEqual(got["fx_a"]["type"], expected["fx_a"]["type"], name)
+            self.assertEqual(got["curves"]["filter_a"], expected["curves"]["filter_a"], name)
+            self.assertEqual(got["curves"]["filter_b"], expected["curves"]["filter_b"], name)
+            self.assertEqual(got["curves"]["vol_a"], expected["curves"]["vol_a"], name)
+            self.assertEqual(got["curves"]["vol_b"], expected["curves"]["vol_b"], name)
+            if name == "echo_out":
+                self.assertEqual(got["fx_a"]["type"], "echo")
+            if name == "drop_build":
+                self.assertEqual(got["fx_a"]["type"], "flanger")
+                self.assertGreater(max(pt[1] for pt in got["curves"]["filter_a"]), 0.9)
+
+        # "auto" leaves the pair's base transition untouched.
+        self.assertIs(DualDeckEngine.resolve_live_mix_override(base, "auto"), base)
+
+        # "vinyl_brake" / "brake" resolves to real vinyl_brake FX and decelerates audio energy to silence.
+        vb = DualDeckEngine.resolve_live_mix_override(base, "vinyl_brake")
+        self.assertEqual(vb["preset_name"], "custom")
+        self.assertEqual(vb["fx_a"]["type"], "vinyl_brake")
+        self.assertEqual(vb["bars"], 1)
+        self.assertEqual(vb["beatmatch_mode"], "off")
+        self.assertGreaterEqual(vb["curves"]["vol_a"][1][1], 0.99)
+        fx = SpecialFXUnit(SAMPLE_RATE)
+        t = np.arange(SAMPLE_RATE, dtype=np.float32) / SAMPLE_RATE
+        tone = np.column_stack([0.5 * np.sin(2 * np.pi * 440.0 * t)] * 2).astype(np.float32)
+        outs = [
+            fx.process(tone[i:i + SUB_BLOCK], "vinyl_brake", 1.0, 0.75, 124.0, auto_brake_timing=True)
+            for i in range(0, SAMPLE_RATE, SUB_BLOCK)
+        ]
+        y = np.vstack(outs)
+        rms_start = float(np.sqrt(np.mean(y[:int(0.10 * SAMPLE_RATE)] ** 2)))
+        rms_end = float(np.sqrt(np.mean(y[int(0.86 * SAMPLE_RATE):int(0.98 * SAMPLE_RATE)] ** 2)))
+        self.assertLess(rms_end, rms_start * 0.45, f"vinyl_brake did not brake: {rms_start:.3f} -> {rms_end:.3f}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ import math
 import os
 import re
 import shutil
+import time
 from typing import Any
 
 TRANSITION_SCHEMA_VERSION = 2
@@ -1448,6 +1449,49 @@ def pair_reorder_cost(meta_a: dict[str, Any] | None, meta_b: dict[str, Any] | No
     return 1.0 * bpm_diff + 6.0 * c_dist + 8.0 * abs(e_out - e_in)
 
 
+def _fast_camelot_dist(a: tuple[int, int] | None, b: tuple[int, int] | None) -> int:
+    if a is None or b is None:
+        return 2
+    na, la = a
+    nb, lb = b
+    if na == nb and la == lb:
+        return 0
+    if na == nb:
+        return 1
+    diff = abs(na - nb)
+    wheel = min(diff, 12 - diff)
+    return wheel if la == lb else wheel + 1
+
+
+def _parse_cam_fast(cam: Any) -> tuple[int, int] | None:
+    if not cam:
+        return None
+    s = str(cam).strip().upper()
+    if len(s) < 2 or s[-1] not in ("A", "B"):
+        return None
+    try:
+        n = int(s[:-1])
+    except ValueError:
+        return None
+    if 1 <= n <= 12:
+        return (n, 0 if s[-1] == "A" else 1)
+    return None
+
+
+def _fold_bpm_to_ref(bpm: float, ref_bpm: float) -> float:
+    if bpm <= 0.0 or ref_bpm <= 0.0:
+        return bpm
+    best = bpm
+    best_dist = abs(math.log2(bpm / ref_bpm))
+    for mult in (0.5, 2.0):
+        cand = bpm * mult
+        d = abs(math.log2(cand / ref_bpm))
+        if d < best_dist:
+            best_dist = d
+            best = cand
+    return best
+
+
 def compute_smart_reorder(
     tracks: list[dict[str, Any]],
     analyses_map: dict[str, dict[str, Any]],
@@ -1455,13 +1499,18 @@ def compute_smart_reorder(
     anchor_video_id: str | None = None,
     multi_start: bool = True,
     cancel=None,
+    goal: str = "smooth",
 ) -> dict[str, Any]:
-    """Phase 4 Smart Reorder:
-    1. Build directed cost matrix Cost(i, j).
-    2. Run Nearest-Neighbor from anchor track (or multi-start across all analyzed tracks).
-    3. Use bounded directed 2-opt for small sets and a tempo window for large ones.
-    4. Preserve all consecutive 'custom'/'none' transitions and recompute only new/'auto' pairs.
+    """Phase 4 Smart Reorder with goals (smooth, rise, wave, harmonic, cooldown).
+    Glues consecutive user-adjusted transitions into indivisible blocks so they
+    always stay together across every goal (including pairs with unanalysed tracks).
+    When multi_start=False and anchor_video_id is given, the anchor is placed first
+    (cutting only the glued link before the anchor, if any).
     """
+    eff_goal = str(goal or "smooth").strip().lower()
+    if eff_goal not in {"smooth", "rise", "wave", "harmonic", "cooldown"}:
+        eff_goal = "smooth"
+
     n = len(tracks)
     orig_ids = [str(t.get("videoId") or "") for t in tracks]
     if n <= 2:
@@ -1470,35 +1519,30 @@ def compute_smart_reorder(
             "videoIds": orig_ids,
             "analyzedCount": sum(1 for vid in orig_ids if float((analyses_map.get(vid) or {}).get("bpm") or 0) > 0),
             "transitions": new_trs,
+            "goal": eff_goal,
             "stats": {
                 "beforeCost": 0.0, "afterCost": 0.0, "costReductionPct": 0.0,
-                "avgBpmJump": 0.0, "harmonicPairs": 0, "totalPairs": max(0, n - 1),
-                "preservedCustomCount": preserved,
+                "beforeAvgBpmJump": 0.0, "avgBpmJump": 0.0,
+                "beforeHarmonicPairs": 0, "harmonicPairs": 0, "totalPairs": max(0, n - 1),
+                "preservedCustomCount": preserved, "goal": eff_goal,
             },
         }
 
-    analyzed_idxs: list[int] = []
-    unanalyzed_idxs: list[int] = []
-    metas: list[dict[str, Any] | None] = []
-    for i, vid in enumerate(orig_ids):
-        m = analyses_map.get(vid)
-        metas.append(m)
-        if m and float(m.get("bpm") or 0.0) > 0.0:
-            analyzed_idxs.append(i)
-        else:
-            unanalyzed_idxs.append(i)
-
-    m_cnt = len(analyzed_idxs)
+    metas: list[dict[str, Any] | None] = [analyses_map.get(vid) for vid in orig_ids]
+    analyzed_flags = [bool(m and float(m.get("bpm") or 0.0) > 0.0) for m in metas]
+    m_cnt = sum(1 for f in analyzed_flags if f)
     if m_cnt <= 2:
         new_trs, preserved = recompute_auto_transitions(orig_ids, existing_transitions, analyses_map)
         return {
             "videoIds": orig_ids,
             "analyzedCount": m_cnt,
             "transitions": new_trs,
+            "goal": eff_goal,
             "stats": {
                 "beforeCost": 0.0, "afterCost": 0.0, "costReductionPct": 0.0,
-                "avgBpmJump": 0.0, "harmonicPairs": 0, "totalPairs": max(0, n - 1),
-                "preservedCustomCount": preserved,
+                "beforeAvgBpmJump": 0.0, "avgBpmJump": 0.0,
+                "beforeHarmonicPairs": 0, "harmonicPairs": 0, "totalPairs": max(0, n - 1),
+                "preservedCustomCount": preserved, "goal": eff_goal,
             },
         }
 
@@ -1506,97 +1550,386 @@ def compute_smart_reorder(
         if cancel is not None and cancel.is_set():
             raise RuntimeError("superseded")
 
-    def cost(a, b):
-        return pair_reorder_cost(metas[analyzed_idxs[a]], metas[analyzed_idxs[b]])
+    # Identify adjusted consecutive pairs to glue into indivisible blocks.
+    custom_pairs: set[tuple[str, str]] = set()
+    for t in existing_transitions or []:
+        if not isinstance(t, dict):
+            continue
+        fid = str(t.get("from_track_id") or t.get("fromVideoId") or "")
+        tid = str(t.get("to_track_id") or t.get("toVideoId") or "")
+        mode = str(t.get("mode") or "").lower()
+        if fid and tid and mode == "custom" and t.get("bypass") is not True:
+            custom_pairs.add((fid, tid))
 
-    # Bound memory on large libraries. Evaluate a rolling set of nearby
-    # tempos instead of allocating an N x N matrix for thousands of songs.
-    def large_order(first):
-        remaining = sorted((i for i in range(m_cnt) if i != first),
-                           key=lambda i: float(metas[analyzed_idxs[i]]["bpm"]), reverse=True)
-        path = [first]
-        while remaining:
-            check_cancel()
-            candidates = range(max(0, len(remaining) - 32), len(remaining))
-            best = min(candidates, key=lambda i: cost(path[-1], remaining[i]))
-            path.append(remaining.pop(best))
-        return path
-
-    def refine(first):
-        remaining = set(range(m_cnt))
-        remaining.remove(first)
-        path = [first]
-        while remaining:
-            nxt = min(remaining, key=matrix[path[-1]].__getitem__)
-            path.append(nxt)
-            remaining.remove(nxt)
-        # Directed 2-opt. Include the cost of reversing internal edges.
-        for _ in range(12):
-            check_cancel()
-            best = -1e-6
-            reversal = None
-            for left in range(0 if multi_start else 1, m_cnt - 1):
-                internal = 0.0
-                a = path[left]
-                for right in range(left + 1, m_cnt):
-                    prev, b = path[right - 1], path[right]
-                    internal += matrix[b][prev] - matrix[prev][b]
-                    delta = internal
-                    if left:
-                        row = matrix[path[left - 1]]
-                        delta += row[b] - row[a]
-                    if right + 1 < m_cnt:
-                        following = path[right + 1]
-                        delta += matrix[a][following] - matrix[b][following]
-                    if delta < best:
-                        best, reversal = delta, (left, right + 1)
-            if reversal is None:
+    # Build glued chains across ALL indices (analysed or not) so adjusted pairs never tear apart.
+    # If multi_start=False and anchor_video_id is given, cut only the link BEFORE the anchor.
+    lock_anchor = bool(anchor_video_id and not multi_start and anchor_video_id in orig_ids)
+    blocks: list[list[int]] = []
+    unanalyzed_blocks: list[list[int]] = []
+    i = 0
+    while i < n:
+        chain = [i]
+        while i + 1 < n and (orig_ids[i], orig_ids[i + 1]) in custom_pairs:
+            if lock_anchor and orig_ids[i + 1] == anchor_video_id:
                 break
-            lo, hi = reversal
-            path[lo:hi] = reversed(path[lo:hi])
-        return path
+            i += 1
+            chain.append(i)
+        has_analyzed = any(analyzed_flags[idx] for idx in chain)
+        has_anchor = lock_anchor and any(orig_ids[idx] == anchor_video_id for idx in chain)
+        if has_analyzed or has_anchor:
+            blocks.append(chain)
+        else:
+            unanalyzed_blocks.append(chain)
+        i += 1
 
-    # Locate anchor sub-index if provided
-    anchor_sub = 0
+    b_cnt = len(blocks)
+
+    # Reference BPM (median of analysed tracks) for half/double folding.
+    bpms_sorted = sorted(float(metas[k]["bpm"]) for k in range(n) if analyzed_flags[k])
+    ref_bpm = bpms_sorted[len(bpms_sorted) // 2]
+
+    folded_bpm: list[float] = [
+        _fold_bpm_to_ref(float(metas[k]["bpm"]), ref_bpm) if analyzed_flags[k] else 0.0
+        for k in range(n)
+    ]
+    raw_e: list[float] = [
+        clamp(float(metas[k].get("energyAvg") if metas[k] and metas[k].get("energyAvg") is not None else 0.5), 0.0, 1.0)
+        for k in range(n)
+    ]
+    fb_vals = [folded_bpm[k] for k in range(n) if analyzed_flags[k]]
+    fb_min, fb_max = min(fb_vals), max(fb_vals)
+    fb_span = fb_max - fb_min
+    e_vals = [raw_e[k] for k in range(n) if analyzed_flags[k]]
+    e_min, e_max = min(e_vals), max(e_vals)
+    e_span = e_max - e_min
+
+    track_intensity: list[float] = [0.5] * n
+    for k in range(n):
+        if analyzed_flags[k]:
+            bn = (folded_bpm[k] - fb_min) / fb_span if fb_span > 1e-6 else 0.5
+            en = (raw_e[k] - e_min) / e_span if e_span > 1e-6 else raw_e[k]
+            track_intensity[k] = clamp(0.5 * bn + 0.5 * en, 0.0, 1.0)
+
+    # Precompute fast per-block arrays.
+    blk_bpm_in: list[float] = []
+    blk_bpm_out: list[float] = []
+    blk_cam_in: list[tuple[int, int] | None] = []
+    blk_cam_out: list[tuple[int, int] | None] = []
+    blk_e_in: list[float] = []
+    blk_e_out: list[float] = []
+    blk_int: list[float] = []
+    blk_fold_bpm: list[float] = []
+
+    for blk in blocks:
+        m_in = metas[blk[0]]
+        m_out = metas[blk[-1]]
+        blk_bpm_in.append(float(m_in.get("bpm") or 0.0) if m_in else 0.0)
+        blk_bpm_out.append(float(m_out.get("bpm") or 0.0) if m_out else 0.0)
+        blk_cam_in.append(_parse_cam_fast(m_in.get("camelot")) if m_in else None)
+        blk_cam_out.append(_parse_cam_fast(m_out.get("camelot")) if m_out else None)
+        blk_e_in.append(float(m_in.get("energyIn") if m_in and m_in.get("energyIn") is not None else raw_e[blk[0]]))
+        blk_e_out.append(float(m_out.get("energyOut") if m_out and m_out.get("energyOut") is not None else raw_e[blk[-1]]))
+        ana_in_blk = [k for k in blk if analyzed_flags[k]]
+        if ana_in_blk:
+            blk_int.append(sum(track_intensity[k] for k in ana_in_blk) / len(ana_in_blk))
+            blk_fold_bpm.append(sum(folded_bpm[k] for k in ana_in_blk) / len(ana_in_blk))
+        else:
+            blk_int.append(0.5)
+            blk_fold_bpm.append(ref_bpm)
+
+    # Goal weights and target curve over position.
+    shaped = eff_goal in {"rise", "cooldown", "wave"}
+    if eff_goal == "harmonic":
+        w_bpm, w_key, w_e, w_target = 0.6, 18.0, 4.0, 0.0
+    elif eff_goal == "rise":
+        w_bpm, w_key, w_e, w_target = 0.45, 3.0, 0.0, 200.0
+    elif eff_goal == "cooldown":
+        w_bpm, w_key, w_e, w_target = 0.45, 3.0, 0.0, 200.0
+    elif eff_goal == "wave":
+        w_bpm, w_key, w_e, w_target = 0.30, 2.5, 0.0, 260.0
+    else:  # smooth
+        w_bpm, w_key, w_e, w_target = 1.0, 6.0, 8.0, 0.0
+
+    def edge_cost(ba: int, bb: int) -> float:
+        bpm_a = blk_bpm_out[ba]
+        bpm_b = blk_bpm_in[bb]
+        if bpm_a > 0.0 and bpm_b > 0.0:
+            bpm_diff = min(abs(bpm_a - bpm_b), abs(bpm_a - 2.0 * bpm_b), abs(bpm_a - 0.5 * bpm_b))
+        else:
+            bpm_diff = 12.0
+        cd = _fast_camelot_dist(blk_cam_out[ba], blk_cam_in[bb])
+        if w_e > 0.0:
+            return w_bpm * bpm_diff + w_key * cd + w_e * abs(blk_e_out[ba] - blk_e_in[bb])
+        return w_bpm * bpm_diff + w_key * cd
+
+    targets: list[float] = []
+    if shaped and b_cnt > 0:
+        denom = float(max(1, b_cnt - 1))
+        crests = 2 if b_cnt < 30 else (3 if b_cnt < 100 else 4)
+        for p in range(b_cnt):
+            u = p / denom
+            if eff_goal == "rise":
+                targets.append(u)
+            elif eff_goal == "cooldown":
+                targets.append(1.0 - u)
+            else:  # wave
+                targets.append(0.5 - 0.5 * math.cos(2.0 * math.pi * crests * u))
+
+    def pos_cost(b: int, p: int) -> float:
+        d = blk_int[b] - targets[p]
+        return w_target * d * d
+
+    # Anchor block (contains anchor_video_id if specified).
+    anchor_blk = 0
     if anchor_video_id:
-        for sub_i, orig_i in enumerate(analyzed_idxs):
-            if orig_ids[orig_i] == anchor_video_id:
-                anchor_sub = sub_i
+        for bi, blk in enumerate(blocks):
+            if any(orig_ids[idx] == anchor_video_id for idx in blk):
+                anchor_blk = bi
+                break
+
+    start_pos = 1 if lock_anchor else 0
+    deadline = time.monotonic() + (0.65 if b_cnt <= 400 else 2.2)
+
+    check_cancel()
+    if b_cnt <= 1:
+        path = list(range(b_cnt))
+    elif shaped:
+        # 1. Construct initial order by matching intensity-sorted blocks to target-sorted positions.
+        assignable_blks = [b for b in range(b_cnt) if not (lock_anchor and b == anchor_blk)]
+        assignable_blks.sort(key=lambda b: (blk_int[b], b))
+        assignable_pos = list(range(start_pos, b_cnt))
+        assignable_pos.sort(key=lambda p: (targets[p], p))
+
+        path = [0] * b_cnt
+        if lock_anchor:
+            path[0] = anchor_blk
+        for b, p in zip(assignable_blks, assignable_pos):
+            path[p] = b
+
+        # 2. Local improvement (bounded-window swap + short relocate + short 2-opt) minimizing
+        #    sum(pos_cost(path[p], p)) + sum(edge_cost(path[p], path[p+1])).
+        win = b_cnt if b_cnt <= 28 else (16 if b_cnt <= 350 else 10)
+
+        def seg_cost(p_lo: int, p_hi: int) -> float:
+            """Total position + incident edge cost for indices in [p_lo, p_hi] inclusive."""
+            c = 0.0
+            for p in range(p_lo, p_hi + 1):
+                c += pos_cost(path[p], p)
+            e_lo = max(0, p_lo - 1)
+            e_hi = min(b_cnt - 2, p_hi)
+            for p in range(e_lo, e_hi + 1):
+                c += edge_cost(path[p], path[p + 1])
+            return c
+
+        max_passes = 24 if b_cnt <= 120 else 8
+        for _ in range(max_passes):
+            check_cancel()
+            if time.monotonic() >= deadline:
+                break
+            improved = False
+            # Swap pass
+            for p in range(start_pos, b_cnt - 1):
+                if (p & 31) == 0:
+                    check_cancel()
+                    if time.monotonic() >= deadline:
+                        break
+                q_hi = min(b_cnt, p + win + 1)
+                bp = path[p]
+                for q in range(p + 1, q_hi):
+                    bq = path[q]
+                    old_p = pos_cost(bp, p) + pos_cost(bq, q)
+                    new_p = pos_cost(bq, p) + pos_cost(bp, q)
+                    if q == p + 1:
+                        old_e = edge_cost(bp, bq)
+                        new_e = edge_cost(bq, bp)
+                        if p > 0:
+                            old_e += edge_cost(path[p - 1], bp)
+                            new_e += edge_cost(path[p - 1], bq)
+                        if q + 1 < b_cnt:
+                            old_e += edge_cost(bq, path[q + 1])
+                            new_e += edge_cost(bp, path[q + 1])
+                    else:
+                        old_e = edge_cost(bp, path[p + 1]) + edge_cost(path[q - 1], bq)
+                        new_e = edge_cost(bq, path[p + 1]) + edge_cost(path[q - 1], bp)
+                        if p > 0:
+                            old_e += edge_cost(path[p - 1], bp)
+                            new_e += edge_cost(path[p - 1], bq)
+                        if q + 1 < b_cnt:
+                            old_e += edge_cost(bq, path[q + 1])
+                            new_e += edge_cost(bp, path[q + 1])
+                    if (new_p + new_e) < (old_p + old_e) - 1e-6:
+                        path[p], path[q] = bq, bp
+                        bp = bq
+                        improved = True
+            # Short 2-opt reversal pass (reverses small windows when beneficial for key/BPM flow)
+            rev_win = min(8, win)
+            for p in range(start_pos, b_cnt - 2):
+                if (p & 31) == 0:
+                    check_cancel()
+                    if time.monotonic() >= deadline:
+                        break
+                q_hi = min(b_cnt - 1, p + rev_win)
+                for q in range(p + 2, q_hi + 1):
+                    old_c = seg_cost(p, q)
+                    path[p:q + 1] = path[p:q + 1][::-1]
+                    new_c = seg_cost(p, q)
+                    if new_c < old_c - 1e-6:
+                        improved = True
+                        break
+                    path[p:q + 1] = path[p:q + 1][::-1]
+            if not improved:
+                break
+    else:
+        # Unshaped goals: smooth and harmonic.
+        # 1. Greedy nearest-neighbor construction (same algorithm for every size).
+        def build_nn(first: int) -> list[int]:
+            remaining = [k for k in range(b_cnt) if k != first]
+            # Deterministic order for candidate scanning / tie-breaking.
+            p_out = [first]
+            while remaining:
+                check_cancel()
+                cur = p_out[-1]
+                best_idx = 0
+                best_val = edge_cost(cur, remaining[0])
+                for r_i in range(1, len(remaining)):
+                    val = edge_cost(cur, remaining[r_i])
+                    if val < best_val:
+                        best_val = val
+                        best_idx = r_i
+                p_out.append(remaining.pop(best_idx))
+            return p_out
+
+        def total_edge_cost(p_seq: list[int]) -> float:
+            return sum(edge_cost(p_seq[k], p_seq[k + 1]) for k in range(len(p_seq) - 1))
+
+        if lock_anchor:
+            path = build_nn(anchor_blk)
+        elif b_cnt <= 80:
+            step_s = max(1, (b_cnt + 5) // 6)
+            starts = sorted({anchor_blk, *range(0, b_cnt, step_s)})
+            path = min((build_nn(s) for s in starts), key=total_edge_cost)
+        else:
+            path = build_nn(anchor_blk)
+
+        # 2. Local improvement: directed 2-opt (bounded window for huge sets, full for <= 160) + relocate.
+        def _path_edge_slice(p_seq: list[int], lo: int, hi: int) -> float:
+            s = 0.0
+            for k in range(lo, hi):
+                s += edge_cost(p_seq[k], p_seq[k + 1])
+            return s
+
+        opt_win = b_cnt if b_cnt <= 160 else (40 if b_cnt <= 400 else 18)
+        max_passes = 16 if b_cnt <= 160 else 8
+        for _ in range(max_passes):
+            check_cancel()
+            if time.monotonic() >= deadline:
+                break
+            improved = False
+            # Directed 2-opt
+            for left in range(start_pos, b_cnt - 1):
+                if (left & 31) == 0:
+                    check_cancel()
+                    if time.monotonic() >= deadline:
+                        break
+                right_hi = min(b_cnt, left + opt_win)
+                a = path[left]
+                internal_old = 0.0
+                internal_new = 0.0
+                best_delta = -1e-6
+                best_r = -1
+                prev = a
+                for right in range(left + 1, right_hi):
+                    b = path[right]
+                    internal_old += edge_cost(prev, b)
+                    internal_new += edge_cost(b, prev)
+                    delta = internal_new - internal_old
+                    if left > 0:
+                        pl = path[left - 1]
+                        delta += edge_cost(pl, b) - edge_cost(pl, a)
+                    if right + 1 < b_cnt:
+                        pr = path[right + 1]
+                        delta += edge_cost(a, pr) - edge_cost(b, pr)
+                    if delta < best_delta:
+                        best_delta = delta
+                        best_r = right
+                    prev = b
+                if best_r != -1:
+                    path[left:best_r + 1] = path[left:best_r + 1][::-1]
+                    improved = True
+            # Relocate single block to a better nearby position
+            rel_win = min(16, opt_win)
+            for p in range(start_pos, b_cnt):
+                if (p & 31) == 0:
+                    check_cancel()
+                    if time.monotonic() >= deadline:
+                        break
+                blk_id = path[p]
+                rm_delta = 0.0
+                if p > 0:
+                    rm_delta -= edge_cost(path[p - 1], blk_id)
+                if p + 1 < b_cnt:
+                    rm_delta -= edge_cost(blk_id, path[p + 1])
+                if p > 0 and p + 1 < b_cnt:
+                    rm_delta += edge_cost(path[p - 1], path[p + 1])
+                q_lo = max(start_pos, p - rel_win)
+                q_hi = min(b_cnt - 1, p + rel_win)
+                best_delta = -1e-6
+                best_q = -1
+                for q in range(q_lo, q_hi + 1):
+                    if q == p:
+                        continue
+                    # Position in list after removing p:
+                    # inserting at q means between left_n and right_n
+                    if q < p:
+                        ins_delta = 0.0
+                        if q > 0:
+                            ins_delta += edge_cost(path[q - 1], blk_id) - edge_cost(path[q - 1], path[q])
+                        ins_delta += edge_cost(blk_id, path[q])
+                    else:
+                        ins_delta = edge_cost(path[q], blk_id)
+                        if q + 1 < b_cnt:
+                            ins_delta += edge_cost(blk_id, path[q + 1]) - edge_cost(path[q], path[q + 1])
+                    d = rm_delta + ins_delta
+                    if d < best_delta:
+                        best_delta = d
+                        best_q = q
+                if best_q != -1:
+                    val = path.pop(p)
+                    path.insert(best_q, val)
+                    improved = True
+            if not improved:
                 break
 
     check_cancel()
-    if m_cnt > 160:
-        best_sub = large_order(anchor_sub)
-    else:
-        matrix = []
-        for a in range(m_cnt):
-            check_cancel()
-            matrix.append([0.0 if a == b else cost(a, b) for b in range(m_cnt)])
-        starts = {anchor_sub}
-        if multi_start:
-            starts.update(range(0, m_cnt, max(1, (m_cnt + 7) // 8)))
-        best_sub = min((refine(i) for i in sorted(starts)),
-                       key=lambda path: sum(matrix[a][b] for a, b in zip(path, path[1:])))
-    check_cancel()
-    final_indices = [analyzed_idxs[k] for k in best_sub] + unanalyzed_idxs
-    out_ids = [orig_ids[i] for i in final_indices]
+    final_indices: list[int] = []
+    for bk in path:
+        final_indices.extend(blocks[bk])
+    for ub in unanalyzed_blocks:
+        final_indices.extend(ub)
+    out_ids = [orig_ids[k] for k in final_indices]
 
-    before_cost = sum(pair_reorder_cost(metas[i], metas[i + 1]) for i in range(n - 1))
-    after_cost = sum(pair_reorder_cost(metas[final_indices[i]], metas[final_indices[i + 1]]) for i in range(n - 1))
-    red_pct = round(max(0.0, (before_cost - after_cost) / max(before_cost, 1e-6)) * 100.0, 1) if before_cost > 0 else 0.0
+    def _pair_stats(indices: list[int]) -> tuple[float, float, int, int]:
+        total_cost = 0.0
+        bpm_sum = 0.0
+        bpm_pairs = 0
+        harm_pairs = 0
+        for idx in range(len(indices) - 1):
+            ma = metas[indices[idx]]
+            mb = metas[indices[idx + 1]]
+            total_cost += pair_reorder_cost(ma, mb)
+            if ma and mb and float(ma.get("bpm") or 0) > 0 and float(mb.get("bpm") or 0) > 0:
+                ba, bb = float(ma["bpm"]), float(mb["bpm"])
+                bpm_sum += min(abs(ba - bb), abs(ba - 2.0 * bb), abs(ba - 0.5 * bb))
+                bpm_pairs += 1
+                if camelot_distance(ma.get("camelot"), mb.get("camelot")) <= 1:
+                    harm_pairs += 1
+        avg_bpm = round(bpm_sum / bpm_pairs, 1) if bpm_pairs > 0 else 0.0
+        return total_cost, avg_bpm, harm_pairs, bpm_pairs
 
-    bpm_sum = 0.0
-    bpm_pairs = 0
-    harm_pairs = 0
-    for i in range(n - 1):
-        ma = metas[final_indices[i]]
-        mb = metas[final_indices[i + 1]]
-        if ma and mb and float(ma.get("bpm") or 0) > 0 and float(mb.get("bpm") or 0) > 0:
-            ba, bb = float(ma["bpm"]), float(mb["bpm"])
-            bpm_sum += min(abs(ba - bb), abs(ba - 2.0 * bb), abs(ba - 0.5 * bb))
-            bpm_pairs += 1
-            if camelot_distance(ma.get("camelot"), mb.get("camelot")) <= 1:
-                harm_pairs += 1
+    before_cost, before_avg_bpm, before_harm, total_pairs = _pair_stats(list(range(n)))
+    after_cost, after_avg_bpm, after_harm, _ = _pair_stats(final_indices)
+    # Negative when the chosen shape costs more than the current order: the page says so.
+    red_pct = round(max(-9.99, (before_cost - after_cost) / max(before_cost, 1e-6)) * 100.0, 1) if before_cost > 0 else 0.0
 
     new_trs, preserved_custom = recompute_auto_transitions(out_ids, existing_transitions, analyses_map, cancel)
 
@@ -1604,14 +1937,18 @@ def compute_smart_reorder(
         "videoIds": out_ids,
         "analyzedCount": m_cnt,
         "transitions": new_trs,
+        "goal": eff_goal,
         "stats": {
             "beforeCost": round(before_cost, 2),
             "afterCost": round(after_cost, 2),
             "costReductionPct": red_pct,
-            "avgBpmJump": round(bpm_sum / bpm_pairs, 1) if bpm_pairs > 0 else 0.0,
-            "harmonicPairs": harm_pairs,
-            "totalPairs": bpm_pairs,
+            "beforeAvgBpmJump": before_avg_bpm,
+            "avgBpmJump": after_avg_bpm,
+            "beforeHarmonicPairs": before_harm,
+            "harmonicPairs": after_harm,
+            "totalPairs": total_pairs,
             "preservedCustomCount": preserved_custom,
+            "goal": eff_goal,
         },
     }
 
