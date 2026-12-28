@@ -270,6 +270,7 @@ MixEditorDeckCard 1.0 mix/editor/MixEditorDeckCard.qml
 MixEditorHelpCard 1.0 mix/editor/MixEditorHelpCard.qml
 MixEditorWaveLayer 1.0 mix/editor/MixEditorWaveLayer.qml
 MixEditorCurveLayer 1.0 mix/editor/MixEditorCurveLayer.qml
+MixEditorCurvesBehind 1.0 mix/editor/MixEditorCurvesBehind.qml
 MixEditorStage 1.0 mix/editor/MixEditorStage.qml
 MixEditorTools 1.0 mix/editor/panels/MixEditorTools.qml
 MixEditorPanel 1.0 mix/editor/panels/MixEditorPanel.qml

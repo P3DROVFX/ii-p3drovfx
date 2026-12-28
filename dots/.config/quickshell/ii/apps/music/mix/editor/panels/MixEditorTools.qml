@@ -98,6 +98,16 @@ Item {
                                     filled: MusicStyle.mixIconFilled
                                     color: tabBtn.active ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer
                                     anchors.verticalCenter: parent.verticalCenter
+                                    // The colour of its curve behind the others.
+                                    Rectangle {
+                                        visible: MusicStore.mixCurvesBehind && !tabBtn.active && tabBtn.index > 0
+                                        x: parent.width - 5
+                                        y: -3
+                                        width: 8
+                                        height: 8
+                                        radius: 4
+                                        color: MusicStyle.mixCurveColor(String(tabBtn.modelData.id), MusicStyle.colOnSecondaryContainer)
+                                    }
                                 }
 
                                 MusicText {

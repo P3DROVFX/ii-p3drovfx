@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
+import qs.services
 import qs.music
 import "../../MusicMixLogic.js" as MixLogic
 
@@ -37,17 +38,13 @@ Item {
     }
 
     function _sampleCurve(pts, closeToBase): var {
-        if (!Array.isArray(pts) || pts.length < 2) return [];
-        const steps = Math.max(48, Math.min(260, Math.round(root.overlapW / 3)));
-        const out = [];
-        const baseY = root.yForV(root.hasCenterBase ? 0.5 : 0.0);
-        if (closeToBase) out.push(Qt.point(root.xForT(0), baseY));
-        for (let i = 0; i <= steps; i++) {
-            const t = i / steps;
-            const v = MixLogic.evalCurve(pts, t, root.defaultInterp, root.hasCenterBase ? 0.5 : 0.0);
-            out.push(Qt.point(root.xForT(t), root.yForV(v)));
+        const line = MixLogic.curveLine(pts, root.defaultInterp, Math.max(48, Math.min(260, Math.round(root.overlapW / 3))));
+        const out = line.map(p => Qt.point(root.xForT(p[0]), root.yForV(p[1])));
+        if (closeToBase && out.length > 0) {
+            const baseY = root.yForV(root.hasCenterBase ? 0.5 : 0.0);
+            out.unshift(Qt.point(root.xForT(0), baseY));
+            out.push(Qt.point(root.xForT(1), baseY));
         }
-        if (closeToBase) out.push(Qt.point(root.xForT(1), baseY));
         return out;
     }
 
@@ -192,7 +189,10 @@ Item {
             text: {
                 if (!bubble.gpt) return "";
                 const v = Number(bubble.gpt[1]);
-                if (root.tool === "filter") return MixLogic.djFilterReadout(v).label;
+                if (root.tool === "filter") {
+                    const at = MixLogic.djFilterReadout(v);
+                    return Translation.tr(at.name) + (at.value ? " · " + at.value : "");
+                }
                 if (root.tool === "eq") {
                     const db = Math.round((v * 2 - 1) * 12);
                     return (db > 0 ? "+" : "") + db + " dB";

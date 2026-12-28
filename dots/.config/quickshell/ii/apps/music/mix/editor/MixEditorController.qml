@@ -153,7 +153,11 @@ QtObject {
     }
 
     function _syncSegmentModeFromDraft(): void {
-        const m = String(root.draft?.curves?.vol_interp || "");
+        // What the curve being edited is made of; one of several kinds keeps the last choice.
+        const key = root.activeCurveKey(root.curveTarget !== "B");
+        const pts = root.curvePointsFor(key);
+        const kinds = new Set(pts.slice(0, -1).map(p => String(p[2] || root.curveInterpFor(key)).replace("cosine", "smooth")));
+        const m = kinds.size === 1 ? [...kinds][0] : "";
         if (m === "linear" || m === "step" || m === "smooth") root.segmentMode = m;
     }
 
@@ -178,6 +182,7 @@ QtObject {
         if (["waves", "volume", "eq", "filter", "fx"].indexOf(id) < 0) return;
         if (root.tool === id) return;
         root.tool = id;
+        root._syncSegmentModeFromDraft();
         root.hoveredNode = null;
         root.grabbedNode = null;
         root.viewChanged();
@@ -455,8 +460,13 @@ QtObject {
         return root.curvePointsFor(root.activeCurveKey(isDeckA));
     }
 
+    // Nodes that don't say how they go on: the engine reads vol_interp for the volume only.
+    function curveInterpFor(key: string): string {
+        return key.indexOf("vol_") === 0 ? String(root.draft?.curves?.vol_interp || "smooth") : "smooth";
+    }
+
     function activeCurveDefaultInterp(): string {
-        return String(root.draft?.curves?.vol_interp || "smooth");
+        return root.curveInterpFor(root.activeCurveKey(true));
     }
 
     function snapStepT(): real {
@@ -497,7 +507,9 @@ QtObject {
         return -1;
     }
 
-    function movePoint(isDeckA: bool, idx: int, rawT: real, rawY: real, recordUndo: bool, freeDrag: bool): void {
+    // Two nodes may share a moment, which makes a cut straight up or down: a node stops at its
+    // neighbour, and without a grid it is pulled there from `magnet` away.
+    function movePoint(isDeckA: bool, idx: int, rawT: real, rawY: real, recordUndo: bool, freeDrag: bool, magnet: real): void {
         if (!root.draft) return;
         const pts = MixLogic.deepClone(root.activeCurvePoints(isDeckA));
         if (idx < 0 || idx >= pts.length) return;
@@ -505,7 +517,12 @@ QtObject {
         let y = Math.max(0.0, Math.min(1.0, Number(rawY)));
         if (!freeDrag && (root.tool === "eq" || root.tool === "filter") && Math.abs(y - 0.5) < 0.04) y = 0.5;
         if (idx > 0 && idx < pts.length - 1) {
-            t = Math.max(Number(pts[idx - 1][0]) + 0.001, Math.min(Number(pts[idx + 1][0]) - 0.001, t));
+            const before = Number(pts[idx - 1][0]), after = Number(pts[idx + 1][0]);
+            if (!freeDrag && root.snapStepT() <= 0 && magnet > 0) {
+                if (t - before < magnet && t - before <= after - t) t = before;
+                else if (after - t < magnet) t = after;
+            }
+            t = Math.max(before, Math.min(after, t));
         }
         pts[idx][0] = Math.round(t * 10000) / 10000;
         pts[idx][1] = Math.round(y * 1000) / 1000;
@@ -525,7 +542,7 @@ QtObject {
         if (!root.draft || ["smooth", "linear", "step"].indexOf(newMode) < 0) return;
         root.segmentMode = newMode;
         const curves = Object.assign({}, root.draft.curves);
-        curves.vol_interp = newMode;
+        if (root.tool === "volume") curves.vol_interp = newMode;
         const apply = key => {
             const pts = MixLogic.deepClone(root.curvePointsFor(key));
             for (let i = 0; i < pts.length; i++) pts[i] = [pts[i][0], pts[i][1], newMode];

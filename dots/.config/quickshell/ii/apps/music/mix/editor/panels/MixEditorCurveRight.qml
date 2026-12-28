@@ -204,7 +204,7 @@ Rectangle {
                         MusicText {
                             id: allLbl
                             anchors.centerIn: parent
-                            text: Translation.tr("All bands")
+                            text: Translation.tr("All bars")
                             font.pixelSize: 14
                             font.weight: 650
                             color: root.ed?.isFullRange ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer

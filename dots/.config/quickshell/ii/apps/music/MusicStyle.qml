@@ -1076,6 +1076,12 @@ Singleton {
     readonly property color marqueeWell: ColorUtils.mix(root.marqueeBg, "#000000", 0.8)
     readonly property color marqueeWellHover: ColorUtils.mix(root.marqueeBg, "#000000", 0.7)
     readonly property color marqueeWellActive: ColorUtils.mix(root.marqueeBg, "#000000", 0.6)
+    // The curves of the mix editor, one hue per tool, light or dark enough for what `ink` is written on.
+    function mixCurveColor(kind: string, ink: color): color {
+        const hue = { volume: 0.56, eq: 0.12, filter: 0.9, fx: 0.4 }[kind] ?? 0.56;
+        return ink.hslLightness > 0.5 ? Qt.hsla(hue, 0.95, 0.7, 1) : Qt.hsla(hue, 0.9, 0.3, 1);
+    }
+
     // Relief Now Playing: one pair of colours from the cover, dark glass over the map, three font faces.
     // Between two songs the pair is halfway between their covers (ReliefTurn, while the page exists).
     property var reliefTurn: null

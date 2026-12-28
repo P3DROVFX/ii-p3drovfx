@@ -271,6 +271,36 @@ function evalCurve(points, t, defaultInterp, fallback) {
     return Math.max(0.0, Math.min(1.0, Number(points[points.length - 1][1])));
 }
 
+// The curve as a line to draw, [[t, y], ...]: straight parts have only their ends, so a step or
+// two nodes at the same moment are exactly vertical. `steps` is how many points a curved
+// stretch over the whole width would get.
+function curveLine(points, defaultInterp, steps) {
+    if (!Array.isArray(points) || points.length < 2) return [];
+    var defI = String(defaultInterp || "smooth");
+    var bent = function (seg) { return seg !== "linear" && seg !== "step"; };
+    var whole = defI === "cosine" && (_isCanonicalEqualPower(points, false) || _isCanonicalEqualPower(points, true));
+    var out = [];
+    if (Number(points[0][0]) > 0) out.push([0, Number(points[0][1])]);
+    for (var i = 0; i < points.length; i++) {
+        var t0 = Number(points[i][0]), y0 = Number(points[i][1]);
+        out.push([t0, whole ? evalCurve(points, t0, defI) : y0]);
+        if (i === points.length - 1) break;
+        var t1 = Number(points[i + 1][0]), y1 = Number(points[i + 1][1]);
+        if (t1 <= t0 + 1e-9 || (y0 === y1 && !whole)) continue;
+        var seg = points[i].length >= 3 && points[i][2] ? String(points[i][2]) : defI;
+        if (seg === "step") { out.push([t1, y0]); continue; }
+        if (!whole && !bent(seg)) continue;
+        var n = Math.max(4, Math.ceil((t1 - t0) * (steps || 200)));
+        for (var k = 1; k < n; k++) {
+            var t = t0 + (t1 - t0) * k / n;
+            out.push([t, evalCurve(whole ? points : [points[i], points[i + 1]], t, defI)]);
+        }
+    }
+    var last = points[points.length - 1];
+    if (Number(last[0]) < 1) out.push([1, Number(last[1])]);
+    return out;
+}
+
 // ── Phase 5 / Entrega B Curve Utilities & Range-Aware Pattern Generators ────
 
 function sortCurveStable(points, fallbackY) {
@@ -314,6 +344,8 @@ function _roundY(v) {
     return Math.round(Math.max(0.0, Math.min(1.0, v)) * 1000) / 1000;
 }
 
+// Nodes in order. Two of them may share a moment: that is a straight drop (or jump) from the
+// first to the second. Nodes closer than the gap are brought together.
 function _sanitizeAscendingGap(pts, minGap) {
     var gap = minGap || 0.0005;
     var sorted = sortCurveStable(pts, 0.5);
@@ -322,9 +354,15 @@ function _sanitizeAscendingGap(pts, minGap) {
     out[0][0] = 0.0;
     for (var i = 1; i < sorted.length - 1; i++) {
         var cur = sorted[i].slice();
-        var prevT = out[out.length - 1][0];
-        if (cur[0] <= prevT + gap * 0.5) continue;
+        var prev = out[out.length - 1];
         if (cur[0] >= 1.0 - gap * 0.5) continue;
+        if (cur[0] <= prev[0] + gap * 0.5) {
+            cur[0] = prev[0];
+            if (cur[1] === prev[1]) out[out.length - 1] = cur;
+            else if (out.length > 1 && out[out.length - 2][0] === prev[0]) out[out.length - 1] = cur;
+            else out.push(cur);
+            continue;
+        }
         cur[0] = _roundT(cur[0]);
         out.push(cur);
     }
@@ -544,17 +582,17 @@ function djFilterReadout(yVal) {
     var d = 2.0 * y - 1.0;
     var ad = Math.abs(d);
     if (ad <= 0.02 + 1e-6) {
-        return { mode: "bypass", hz: 0, label: "Centro · Bypass (0.50)" };
+        return { mode: "bypass", hz: 0, name: "Normal", value: "" };
     }
     function fmtHz(hz) {
         return hz >= 1000 ? ((hz / 1000).toFixed(1) + " kHz") : (hz + " Hz");
     }
     if (d < -0.02) {
         var hzLo = Math.round(20000.0 * Math.pow(120.0 / 20000.0, ad));
-        return { mode: "lpf", hz: hzLo, label: "Bajo el agua · " + fmtHz(hzLo) };
+        return { mode: "lpf", hz: hzLo, name: "Muffled", value: fmtHz(hzLo) };
     }
     var hzHi = Math.round(20.0 * Math.pow(7800.0 / 20.0, ad));
-    return { mode: "hpf", hz: hzHi, label: "Sin bajo · " + fmtHz(hzHi) };
+    return { mode: "hpf", hz: hzHi, name: "No bass", value: fmtHz(hzHi) };
 }
 
 function applyDjFilterLevel(bars, yVal, rangeStartBar, rangeEndBar, existingPts, defInterp) {

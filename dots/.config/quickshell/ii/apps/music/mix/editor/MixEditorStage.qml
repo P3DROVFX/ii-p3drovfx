@@ -69,6 +69,24 @@ Item {
         return [];
     }
 
+    // The curves of the other tools; the ones that do nothing stay out.
+    function curvesBehind(isA: bool): var {
+        void root.ed.draftVersion;
+        if (!root.ed.draft || root.ed.bars <= 0 || !MusicStore.mixCurvesBehind) return [];
+        const deck = isA ? "a" : "b", out = [];
+        const add = (kind, key, rest) => {
+            const points = root.ed.curvePointsFor(key);
+            if (rest < 0 || points.some(p => Math.abs(Number(p[1]) - rest) > 0.01))
+                out.push({ kind: kind, points: points, interp: root.ed.curveInterpFor(key) });
+        };
+        if (root.ed.tool !== "volume") add("volume", "vol_" + deck, -1);
+        if (root.ed.tool !== "eq") for (const band of ["low", "mid", "high"]) add("eq", deck + "_" + band, 0.5);
+        if (root.ed.tool !== "filter") add("filter", "filter_" + deck, 0.5);
+        if (root.ed.tool !== "fx") for (const slot of [0, 1])
+            if (String(root.ed.fxMeta(isA, slot).type || "none") !== "none") add("fx", "fx_" + deck + (slot ? "_2" : ""), 0);
+        return out;
+    }
+
     function xToT(vx: real): real {
         if (root.overlapW <= 1) return 0;
         return Math.max(0, Math.min(1, (vx - root.overlapStartX) / root.overlapW));
@@ -240,7 +258,15 @@ Item {
                         void root.ed.draftVersion;
                         return root.ed.curvePointsFor(lane.isDeckA ? "vol_a" : "vol_b");
                     }
-                    volInterp: root.ed.activeCurveDefaultInterp()
+                    volInterp: root.ed.curveInterpFor("vol_a")
+                }
+
+                MixEditorCurvesBehind {
+                    anchors.fill: parent
+                    curves: root.curvesBehind(lane.isDeckA)
+                    ink: lane.fg
+                    overlapStartX: root.overlapStartX
+                    overlapEndX: root.overlapEndX
                 }
 
                 // Curve layer (cross-fades on tool change)
@@ -396,7 +422,7 @@ Item {
                         }
                         if (lane.draggingNodeIdx >= 0) {
                             const free = (mouse.modifiers & Qt.ShiftModifier) !== 0;
-                            root.ed.movePoint(lane.isDeckA, lane.draggingNodeIdx, root.xToT(mouse.x), root.yToV(mouse.y), false, free);
+                            root.ed.movePoint(lane.isDeckA, lane.draggingNodeIdx, root.xToT(mouse.x), root.yToV(mouse.y), false, free, 7 / Math.max(1, root.overlapW));
                             return;
                         }
                         if (root.showCurve) {
@@ -451,6 +477,50 @@ Item {
         x: 0; y: 0
         width: parent.width
         height: root.laneH
+    }
+
+    // Beside the ruler, under the first deck: show the curves of the other tools too.
+    RippleButton {
+        id: behindBtn
+        readonly property bool on: MusicStore.mixCurvesBehind
+        visible: root.ed.bars > 0
+        y: root.laneH + 4
+        width: root.deckW
+        height: root.rulerH - 8
+        buttonRadius: height / 2
+        colBackground: behindBtn.on ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
+        colBackgroundHover: behindBtn.on ? MusicStyle.colPrimaryHover : MusicStyle.colSecondaryContainerHover
+        colRipple: behindBtn.on ? MusicStyle.colPrimaryActive : MusicStyle.colSecondaryContainerActive
+        activeFocusOnTab: true
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: behindLabel.text
+        Accessible.checked: behindBtn.on
+        onClicked: MusicStore.mixCurvesBehind = !MusicStore.mixCurvesBehind
+        contentItem: Item {
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+                MusicIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "stacked_line_chart"
+                    size: 18
+                    filled: MusicStyle.mixIconFilled
+                    color: behindLabel.color
+                }
+                MusicText {
+                    id: behindLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, root.deckW - 44)
+                    elide: Text.ElideRight
+                    text: Translation.tr("Other curves")
+                    font.pixelSize: 13
+                    font.weight: 650
+                    color: behindBtn.on ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer
+                }
+            }
+        }
+        MusicToolTip { visible: behindBtn.hovered; text: Translation.tr("Show the curves of the other tools behind this one") }
+        MusicFocusRing { target: behindBtn }
     }
 
     // Bar ruler between tracks (drag to select range)

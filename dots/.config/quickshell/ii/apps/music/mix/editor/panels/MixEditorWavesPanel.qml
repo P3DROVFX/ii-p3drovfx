@@ -375,12 +375,25 @@ GridLayout {
                         font.weight: 600
                         color: MusicStyle.colOnSurfaceVariant
                     }
-                    MusicText {
-                        text: root.fmtCue(root.ed?.inCueSec)
-                        font.pixelSize: 26
-                        font.features: MusicStyle.tabular
-                        axes: MusicStyle.axesMixCueValue
-                        color: MusicStyle.colOnSurface
+                    RowLayout {
+                        spacing: 8
+                        MusicText {
+                            // Before its start the song only waits: it still enters at 0:00.
+                            text: root.fmtCue(Math.max(0, root.ed?.inCueSec ?? 0))
+                            font.pixelSize: 26
+                            font.features: MusicStyle.tabular
+                            axes: MusicStyle.axesMixCueValue
+                            color: MusicStyle.colOnSurface
+                        }
+                        MusicText {
+                            Layout.alignment: Qt.AlignBaseline
+                            visible: (root.ed?.inCueSec ?? 0) <= -0.05
+                            text: Translation.tr("after %1 s").arg(MusicStyle.decimal((-(root.ed?.inCueSec ?? 0)).toFixed(1)))
+                            font.pixelSize: 14
+                            font.weight: 600
+                            font.features: MusicStyle.tabular
+                            color: MusicStyle.colSubtext
+                        }
                     }
                 }
 
