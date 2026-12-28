@@ -161,6 +161,9 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton
 
+                // Where the host scrolls the whole panel, a drag on a grid tile still moves
+                // the tile; the wheel, the gaps and the drawer scroll.
+                preventStealing: !root.target.isUnused && (root.target.panel?.tileDragsFirst ?? false)
                 onPressed: event => {
                     if (!root.isUnused && !editSurface.controller)
                         return;

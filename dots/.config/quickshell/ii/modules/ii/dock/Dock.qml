@@ -227,8 +227,10 @@ Scope {
                 readonly property real blurExtent: dockRoot.sizing.surfaceMargin + trayExtent
                     + (dockRoot.isFullWidthConcave ? dockRoot.concaveCornerRadius * 0.5 : 0)
 
+                readonly property real length: dock.isVertical ? dockRoot.sizing.dockHeight : dockRoot.sizing.dockWidth
+
                 function publish() {
-                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave, editInsetPublisher.revealed, editInsetPublisher.blurExtent);
+                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave, editInsetPublisher.revealed, editInsetPublisher.blurExtent, editInsetPublisher.length);
                 }
 
                 onSideChanged: publish()
@@ -238,6 +240,7 @@ Scope {
                 onConcaveChanged: publish()
                 onRevealedChanged: publish()
                 onBlurExtentChanged: publish()
+                onLengthChanged: publish()
                 Component.onCompleted: publish()
                 Component.onDestruction: GlobalStates.setDockInset(editInsetPublisher.screenName, "", 0)
             }
