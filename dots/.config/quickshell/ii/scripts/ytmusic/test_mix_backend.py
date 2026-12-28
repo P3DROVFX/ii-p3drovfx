@@ -994,9 +994,9 @@ def test_15_auto_decision_tree_and_vocal_clash_minimization() -> None:
     assert 78.0 <= auto_tr["out_start_sec"] < 80 and auto_tr["in_start_sec"] == 0
     assert auto_tr["auto_metrics"]["vocal_clash"] < 0.15, auto_tr["auto_metrics"]
     assert auto_tr["resolved_preset"] == "fade" and auto_tr["bars"] == 1
-    assert harmonic_compatibility_label("8A", "9A") == "Armónico"
-    assert harmonic_compatibility_label("8A", "10A") == "Cambio energía"
-    assert harmonic_compatibility_label("8A", "2B") == "Disonante"
+    assert harmonic_compatibility_label("8A", "9A") == "Harmonic"
+    assert harmonic_compatibility_label("8A", "10A") == "Energy shift"
+    assert harmonic_compatibility_label("8A", "2B") == "Clash"
     print("  OK (all 8 Auto decision branches + vocal-clash-minimizing cue selection verified)")
 
 

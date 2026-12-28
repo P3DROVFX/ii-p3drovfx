@@ -888,20 +888,20 @@ PRESET_CATALOG: dict[str, Any] = {
 PRESET_IDS = ("auto",) + tuple(ALL_MACRO_PRESETS.keys()) + ("custom",)
 
 PRESET_META: dict[str, dict[str, str]] = {
-    "auto":          {"label": "Auto",          "description": "Decisión inteligente según BPM, Camelot, energía y voces"},
-    "no_mix":        {"label": "Sin mix",       "description": "Desactiva la mezcla solo en este par: Pista A termina completa y pasa a Pista B normal"},
-    "club_overlap":  {"label": "Club Overlap",  "description": "Overlap largo con cambio de graves al centro y reverb sutil"},
-    "blend":         {"label": "Blend",         "description": "Overlap con mezcla suave de 3 bandas sin filtro"},
-    "rise":          {"label": "Rise",          "description": "Overlap con LPF de entrada, HPF de salida y cambio final de bajos"},
-    "afterglow":     {"label": "Afterglow",     "description": "Crossfade suave equal-power con cambio de graves al centro"},
-    "echo_out":      {"label": "Echo Out",      "description": "Eco 3/4 sincronizado al BPM con corte rápido de bajos"},
-    "drop_build":    {"label": "Drop Build",    "description": "Loop de 4 beats en A + HPF + flanger hacia el drop"},
-    "stutter_tease": {"label": "Stutter Tease", "description": "Chops rítmicos de volumen y zig-zag bipolar LPF↔HPF"},
-    "surge":         {"label": "Surge",         "description": "Entrada enérgica con eco 1/2 y barrido de ruido"},
-    "wave":          {"label": "Wave",          "description": "Ondulación de filtro LPF con reverb atmosférica"},
-    "melt":          {"label": "Melt",          "description": "Fusión larga de 16 compases con LPF profundo y reverb"},
-    "dissolve":      {"label": "Dissolve",      "description": "Disolución etérea HPF + reverb wash"},
-    "slam":          {"label": "Slam",          "description": "Corte seco de 1 compás con cola de eco 1/2"},
+    "auto":          {"label": "Auto",          "description": "Chosen from tempo, key, energy and vocals"},
+    "no_mix":        {"label": "No mix",       "description": "No mixing for this pair: A plays to its end and B follows"},
+    "club_overlap":  {"label": "Club Overlap",  "description": "Long overlap, bass swaps halfway, a touch of reverb"},
+    "blend":         {"label": "Blend",         "description": "Soft three-band blend, no filter"},
+    "rise":          {"label": "Rise",          "description": "B opens up while A thins out, bass swaps at the end"},
+    "afterglow":     {"label": "Afterglow",     "description": "Even crossfade, bass swaps halfway"},
+    "echo_out":      {"label": "Echo Out",      "description": "A leaves in an echo on the beat, bass cut fast"},
+    "drop_build":    {"label": "Drop Build",    "description": "A loops, thins out and builds up to the drop"},
+    "stutter_tease": {"label": "Stutter Tease", "description": "Chopped volume with a zigzagging filter"},
+    "surge":         {"label": "Surge",         "description": "Punchy entrance with echo and a noise sweep"},
+    "wave":          {"label": "Wave",          "description": "The filter sways, with airy reverb"},
+    "melt":          {"label": "Melt",          "description": "16 bars, A sinks into a deep filter and reverb"},
+    "dissolve":      {"label": "Dissolve",      "description": "A thins out and washes away in reverb"},
+    "slam":          {"label": "Slam",          "description": "One-bar cut with an echo tail"},
     "echo_drop":     {"label": "Echo Drop",     "description": "The song leaves in an echo and the next one hits on the beat"},
     "brake_drop":    {"label": "Vinyl Brake",   "description": "The record is stopped by hand and the next one starts"},
     "roll_drop":     {"label": "Beat Roll",     "description": "The beat repeats faster and faster until the next song drops"},
@@ -922,8 +922,8 @@ PRESET_META: dict[str, dict[str, str]] = {
     "snare_drop": {"label": "Snare Build", "description": "A snare roll builds up to the first beat of B"},
     "impact_drop": {"label": "Impact", "description": "A is cut, a deep hit lands and B takes over"},
     "swell_in": {"label": "Swell", "description": "A reversed cymbal swells into B"},
-    "fade":          {"label": "Fade",          "description": "Fundido equal-power clásico sin beatmatch"},
-    "no_transition": {"label": "Sin transición","description": "Corte limpio sin solapamiento"},
+    "fade":          {"label": "Fade",          "description": "Plain fade, no beat matching"},
+    "no_transition": {"label": "No transition","description": "Clean cut, no overlap"},
 }
 
 # Legacy aliases & exports for backwards compatibility with callers/tests
@@ -1495,15 +1495,15 @@ def compute_auto_transition(
 
 
 def harmonic_compatibility_label(code_a: str | None, code_b: str | None) -> str:
-    """Human-readable Spanish badge for harmonic compatibility (Phase 5 UI & Reorder Preview)."""
+    """Human-readable badge for harmonic compatibility (Phase 5 UI & Reorder Preview)."""
     if not parse_camelot(code_a) or not parse_camelot(code_b):
-        return "Sin clave"
+        return "Unknown key"
     d = camelot_distance(code_a, code_b)
     if d <= 1:
-        return "Armónico"
+        return "Harmonic"
     if d == 2:
-        return "Cambio energía"
-    return "Disonante"
+        return "Energy shift"
+    return "Clash"
 
 
 def recompute_auto_transitions(
