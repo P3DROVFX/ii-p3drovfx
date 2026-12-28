@@ -1687,6 +1687,7 @@ Singleton {
         root.editModeMonitor = root._editRequestedMonitor !== "" ? root._editRequestedMonitor
             : (Hyprland.focusedMonitor?.name ?? Quickshell.primaryScreen?.name ?? "");
         root._editRequestedMonitor = "";
+        root._editKnownWindows = new Set(Array.from(HyprlandData.windowList ?? []).map(w => w.address));
         // Panels covering the desktop being edited close, and stay closed: the
         // sidebar open handlers refuse them for the length of the mode.
         root.policiesPanelOpen = false;
@@ -1792,6 +1793,41 @@ Singleton {
 
         function onMonitorsChanged() {
             root._checkEditWorkspaceSwitched();
+        }
+    }
+
+    // The tablet's taskbar and app drawer stay in reach while editing, so an app can open
+    // under the mode's chrome. It ends the mode, and comes back with the user when the
+    // mode had parked the desktop on a workspace of its own. Dialogs the mode itself
+    // opens (a picture for a widget) are not apps, and neither is what was already open.
+    property var _editKnownWindows: null
+    readonly property var _editDialogClasses: /^(xdg-desktop-portal.*|zenity|kdialog|org\.kde\.kdialog)$/i
+
+    function _checkEditWindowOpened() {
+        if (!root.editMode || root._editKeepWorkspace || !PanelFamily.isTablet)
+            return;
+        const windows = Array.from(HyprlandData.windowList ?? []);
+        const known = root._editKnownWindows;
+        root._editKnownWindows = new Set(windows.map(w => w.address));
+        if (known === null)
+            return;
+        const ws = HyprlandData.monitors.find(m => m.name === root.editModeMonitor)?.activeWorkspace?.id;
+        const opened = windows.find(w => !known.has(w.address) && !w.pinned && w.workspace?.id === ws
+            && !root._editDialogClasses.test(w.class ?? "")
+            && !(w.class === "org.quickshell" && (w.title ?? "").startsWith("File Chooser")));
+        if (!opened)
+            return;
+        if (root._editSavedWorkspace !== 0 && ws === root._editTempWorkspace)
+            Quickshell.execDetached(["hyprctl", "dispatch",
+                `hl.dsp.window.move({ workspace = ${root._editSavedWorkspace}, follow = false, window = "address:${opened.address}" })`]);
+        root.editMode = false;
+    }
+
+    Connections {
+        target: HyprlandData
+        enabled: root.editMode && PanelFamily.isTablet
+        function onWindowListChanged() {
+            root._checkEditWindowOpened();
         }
     }
 
