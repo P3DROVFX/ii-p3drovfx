@@ -253,6 +253,12 @@ ApplicationWindow {
                 if (MusicIntegrations.busy) return;
                 if (++win.settleTicks < 2) return;
                 if (!win.checkLastFmError("lastfm_not_configured", "key", "info", true)) return;
+                // Once mpris-scrobbler is found, the missing-keys notice must give way to it.
+                const keyPane = win.findLastFmPane(page.headerItem || page);
+                MusicMpris.available = true;
+                if (!keyPane.external || keyPane.showNotice) { win.fail("missing-keys notice still shown with mpris-scrobbler available"); return; }
+                MusicMpris.available = false;
+                if (!keyPane.showNotice) { win.fail("missing-keys notice lost without mpris-scrobbler"); return; }
                 win.pass("lastfm lastfm_not_configured");
                 MusicIntegrations.clearError();
                 if (MusicIntegrations.error !== "") { win.fail("clearError did not clear lastfm_not_configured"); return; }

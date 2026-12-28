@@ -1,6 +1,7 @@
 """Private mpris-scrobbler profile. Only status flags leave this helper."""
 import configparser
 import ctypes
+import importlib
 import json
 import os
 import shutil
@@ -29,12 +30,27 @@ def environment():
                 XDG_CACHE_HOME=str(PROFILE))
 
 
+def missing():
+    """Everything the MPRIS path still needs, so the app can name it."""
+    names = []
+    if not (binary("mpris-scrobbler") and binary("mpris-scrobbler-signon")):
+        names.append("mpris-scrobbler")
+    if not shutil.which("dbus-daemon"):
+        names.append("dbus-daemon")
+    for module, package in (("dbus", "python-dbus"), ("gi.repository.GLib", "python-gobject")):
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            names.append(package)
+    return names
+
+
 def status():
+    needs = missing()
     config = configparser.ConfigParser(interpolation=None)
     config.read(CREDENTIALS)
     section = config["lastfm"] if config.has_section("lastfm") else {}
-    return dict(available=bool(binary("mpris-scrobbler") and binary("mpris-scrobbler-signon")
-                               and shutil.which("dbus-daemon")),
+    return dict(available=not needs, missing=needs,
                 connected=bool(section.get("session") and section.get("enabled") == "true"),
                 paused=PAUSED.exists(),
                 pending=bool(section.get("token") and not section.get("session")))
@@ -100,8 +116,6 @@ def run_daemon(stack):
 
 if __name__ == "__main__":
     try:
-        import dbus
-        from gi.repository import GLib
         print(json.dumps(auth(sys.argv[1])))
-    except (OSError, ImportError, subprocess.SubprocessError, configparser.Error, TypeError):
+    except (OSError, subprocess.SubprocessError, configparser.Error, TypeError):
         print(json.dumps({"failed": True}))

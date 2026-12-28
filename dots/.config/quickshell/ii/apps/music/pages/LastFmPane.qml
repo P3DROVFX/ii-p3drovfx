@@ -43,12 +43,14 @@ MusicPane {
         || errorCode === "token_expired"
         || errorCode === "login_required"
         || status === "rejected"
-    readonly property bool showNotice: errorCode.length > 0
-        || status === "authRequired"
-        || status === "rejected"
-        || status === "lastfm_not_configured"
-        || status === "keyring_unavailable"
-        || status === "invalid_credentials"
+    // The missing-keys notice no longer applies once mpris-scrobbler can sign in without them.
+    readonly property bool showNotice: !(notConfigured && external)
+        && (errorCode.length > 0
+            || status === "authRequired"
+            || status === "rejected"
+            || status === "lastfm_not_configured"
+            || status === "keyring_unavailable"
+            || status === "invalid_credentials")
 
     readonly property var notice: {
         switch (root.effectiveCode) {
@@ -366,15 +368,18 @@ MusicPane {
         onClicked: MusicMpris.auth("logout")
     }
 
-    // Explain the optional mpris-scrobbler path when it is not installed.
+    // Name what the optional mpris-scrobbler path still needs.
     MusicFormRow {
         Layout.fillWidth: true
         visible: !root.external && !root.connected && !root.awaiting && !root.enabledWithoutUser
         first: true
         last: false
         symbol: "radio"
-        title: Translation.tr("mpris-scrobbler")
-        description: Translation.tr("Not installed. Install the mpris-scrobbler package (includes mpris-scrobbler-signon) to sign in via browser with no personal Last.fm API key.")
+        title: "mpris-scrobbler"
+        description: MusicMpris.failed
+            ? Translation.tr("Could not check mpris-scrobbler. Try again.")
+            : Translation.tr("Install %1 to sign in from your browser with no personal Last.fm API key.")
+                .arg(MusicMpris.missing.length > 0 ? MusicMpris.missing.join(", ") : "mpris-scrobbler")
 
         MusicButton {
             kind: "tonal"
