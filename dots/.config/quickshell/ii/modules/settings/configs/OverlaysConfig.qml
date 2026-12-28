@@ -1128,6 +1128,7 @@ Item {
                 }
 
                 ColorsChip {
+                    id: fileManagerDefaultChip
                     readonly property bool allDefault: overlaysConfigRoot.fileManagerIsDefault
                         && overlaysConfigRoot.fileManagerPortalEnabled
                         && overlaysConfigRoot.fileManagerHyprKeybind
@@ -1145,9 +1146,9 @@ Item {
                     colOnChosen: fileManagerCard.colOnStrong
                     onClicked: overlaysConfigRoot.toggleFileManagerDefault()
                     StyledToolTip {
-                        text: allDefault
+                        text: fileManagerDefaultChip.allDefault
                             ? Translation.tr("File Manager is your default for folders, Open/Save dialogs (portal) and Super+E. Click to restore previous defaults.")
-                            : (anyDefault
+                            : (fileManagerDefaultChip.anyDefault
                                 ? Translation.tr("Some File Manager defaults are active. Click to restore previous defaults.")
                                 : Translation.tr("Set File Manager as default for folders, system file picker dialogs and Super+E."))
                     }

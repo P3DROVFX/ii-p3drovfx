@@ -534,8 +534,13 @@ def enable_portal(fallback_arg: str = "") -> dict[str, Any]:
         avail = _detect_available_portal_fallbacks()
         state["portalFallback"] = avail[0] if avail else "gnome"
 
-    if HYPR_PORTALS_CONF.is_file() and "portalOrigConf" not in state:
-        state["portalOrigConf"] = HYPR_PORTALS_CONF.read_text(encoding="utf-8", errors="replace")
+    # Snapshot the user's current config, never one left over from an earlier cycle.
+    # When our backend is already set, the existing snapshot is still the right one.
+    if cur_backend != "ii-filemanager":
+        if HYPR_PORTALS_CONF.is_file():
+            state["portalOrigConf"] = HYPR_PORTALS_CONF.read_text(encoding="utf-8", errors="replace")
+        else:
+            state.pop("portalOrigConf", None)
     _save_state(state)
 
     # 1. D-Bus service activation file
@@ -699,11 +704,18 @@ def enable_all(fallback_arg: str = "") -> dict[str, Any]:
 
 def disable_all(fallback_arg: str = "") -> dict[str, Any]:
     errors: list[str] = []
-    for label, fn, status_key in (
-        ("file picker portal", lambda: disable_portal(fallback_arg), "portalEnabled"),
-        ("Super+E keybind", disable_hypr_keybind, "hyprKeybindEnabled"),
-        ("default file manager", disable_default_fm, "isDefaultFileManager"),
+    before = get_status()
+    # Only revert what is active: the disable steps rewrite the user's config even when
+    # their integration was never enabled. A portal config that still names our backend
+    # counts as active even if its other files are missing.
+    portal_active = before["portalEnabled"] or before["portalCurrentBackend"] == "ii-filemanager"
+    for label, fn, status_key, active in (
+        ("file picker portal", lambda: disable_portal(fallback_arg), "portalEnabled", portal_active),
+        ("Super+E keybind", disable_hypr_keybind, "hyprKeybindEnabled", before["hyprKeybindEnabled"]),
+        ("default file manager", disable_default_fm, "isDefaultFileManager", before["isDefaultFileManager"]),
     ):
+        if not active:
+            continue
         try:
             r = fn()
             if not r.get("ok", True):
