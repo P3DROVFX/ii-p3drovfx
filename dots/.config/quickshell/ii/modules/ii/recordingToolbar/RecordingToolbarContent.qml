@@ -23,6 +23,44 @@ Rectangle {
     property string activeSection: GlobalStates.recordingToolbarSection
     property alias expandedSection: root.activeSection
     readonly property string selectedMode: modeTabBar.currentMode
+    readonly property bool isGsr: Config.options.screenRecord.service === "gpu-screen-recorder"
+    readonly property string serviceLabel: {
+        const s = Config.options.screenRecord.service;
+        if (s === "gpu-screen-recorder") return "GSR";
+        if (s === "obs") return "OBS";
+        return "wf-rec";
+    }
+    function cycleService() {
+        const order = ["wf-recorder", "gpu-screen-recorder", "obs"];
+        const idx = order.indexOf(Config.options.screenRecord.service);
+        Config.options.screenRecord.service = order[(idx + 1) % order.length];
+    }
+    function cycleGsrCodec() {
+        const order = ["auto", "h264", "hevc", "av1"];
+        const idx = order.indexOf(Config.options.screenRecord.gsr.codec);
+        Config.options.screenRecord.gsr.codec = order[(idx + 1) % order.length];
+    }
+    function cycleGsrBitrateMode() {
+        const order = ["auto", "qp", "vbr", "cbr"];
+        const idx = order.indexOf(Config.options.screenRecord.gsr.bitrateMode);
+        Config.options.screenRecord.gsr.bitrateMode = order[(idx + 1) % order.length];
+    }
+    function cycleGsrCbrBitrate() {
+        const steps = [5000, 10000, 15000, 25000, 40000, 60000];
+        const cur = Config.options.screenRecord.gsr.cbrBitrateKbps;
+        const idx = steps.findIndex(v => v > cur);
+        Config.options.screenRecord.gsr.cbrBitrateKbps = idx >= 0 ? steps[idx] : steps[0];
+    }
+    function cycleGsrAudioCodec() {
+        const order = ["opus", "aac", "flac", "mp3"];
+        const idx = order.indexOf(Config.options.screenRecord.gsr.audioCodec);
+        Config.options.screenRecord.gsr.audioCodec = order[(idx + 1) % order.length];
+    }
+    function cycleFrameSync() {
+        const order = root.isGsr ? ["cfr", "vfr", "content"] : ["cfr", "vfr"];
+        const idx = order.indexOf(Config.options.screenRecord.frameSync);
+        Config.options.screenRecord.frameSync = order[(idx + 1) % order.length];
+    }
     onActiveSectionChanged: {
         if (GlobalStates.recordingToolbarSection !== activeSection) {
             GlobalStates.recordingToolbarSection = activeSection;
@@ -277,15 +315,24 @@ Rectangle {
 
                 ToolbarTabBar {
                     id: formatTabBar
-                    readonly property var formatKeys: ["mp4", "mkv", "webm", "gif"]
+                    readonly property var formatKeys: root.isGsr
+                        ? ["mp4", "mkv", "webm", "flv"]
+                        : ["mp4", "mkv", "webm", "gif"]
                     requestOnly: true
 
-                    tabButtonList: [
-                        { name: "MP4" },
-                        { name: "MKV" },
-                        { name: "WebM" },
-                        { name: "GIF" }
-                    ]
+                    tabButtonList: root.isGsr
+                        ? [
+                            { name: "MP4" },
+                            { name: "MKV" },
+                            { name: "WebM" },
+                            { name: "FLV" }
+                        ]
+                        : [
+                            { name: "MP4" },
+                            { name: "MKV" },
+                            { name: "WebM" },
+                            { name: "GIF" }
+                        ]
 
                     currentIndex: {
                         const currentFmt = Config.options.screenRecord.format ?? "mp4";
@@ -357,8 +404,9 @@ Rectangle {
                 }
             }
 
-            // 4. Toolbar 3: Quality (Toolbar widget)
+            // 4. Toolbar 3: Quality (wf-recorder)
             Toolbar {
+                visible: !root.isGsr
                 enableShadow: false
                 colBackground: Appearance.m3colors.m3surfaceContainerHigh
 
@@ -400,8 +448,54 @@ Rectangle {
                 }
             }
 
-            // 5. Bitrate Live Badge (Toolbar widget)
+            // 4b. Toolbar 3 (GSR): Quality preset or CBR bitrate
             Toolbar {
+                visible: root.isGsr && Config.options.screenRecord.gsr.bitrateMode !== "cbr"
+                enableShadow: false
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+
+                ToolbarTabBar {
+                    id: gsrQualityTabBar
+                    readonly property var qualityKeys: ["medium", "high", "very_high", "ultra"]
+                    requestOnly: true
+
+                    tabButtonList: [
+                        { name: Translation.tr("Med") },
+                        { name: Translation.tr("High") },
+                        { name: Translation.tr("V.High") },
+                        { name: Translation.tr("Ultra") }
+                    ]
+
+                    currentIndex: {
+                        const currentQ = Config.options.screenRecord.gsr.quality ?? "very_high";
+                        const idx = qualityKeys.indexOf(currentQ);
+                        return idx >= 0 ? idx : 2;
+                    }
+
+                    onIndexSelected: (index) => {
+                        if (index >= 0 && index < qualityKeys.length) {
+                            Config.options.screenRecord.gsr.quality = qualityKeys[index];
+                        }
+                    }
+
+                    onCurrentIndexChanged: {
+                        if (currentIndex >= 0 && currentIndex < qualityKeys.length) {
+                            const q = qualityKeys[currentIndex];
+                            if (Config.options.screenRecord.gsr.quality !== q) {
+                                Config.options.screenRecord.gsr.quality = q;
+                            }
+                        }
+                    }
+                }
+
+                StyledToolTip {
+                    text: Translation.tr("GPU Screen Recorder Quality (-q)")
+                }
+            }
+
+            // 5. Bitrate Live Badge (wf-recorder) / GSR Codec & Bitrate Mode
+            Toolbar {
+                visible: !root.isGsr
                 enableShadow: false
                 colBackground: Appearance.m3colors.m3surfaceContainerHigh
                 padding: 8
@@ -417,6 +511,45 @@ Rectangle {
 
                 StyledToolTip {
                     text: Translation.tr("Estimated Bitrate: %1 Mbps").arg(root.estimatedMbps)
+                }
+            }
+
+            Toolbar {
+                visible: root.isGsr
+                enableShadow: false
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                padding: 4
+
+                RowLayout {
+                    spacing: 4
+
+                    InlineChip {
+                        iconText: "movie"
+                        text: Config.options.screenRecord.gsr.codec.toUpperCase()
+                        active: Config.options.screenRecord.gsr.codec !== "auto"
+                        onClicked: root.cycleGsrCodec()
+                        StyledToolTip {
+                            text: Translation.tr("Cycle video codec (-k): auto / h264 / hevc / av1")
+                        }
+                    }
+
+                    InlineChip {
+                        iconText: "speed"
+                        text: Config.options.screenRecord.gsr.bitrateMode === "cbr"
+                            ? `CBR ${Math.round(Config.options.screenRecord.gsr.cbrBitrateKbps / 1000)}M`
+                            : Config.options.screenRecord.gsr.bitrateMode.toUpperCase()
+                        active: Config.options.screenRecord.gsr.bitrateMode !== "auto"
+                        onClicked: root.cycleGsrBitrateMode()
+                        altAction: () => {
+                            if (Config.options.screenRecord.gsr.bitrateMode === "cbr")
+                                root.cycleGsrCbrBitrate();
+                        }
+                        StyledToolTip {
+                            text: Config.options.screenRecord.gsr.bitrateMode === "cbr"
+                                ? Translation.tr("Left-click: cycle bitrate mode (-bm). Right-click: cycle CBR bitrate.")
+                                : Translation.tr("Cycle bitrate mode (-bm): auto / qp / vbr / cbr")
+                        }
+                    }
                 }
             }
 
@@ -465,6 +598,29 @@ Rectangle {
                         text: Translation.tr("System Audio")
                         active: Config.options.screenRecord.recordAudio
                         onClicked: Config.options.screenRecord.recordAudio = !Config.options.screenRecord.recordAudio
+                    }
+
+                    // GSR Audio Codec & Track Merge
+                    InlineChip {
+                        visible: root.isGsr && (Config.options.screenRecord.recordAudio || Config.options.screenRecord.recordMic)
+                        iconText: "audio_file"
+                        text: Config.options.screenRecord.gsr.audioCodec.toUpperCase()
+                        active: true
+                        onClicked: root.cycleGsrAudioCodec()
+                        StyledToolTip {
+                            text: Translation.tr("Cycle audio codec (-ac): opus / aac / flac / mp3")
+                        }
+                    }
+
+                    InlineChip {
+                        visible: root.isGsr && Config.options.screenRecord.recordAudio && Config.options.screenRecord.recordMic
+                        iconText: Config.options.screenRecord.gsr.mergeAudioTracks ? "call_merge" : "call_split"
+                        text: Config.options.screenRecord.gsr.mergeAudioTracks ? Translation.tr("Merge") : Translation.tr("Split")
+                        active: Config.options.screenRecord.gsr.mergeAudioTracks
+                        onClicked: Config.options.screenRecord.gsr.mergeAudioTracks = !Config.options.screenRecord.gsr.mergeAudioTracks
+                        StyledToolTip {
+                            text: Translation.tr("Merge desktop audio and microphone into one track, or keep as separate tracks")
+                        }
                     }
 
                     VerticalSeparator {
@@ -620,6 +776,17 @@ Rectangle {
                     id: optionsControlsRow
                     spacing: 6
 
+                    // Provider quick switcher
+                    InlineChip {
+                        iconText: root.isGsr ? "memory" : (Config.options.screenRecord.service === "obs" ? "videocam" : "radio_button_checked")
+                        text: root.serviceLabel
+                        active: true
+                        onClicked: root.cycleService()
+                        StyledToolTip {
+                            text: Translation.tr("Recorder provider: %1 (click to switch)").arg(Config.options.screenRecord.service)
+                        }
+                    }
+
                     // GPU
                     InlineChip {
                         iconText: "bolt"
@@ -628,6 +795,41 @@ Rectangle {
                         onClicked: Config.options.screenRecord.useGpu = !Config.options.screenRecord.useGpu
                     }
 
+                    // GSR Cursor toggle
+                    InlineChip {
+                        visible: root.isGsr
+                        iconText: "mouse"
+                        text: Translation.tr("Cursor")
+                        active: Config.options.screenRecord.gsr.recordCursor
+                        onClicked: Config.options.screenRecord.gsr.recordCursor = !Config.options.screenRecord.gsr.recordCursor
+                        StyledToolTip {
+                            text: Translation.tr("Record mouse cursor (-cursor)")
+                        }
+                    }
+
+                    // Frame sync mode
+                    InlineChip {
+                        visible: root.isGsr
+                        iconText: "schedule"
+                        text: Config.options.screenRecord.frameSync.toUpperCase()
+                        active: Config.options.screenRecord.frameSync !== "cfr"
+                        onClicked: root.cycleFrameSync()
+                        StyledToolTip {
+                            text: Translation.tr("Frame timing (-fm): cfr / vfr / content")
+                        }
+                    }
+
+                    // GSR Color Range
+                    InlineChip {
+                        visible: root.isGsr
+                        iconText: "palette"
+                        text: Config.options.screenRecord.gsr.colorRange === "full" ? Translation.tr("Full") : Translation.tr("Limited")
+                        active: Config.options.screenRecord.gsr.colorRange === "full"
+                        onClicked: Config.options.screenRecord.gsr.colorRange = Config.options.screenRecord.gsr.colorRange === "full" ? "limited" : "full"
+                        StyledToolTip {
+                            text: Translation.tr("Color range (-cr): limited / full")
+                        }
+                    }
 
                     // Keystrokes
                     InlineChip {

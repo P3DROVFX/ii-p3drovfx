@@ -18,6 +18,19 @@ Item {
     property bool showBackButton: false
     signal goBack()
 
+    property bool gsrChecked: false
+    property bool gsrAvailable: true
+
+    Process {
+        id: gsrAvailabilityCheck
+        running: true
+        command: ["bash", "-c", "command -v gpu-screen-recorder >/dev/null 2>&1 || [ -d /var/lib/flatpak/app/com.dec05eba.gpu_screen_recorder ] || [ -d \"$HOME/.local/share/flatpak/app/com.dec05eba.gpu_screen_recorder\" ] || flatpak list 2>/dev/null | grep -q com.dec05eba.gpu_screen_recorder"]
+        onExited: (exitCode) => {
+            subPageRoot.gsrAvailable = (exitCode === 0);
+            subPageRoot.gsrChecked = true;
+        }
+    }
+
     // The estimate is only ever as good as the screen it is made for, so it is
     // made for the one the settings window is on.
     readonly property var estimateScreen: (QsWindow.window as QsWindow)?.screen ?? (Quickshell.screens[0] ?? null)
@@ -144,11 +157,22 @@ Item {
                         "value": "wf-recorder",
                         "icon": "radio_button_checked"
                     }, {
+                        "displayName": Translation.tr("GPU Screen Recorder"),
+                        "value": "gpu-screen-recorder",
+                        "icon": "memory"
+                    }, {
                         "displayName": "OBS Studio",
                         "value": "obs",
                         "icon": "videocam"
                     }]
                 }
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: Config.options.screenRecord.service === "gpu-screen-recorder" && subPageRoot.gsrChecked && !subPageRoot.gsrAvailable
+                materialIcon: "warning"
+                text: Translation.tr("GPU Screen Recorder is not installed. Install the \"gpu-screen-recorder\" package (e.g. pacman -S gpu-screen-recorder) or the Flatpak \"com.dec05eba.gpu_screen_recorder\" from Flathub.")
             }
 
             NoticeBox {
@@ -227,6 +251,581 @@ Item {
                         "icon": "open_in_new",
                         "value": "losslesscut"
                     }]
+                }
+            }
+        }
+
+        // ── GPU Screen Recorder settings ─────────────────────────────────────
+        ContentSection {
+            title: Translation.tr("GPU Screen Recorder")
+            icon: "memory"
+            visible: Config.options.screenRecord.service === "gpu-screen-recorder"
+
+            ConfigSwitch {
+                buttonIcon: "bolt"
+                text: Translation.tr("GPU Hardware Acceleration")
+                checked: Config.options.screenRecord.useGpu
+                onCheckedChanged: {
+                    Config.options.screenRecord.useGpu = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Encodes video directly on the GPU (-encoder gpu). Disable to use CPU encoding (-encoder cpu, H264 only).")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "security"
+                text: Translation.tr("Fallback to CPU encoding")
+                visible: Config.options.screenRecord.useGpu
+                checked: Config.options.screenRecord.gsr.fallbackCpuEncoding
+                onCheckedChanged: {
+                    Config.options.screenRecord.gsr.fallbackCpuEncoding = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Automatically falls back to CPU encoding if the GPU encoder fails to initialize (-fallback-cpu-encoding).")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "eco"
+                text: Translation.tr("Low-power encoding")
+                visible: Config.options.screenRecord.useGpu
+                checked: Config.options.screenRecord.gsr.lowPower
+                onCheckedChanged: {
+                    Config.options.screenRecord.gsr.lowPower = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Uses the GPU's low-power encoding path when supported (-low-power).")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "mouse"
+                text: Translation.tr("Record mouse cursor")
+                checked: Config.options.screenRecord.gsr.recordCursor
+                onCheckedChanged: {
+                    Config.options.screenRecord.gsr.recordCursor = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Includes the mouse cursor in the recording (-cursor yes|no).")
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Capture source")
+                icon: "desktop_windows"
+                tooltip: Translation.tr("Auto captures the focused Hyprland monitor or selected region directly via KMS. Portal opens the Wayland desktop portal picker.")
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.captureSource
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.captureSource = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Auto (Direct)"),
+                        "value": "auto",
+                        "icon": "desktop_windows"
+                    }, {
+                        "displayName": Translation.tr("Wayland Portal"),
+                        "value": "portal",
+                        "icon": "captive_portal"
+                    }]
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "history"
+                text: Translation.tr("Restore portal session")
+                visible: Config.options.screenRecord.gsr.captureSource === "portal"
+                checked: Config.options.screenRecord.gsr.restorePortalSession
+                onCheckedChanged: {
+                    Config.options.screenRecord.gsr.restorePortalSession = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Reuses the previous Wayland portal permission token instead of prompting every time (-restore-portal-session).")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "volume_up"
+                text: Translation.tr("Record desktop audio")
+                checked: Config.options.screenRecord.recordAudio
+                onCheckedChanged: {
+                    Config.options.screenRecord.recordAudio = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Captures system desktop audio (default_output) in every recording.")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "mic"
+                text: Translation.tr("Record microphone")
+                checked: Config.options.screenRecord.recordMic
+                onCheckedChanged: {
+                    Config.options.screenRecord.recordMic = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Captures your microphone in every recording.")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "call_merge"
+                text: Translation.tr("Merge desktop audio and microphone into one track")
+                visible: Config.options.screenRecord.recordAudio && Config.options.screenRecord.recordMic
+                checked: Config.options.screenRecord.gsr.mergeAudioTracks
+                onCheckedChanged: {
+                    Config.options.screenRecord.gsr.mergeAudioTracks = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("When enabled, desktop audio and microphone are mixed into a single track for normal playback. When disabled, they are saved as separate audio tracks for video editing.")
+                }
+            }
+
+            ContentSubsectionLabel {
+                text: Translation.tr("Microphone")
+                opacity: Config.options.screenRecord.recordMic ? 1 : 0.5
+            }
+
+            StyledComboBox {
+                id: gsrMicSelector
+                enabled: Config.options.screenRecord.recordMic
+                buttonIcon: "mic"
+                textRole: "displayName"
+                model: {
+                    const options = [{
+                        "displayName": Translation.tr("Default"),
+                        "value": ""
+                    }];
+                    for (const node of subPageRoot.micNodes) {
+                        if (!node.name) continue;
+                        options.push({
+                            "displayName": node.description || node.nickname || node.name,
+                            "value": node.name
+                        });
+                    }
+                    const configured = Config.options.screenRecord.micDevice;
+                    if (configured && !options.some(item => item.value === configured)) {
+                        options.push({
+                            "displayName": configured,
+                            "value": configured
+                        });
+                    }
+                    return options;
+                }
+                currentIndex: {
+                    const index = model.findIndex((item) => item.value === Config.options.screenRecord.micDevice);
+                    return index !== -1 ? index : 0;
+                }
+                onActivated: (index) => {
+                    Config.options.screenRecord.micDevice = model[index].value;
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Audio Codec")
+                icon: "audio_file"
+                Layout.fillWidth: true
+                visible: Config.options.screenRecord.recordAudio || Config.options.screenRecord.recordMic
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.audioCodec
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.audioCodec = newValue;
+                    }
+                    options: [{
+                        "displayName": "Opus",
+                        "value": "opus",
+                        "icon": "graphic_eq"
+                    }, {
+                        "displayName": "AAC",
+                        "value": "aac",
+                        "icon": "music_note"
+                    }, {
+                        "displayName": "FLAC",
+                        "value": "flac",
+                        "icon": "high_quality"
+                    }, {
+                        "displayName": "MP3",
+                        "value": "mp3",
+                        "icon": "audiotrack"
+                    }]
+                }
+            }
+
+            ContentSubsectionLabel {
+                text: Translation.tr("Audio Bitrate")
+                visible: Config.options.screenRecord.recordAudio || Config.options.screenRecord.recordMic
+            }
+
+            StyledComboBox {
+                id: gsrAudioBitrateSelector
+                visible: Config.options.screenRecord.recordAudio || Config.options.screenRecord.recordMic
+                buttonIcon: "speed"
+                textRole: "displayName"
+                model: [{
+                    "displayName": Translation.tr("Auto (Default)"),
+                    "value": 0
+                }, {
+                    "displayName": "128 kbps",
+                    "value": 128
+                }, {
+                    "displayName": "192 kbps",
+                    "value": 192
+                }, {
+                    "displayName": "256 kbps",
+                    "value": 256
+                }, {
+                    "displayName": "320 kbps",
+                    "value": 320
+                }]
+                currentIndex: {
+                    const index = model.findIndex((item) => item.value === Config.options.screenRecord.gsr.audioBitrate);
+                    return index !== -1 ? index : 0;
+                }
+                onActivated: (index) => {
+                    Config.options.screenRecord.gsr.audioBitrate = model[index].value;
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Container Format")
+                icon: "video_file"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: {
+                        const fmt = Config.options.screenRecord.format;
+                        return ["mp4", "mkv", "webm", "flv"].includes(fmt) ? fmt : "mp4";
+                    }
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.format = newValue;
+                    }
+                    options: [{
+                        "displayName": "MP4",
+                        "value": "mp4",
+                        "icon": "movie"
+                    }, {
+                        "displayName": "MKV",
+                        "value": "mkv",
+                        "icon": "movie"
+                    }, {
+                        "displayName": "WebM",
+                        "value": "webm",
+                        "icon": "movie"
+                    }, {
+                        "displayName": "FLV",
+                        "value": "flv",
+                        "icon": "movie"
+                    }]
+                }
+            }
+
+            ContentSubsectionLabel {
+                text: Translation.tr("Video Codec")
+            }
+
+            StyledComboBox {
+                id: gsrCodecSelector
+                buttonIcon: "movie"
+                textRole: "displayName"
+                model: [{
+                    "displayName": Translation.tr("Auto (Recommended)"),
+                    "value": "auto"
+                }, {
+                    "displayName": "H264",
+                    "value": "h264"
+                }, {
+                    "displayName": "HEVC (H265)",
+                    "value": "hevc"
+                }, {
+                    "displayName": "HEVC 10-bit",
+                    "value": "hevc_10bit"
+                }, {
+                    "displayName": "HEVC HDR",
+                    "value": "hevc_hdr"
+                }, {
+                    "displayName": "AV1",
+                    "value": "av1"
+                }, {
+                    "displayName": "AV1 10-bit",
+                    "value": "av1_10bit"
+                }, {
+                    "displayName": "AV1 HDR",
+                    "value": "av1_hdr"
+                }, {
+                    "displayName": "VP8",
+                    "value": "vp8"
+                }, {
+                    "displayName": "VP9",
+                    "value": "vp9"
+                }]
+                currentIndex: {
+                    const index = model.findIndex((item) => item.value === Config.options.screenRecord.gsr.codec);
+                    return index !== -1 ? index : 0;
+                }
+                onActivated: (index) => {
+                    Config.options.screenRecord.gsr.codec = model[index].value;
+                }
+
+                StyledToolTip {
+                    parent: gsrCodecSelector
+                    text: Translation.tr("Selects the hardware video codec (-k). Auto chooses the best supported codec for your GPU and container.")
+                }
+            }
+
+            ContentSubsectionLabel {
+                text: Translation.tr("Resolution")
+            }
+
+            StyledComboBox {
+                id: gsrResolutionSelector
+                buttonIcon: "aspect_ratio"
+                textRole: "displayName"
+                model: [{
+                    "displayName": Translation.tr("Native (no scaling)"),
+                    "value": "native"
+                }, {
+                    "displayName": "2160p — 3840×2160",
+                    "value": "2160p"
+                }, {
+                    "displayName": "1440p — 2560×1440",
+                    "value": "1440p"
+                }, {
+                    "displayName": "1080p — 1920×1080",
+                    "value": "1080p"
+                }, {
+                    "displayName": "720p — 1280×720",
+                    "value": "720p"
+                }, {
+                    "displayName": "480p — 854×480",
+                    "value": "480p"
+                }]
+                currentIndex: {
+                    const index = model.findIndex((item) => item.value === Config.options.screenRecord.resolution);
+                    return index !== -1 ? index : 0;
+                }
+                onActivated: (index) => {
+                    Config.options.screenRecord.resolution = model[index].value;
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Bitrate Mode")
+                icon: "tune"
+                tooltip: Translation.tr("Controls how GPU Screen Recorder manages video bitrate (-bm).")
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.bitrateMode
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.bitrateMode = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Auto"),
+                        "value": "auto",
+                        "icon": "auto_awesome"
+                    }, {
+                        "displayName": "QP",
+                        "value": "qp",
+                        "icon": "high_quality"
+                    }, {
+                        "displayName": "VBR",
+                        "value": "vbr",
+                        "icon": "show_chart"
+                    }, {
+                        "displayName": "CBR",
+                        "value": "cbr",
+                        "icon": "straighten"
+                    }]
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Quality")
+                icon: "high_quality"
+                visible: Config.options.screenRecord.gsr.bitrateMode !== "cbr"
+                tooltip: Translation.tr("Video encoding quality preset (-q).")
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.quality
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.quality = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Medium"),
+                        "value": "medium",
+                        "icon": "data_saver_on"
+                    }, {
+                        "displayName": Translation.tr("High"),
+                        "value": "high",
+                        "icon": "balance"
+                    }, {
+                        "displayName": Translation.tr("Very High"),
+                        "value": "very_high",
+                        "icon": "hd"
+                    }, {
+                        "displayName": Translation.tr("Ultra"),
+                        "value": "ultra",
+                        "icon": "4k"
+                    }]
+                }
+            }
+
+            ConfigSlider {
+                visible: Config.options.screenRecord.gsr.bitrateMode === "cbr"
+                buttonIcon: "speed"
+                text: Translation.tr("Constant Bitrate (kbps)")
+                value: Config.options.screenRecord.gsr.cbrBitrateKbps
+                from: 2000
+                to: 80000
+                stepSize: 1000
+                usePercentTooltip: false
+                onValueChanged: {
+                    Config.options.screenRecord.gsr.cbrBitrateKbps = value;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Target constant bitrate in kbps when Bitrate Mode is CBR (e.g. 15000 kbps = 15 Mbps).")
+                }
+            }
+
+            ConfigSlider {
+                buttonIcon: "av_timer"
+                text: Translation.tr("Target Frame Rate (FPS)")
+                value: Config.options.screenRecord.framerate
+                from: 15
+                to: 240
+                stepSize: 5
+                usePercentTooltip: false
+                onValueChanged: {
+                    Config.options.screenRecord.framerate = value;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Target frames per second (-f). GPU Screen Recorder supports high refresh rates with minimal overhead.")
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Frame timing")
+                icon: "schedule"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.frameSync
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.frameSync = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Constant"),
+                        "value": "cfr",
+                        "icon": "straighten"
+                    }, {
+                        "displayName": Translation.tr("Variable"),
+                        "value": "vfr",
+                        "icon": "compress"
+                    }, {
+                        "displayName": Translation.tr("Content"),
+                        "value": "content",
+                        "icon": "sync"
+                    }]
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    text: Config.options.screenRecord.frameSync === "vfr"
+                        ? Translation.tr("Variable frame rate (-fm vfr): smaller files when the screen is idle.")
+                        : (Config.options.screenRecord.frameSync === "content"
+                            ? Translation.tr("Content frame rate (-fm content): matches the refresh rate of the captured content.")
+                            : Translation.tr("Constant frame rate (-fm cfr): best compatibility with video editors."))
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Encoder Tune")
+                icon: "psychology"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.tune
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.tune = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Performance"),
+                        "value": "performance",
+                        "icon": "speed"
+                    }, {
+                        "displayName": Translation.tr("Quality"),
+                        "value": "quality",
+                        "icon": "high_quality"
+                    }]
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Color Range")
+                icon: "palette"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.colorRange
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.colorRange = newValue;
+                    }
+                    options: [{
+                        "displayName": Translation.tr("Limited"),
+                        "value": "limited",
+                        "icon": "contrast"
+                    }, {
+                        "displayName": Translation.tr("Full"),
+                        "value": "full",
+                        "icon": "tonality"
+                    }]
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Pixel Format")
+                icon: "gradient"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.screenRecord.gsr.pixelFormat
+                    onSelected: (newValue) => {
+                        Config.options.screenRecord.gsr.pixelFormat = newValue;
+                    }
+                    options: [{
+                        "displayName": "YUV 4:2:0",
+                        "value": "yuv420",
+                        "icon": "grid_view"
+                    }, {
+                        "displayName": "YUV 4:4:4",
+                        "value": "yuv444",
+                        "icon": "grid_on"
+                    }]
+                }
+            }
+
+            ConfigSlider {
+                buttonIcon: "key"
+                text: Translation.tr("Keyframe Interval (seconds)")
+                value: Config.options.screenRecord.gsr.keyint
+                from: 0.5
+                to: 10.0
+                stepSize: 0.5
+                usePercentTooltip: false
+                onValueChanged: {
+                    Config.options.screenRecord.gsr.keyint = value;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Interval between keyframes in seconds (-keyint). Default is 2.0 seconds.")
                 }
             }
         }

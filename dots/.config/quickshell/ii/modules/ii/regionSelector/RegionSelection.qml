@@ -845,7 +845,7 @@ PanelWindow {
     Process {
         id: checkRecordingProc
         running: false
-        command: ["bash", "-c", "pidof wf-recorder > /dev/null 2>&1 || (pgrep -x obs > /dev/null 2>&1 && python3 '" + Directories.scriptPath + "/videos/obs_control.py' status 2>/dev/null | grep -q active)"]
+        command: ["bash", "-c", "pidof wf-recorder ii-wf-recorder gpu-screen-recorder > /dev/null 2>&1 || pgrep -x gpu-screen-reco > /dev/null 2>&1 || (pgrep -x obs > /dev/null 2>&1 && python3 '" + Directories.scriptPath + "/videos/obs_control.py' status 2>/dev/null | grep -q active)"]
         onExited: (exitCode, exitStatus) => {
             root.recordingShouldStop = (exitCode === 0);
             root.tryFinishPreparation();

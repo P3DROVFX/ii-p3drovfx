@@ -212,7 +212,7 @@ Singleton {
             "icon": "screenshot_region",
             "component": "modules/settings/configs/ScreenCaptureConfig.qml",
             "subPages": ["widgets/ScreenRecordingConfig.qml", "widgets/ScreenCaptureLensConfig.qml"],
-            "aliases": ["Region Selector", "Screenshot", "Screen recording", "Google Lens", "wf-recorder", "OBS", "Circle to Search"]
+            "aliases": ["Region Selector", "Screenshot", "Screen recording", "Google Lens", "wf-recorder", "gpu-screen-recorder", "GPU Screen Recorder", "OBS", "Circle to Search"]
         },
         {
             "id": "notifications",

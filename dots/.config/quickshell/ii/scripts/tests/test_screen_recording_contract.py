@@ -6,16 +6,24 @@ avoid touching the user's active Quickshell session.
 """
 
 from pathlib import Path
+import json
+import os
+import stat
+import subprocess
+import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORD = (ROOT / "scripts/videos/record.sh").read_text()
+CONFIG_QML = (ROOT / "modules/common/Config.qml").read_text()
 SCREENSHOT_ACTION = (ROOT / "modules/common/utils/ScreenshotAction.qml").read_text()
 REGION_SELECTION = (ROOT / "modules/ii/regionSelector/RegionSelection.qml").read_text()
 WAFFLE_REGION_SELECTION = (ROOT / "modules/waffle/screenSnip/WRegionSelectionPanel.qml").read_text()
 QUALITY_JS = (ROOT / "modules/common/functions/recordingQuality.js").read_text()
 KEYPRESS_MONITOR = (ROOT / "scripts/videos/keypress_monitor.py").read_text()
+RECORDER_OVERLAY = (ROOT / "modules/ii/overlay/recorder/RecorderContent.qml").read_text()
+RECORDING_TOOLBAR = (ROOT / "modules/ii/recordingToolbar/RecordingToolbarContent.qml").read_text()
 
 
 class ScreenRecordingContractTests(unittest.TestCase):
@@ -175,6 +183,220 @@ class ScreenRecordingContractTests(unittest.TestCase):
         self.assertIn("Config.options.screenRecord.recordMic", settings)
         self.assertIn("Config.options.screenRecord.micDevice", settings)
         self.assertIn("node.audio && !node.isSink && !node.isStream", settings)
+
+    def test_gsr_config_and_ui_controls_are_wired(self):
+        settings = (ROOT / "modules/settings/configs/widgets/ScreenRecordingConfig.qml").read_text()
+        self.assertIn("property JsonObject gsr: JsonObject", CONFIG_QML)
+        for key in (
+            "codec",
+            "quality",
+            "bitrateMode",
+            "cbrBitrateKbps",
+            "colorRange",
+            "pixelFormat",
+            "tune",
+            "audioCodec",
+            "audioBitrate",
+            "mergeAudioTracks",
+            "recordCursor",
+            "keyint",
+            "fallbackCpuEncoding",
+            "lowPower",
+            "captureSource",
+            "restorePortalSession",
+        ):
+            self.assertIn(f"Config.options.screenRecord.gsr.{key}", settings, f"Missing gsr.{key} in Settings")
+            self.assertIn(f"Config.options.screenRecord.gsr.{key}", RECORDER_OVERLAY, f"Missing gsr.{key} in Overlay")
+
+        self.assertIn('"gpu-screen-recorder"', settings)
+        self.assertIn('"gpu-screen-recorder"', RECORDER_OVERLAY)
+        self.assertIn('"gpu-screen-recorder"', RECORDING_TOOLBAR)
+        self.assertIn("gpu-screen-recorder", REGION_SELECTION)
+
+    def test_gsr_signals_and_flatpak_fallback_contracts(self):
+        self.assertIn("com.dec05eba.gpu_screen_recorder", RECORD)
+        self.assertIn('kill -USR2 "$rec_pid"', RECORD)
+        self.assertIn('kill -INT "$rec_pid"', RECORD)
+        self.assertIn('comm" == gpu-screen-reco*', RECORD)
+
+    def _run_mocked_gsr(self, config_overrides, cli_args):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            home = tmp_path / "home"
+            bin_dir = tmp_path / "bin"
+            runtime_dir = tmp_path / "runtime"
+            save_dir = tmp_path / "videos"
+            args_log = tmp_path / "gsr_args.json"
+            for d in (home / ".config/illogical-impulse", home / ".local/state/quickshell", bin_dir, runtime_dir, save_dir):
+                d.mkdir(parents=True, exist_ok=True)
+
+            cfg = {
+                "screenRecord": {
+                    "savePath": str(save_dir),
+                    "service": "gpu-screen-recorder",
+                    "useGpu": True,
+                    "resolution": "native",
+                    "framerate": 60,
+                    "frameSync": "cfr",
+                    "format": "mp4",
+                    "recordAudio": False,
+                    "recordMic": False,
+                    "micDevice": "",
+                    "showNotifications": False,
+                    "useToolbar": False,
+                    "gsr": {
+                        "codec": "hevc",
+                        "quality": "very_high",
+                        "bitrateMode": "auto",
+                        "cbrBitrateKbps": 15000,
+                        "colorRange": "limited",
+                        "pixelFormat": "yuv420",
+                        "tune": "performance",
+                        "audioCodec": "opus",
+                        "audioBitrate": 0,
+                        "mergeAudioTracks": True,
+                        "recordCursor": True,
+                        "keyint": 2.0,
+                        "fallbackCpuEncoding": True,
+                        "lowPower": False,
+                        "captureSource": "auto",
+                        "restorePortalSession": True,
+                    },
+                }
+            }
+            for k, v in config_overrides.items():
+                if k == "gsr":
+                    cfg["screenRecord"]["gsr"].update(v)
+                else:
+                    cfg["screenRecord"][k] = v
+
+            (home / ".config/illogical-impulse/config.json").write_text(json.dumps(cfg))
+            (home / ".local/state/quickshell/states.json").write_text(
+                json.dumps({"screenRecord": {"active": False, "loading": False, "paused": False, "seconds": 0}})
+            )
+
+            def make_stub(name, content):
+                p = bin_dir / name
+                p.write_text(content)
+                p.chmod(p.stat().st_mode | stat.S_IEXEC)
+
+            make_stub(
+                "gpu-screen-recorder",
+                f"""#!/usr/bin/env python3
+import json, sys
+with open({str(args_log)!r}, "w") as f:
+    json.dump(sys.argv[1:], f)
+""",
+            )
+            make_stub("hyprctl", '#!/usr/bin/env bash\necho \'[{"name":"DP-1","focused":true,"width":2560,"height":1440,"x":0,"y":0,"scale":1.0}]\'\n')
+            make_stub("pactl", '#!/usr/bin/env bash\nif [ "$1" = "get-default-sink" ]; then echo "sink0"; elif [ "$1" = "get-default-source" ]; then echo "mic0"; elif [ "$1" = "list" ]; then printf "1\\tsink0.monitor\\n2\\tmic0\\n3\\tusb_mic\\n"; fi\n')
+            make_stub("qs", "#!/usr/bin/env bash\nexit 0\n")
+            make_stub("notify-send", "#!/usr/bin/env bash\nexit 0\n")
+
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+            env["XDG_STATE_HOME"] = str(home / ".local/state")
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+
+            proc = subprocess.run(
+                ["bash", str(ROOT / "scripts/videos/record.sh"), "--force-record", *cli_args],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, f"record.sh failed: {proc.stderr}")
+            return json.loads(args_log.read_text())
+
+    def test_gsr_fullscreen_invocation_passes_all_parameters(self):
+        argv = self._run_mocked_gsr(
+            {
+                "resolution": "1080p",
+                "framerate": 120,
+                "frameSync": "content",
+                "format": "mkv",
+                "recordAudio": True,
+                "recordMic": True,
+                "micDevice": "usb_mic",
+                "gsr": {
+                    "codec": "av1_10bit",
+                    "quality": "ultra",
+                    "bitrateMode": "qp",
+                    "colorRange": "full",
+                    "pixelFormat": "yuv444",
+                    "tune": "quality",
+                    "audioCodec": "aac",
+                    "audioBitrate": 256,
+                    "mergeAudioTracks": True,
+                    "recordCursor": False,
+                    "keyint": 4.0,
+                    "fallbackCpuEncoding": False,
+                    "lowPower": True,
+                },
+            },
+            ["--fullscreen"],
+        )
+        pairs = list(zip(argv, argv[1:]))
+        self.assertIn(("-w", "DP-1"), pairs)
+        self.assertIn(("-c", "mkv"), pairs)
+        self.assertIn(("-f", "120"), pairs)
+        self.assertIn(("-fm", "content"), pairs)
+        self.assertIn(("-s", "1920x1080"), pairs)
+        self.assertIn(("-encoder", "gpu"), pairs)
+        self.assertIn(("-fallback-cpu-encoding", "no"), pairs)
+        self.assertIn(("-k", "av1_10bit"), pairs)
+        self.assertIn(("-bm", "qp"), pairs)
+        self.assertIn(("-q", "ultra"), pairs)
+        self.assertIn(("-cr", "full"), pairs)
+        self.assertIn(("-pixfmt", "yuv444"), pairs)
+        self.assertIn(("-tune", "quality"), pairs)
+        self.assertIn(("-cursor", "no"), pairs)
+        self.assertIn(("-keyint", "4.0"), pairs)
+        self.assertIn(("-low-power", "yes"), pairs)
+        self.assertIn(("-a", "default_output|device:usb_mic"), pairs)
+        self.assertIn(("-ac", "aac"), pairs)
+        self.assertIn(("-ab", "256"), pairs)
+
+    def test_gsr_region_cbr_and_split_audio_tracks(self):
+        argv = self._run_mocked_gsr(
+            {
+                "format": "gif",  # unsupported by GSR -> falls back to mp4
+                "recordAudio": True,
+                "recordMic": True,
+                "gsr": {
+                    "bitrateMode": "cbr",
+                    "cbrBitrateKbps": 25000,
+                    "mergeAudioTracks": False,
+                },
+            },
+            ["--region", "100,200 800x600"],
+        )
+        pairs = list(zip(argv, argv[1:]))
+        self.assertIn(("-w", "region"), pairs)
+        self.assertIn(("-region", "800x600+100+200"), pairs)
+        self.assertIn(("-c", "mp4"), pairs)
+        self.assertIn(("-bm", "cbr"), pairs)
+        self.assertIn(("-q", "25000"), pairs)
+        self.assertIn(("-a", "default_output"), pairs)
+        self.assertIn(("-a", "default_input"), pairs)
+
+    def test_gsr_portal_capture_source_and_cpu_encoder(self):
+        argv = self._run_mocked_gsr(
+            {
+                "useGpu": False,
+                "gsr": {
+                    "captureSource": "portal",
+                    "restorePortalSession": True,
+                },
+            },
+            ["--fullscreen"],
+        )
+        pairs = list(zip(argv, argv[1:]))
+        self.assertIn(("-w", "portal"), pairs)
+        self.assertIn(("-restore-portal-session", "yes"), pairs)
+        self.assertIn(("-encoder", "cpu"), pairs)
+        self.assertNotIn("-fallback-cpu-encoding", argv)
 
 
 if __name__ == "__main__":

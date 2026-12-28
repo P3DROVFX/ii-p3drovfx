@@ -31,6 +31,28 @@ OverlayBackground {
     readonly property bool paused: recording && recordState?.paused === true
     readonly property bool starting: !recording && recordState?.loading === true
     readonly property int elapsed: recordState?.seconds ?? 0
+    readonly property bool isGsr: Config.options.screenRecord.service === "gpu-screen-recorder"
+    readonly property bool isWf: Config.options.screenRecord.service === "wf-recorder"
+    property bool paramsExpanded: false
+
+    readonly property string serviceSummary: {
+        const sr = Config.options.screenRecord;
+        if (sr.service === "gpu-screen-recorder") {
+            const q = sr.gsr.bitrateMode === "cbr"
+                ? `${Math.round(sr.gsr.cbrBitrateKbps / 1000)}M`
+                : sr.gsr.quality.replace("_", " ");
+            return `GSR · ${sr.gsr.codec.toUpperCase()} · ${q} · ${sr.framerate}fps · ${(sr.format || "mp4").toUpperCase()}`;
+        }
+        if (sr.service === "obs") {
+            return "OBS Studio";
+        }
+        return `wf-recorder · ${sr.quality} · ${sr.framerate}fps · ${(sr.format || "mp4").toUpperCase()}`;
+    }
+
+    function cycleValue(current, list) {
+        const idx = list.indexOf(current);
+        return list[(idx + 1) % list.length];
+    }
 
     readonly property string savePath: Config.options.screenRecord.savePath
     property var lastRecording: null
@@ -253,7 +275,10 @@ OverlayBackground {
                 materialSymbol: "capture"
                 name: Translation.tr("Record screen")
                 onClicked: {
-                    root.runRecordScript(["--fullscreen", "--sound"]);
+                    const args = ["--force-record", "--fullscreen"];
+                    if (Config.options.screenRecord.recordAudio) args.push("--sound");
+                    if (Config.options.screenRecord.recordMic) args.push("--mic");
+                    root.runRecordScript(args);
                     root.closeOverlay();
                 }
             }
@@ -342,6 +367,326 @@ OverlayBackground {
                 active: Notifications.silent
                 tooltip: Translation.tr("Do not disturb: keep notification popups out of the recording")
                 onClicked: Notifications.silent = !Notifications.silent
+            }
+
+            QuickChip {
+                visible: !root.recording
+                symbol: "tune"
+                label: Translation.tr("Params")
+                active: root.paramsExpanded
+                tooltip: Translation.tr("Configure recorder provider and encoding parameters")
+                onClicked: root.paramsExpanded = !root.paramsExpanded
+            }
+        }
+
+        // ── Active engine summary bar ────────────────────────────────
+        RippleButton {
+            visible: !root.recording
+            Layout.fillWidth: true
+            Layout.maximumWidth: 4 * 66 + 3 * 10
+            Layout.alignment: Qt.AlignHCenter
+            implicitHeight: engineSummaryRow.implicitHeight + 10
+            buttonRadius: Appearance.rounding.normal
+            colBackground: root.paramsExpanded ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer3
+            colBackgroundHover: root.paramsExpanded ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover
+            colRipple: root.paramsExpanded ? Appearance.colors.colSecondaryContainerActive : Appearance.colors.colLayer3Active
+            onClicked: root.paramsExpanded = !root.paramsExpanded
+
+            contentItem: RowLayout {
+                id: engineSummaryRow
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 6
+
+                MaterialSymbol {
+                    text: root.isGsr ? "memory" : (root.isWf ? "radio_button_checked" : "videocam")
+                    iconSize: 16
+                    color: root.paramsExpanded ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colPrimary
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.serviceSummary
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.weight: Font.Medium
+                    color: root.paramsExpanded ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer3
+                    elide: Text.ElideRight
+                }
+                MaterialSymbol {
+                    text: root.paramsExpanded ? "expand_less" : "expand_more"
+                    iconSize: 18
+                    color: root.paramsExpanded ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
+                }
+            }
+        }
+
+        // ── Expandable recording parameters drawer ───────────────────
+        Rectangle {
+            visible: root.paramsExpanded && !root.recording
+            Layout.fillWidth: true
+            Layout.maximumWidth: 4 * 66 + 3 * 10
+            Layout.alignment: Qt.AlignHCenter
+            implicitHeight: paramsCol.implicitHeight + 16
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer3
+
+            ColumnLayout {
+                id: paramsCol
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                    margins: 8
+                }
+                spacing: 6
+
+                // Provider selector
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: "wf-rec"
+                        active: Config.options.screenRecord.service === "wf-recorder"
+                        onClicked: Config.options.screenRecord.service = "wf-recorder"
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: "GSR"
+                        active: Config.options.screenRecord.service === "gpu-screen-recorder"
+                        onClicked: Config.options.screenRecord.service = "gpu-screen-recorder"
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: "OBS"
+                        active: Config.options.screenRecord.service === "obs"
+                        onClicked: Config.options.screenRecord.service = "obs"
+                    }
+                }
+
+                // Shared video & audio controls (wf-recorder & GSR)
+                GridLayout {
+                    visible: root.isGsr || root.isWf
+                    Layout.fillWidth: true
+                    columns: 3
+                    columnSpacing: 4
+                    rowSpacing: 4
+
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: Translation.tr("Audio")
+                        symbol: Config.options.screenRecord.recordAudio ? "volume_up" : "volume_off"
+                        active: Config.options.screenRecord.recordAudio
+                        onClicked: Config.options.screenRecord.recordAudio = !Config.options.screenRecord.recordAudio
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: Translation.tr("Mic")
+                        symbol: Config.options.screenRecord.recordMic ? "mic" : "mic_off"
+                        active: Config.options.screenRecord.recordMic
+                        onClicked: Config.options.screenRecord.recordMic = !Config.options.screenRecord.recordMic
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: Translation.tr("GPU")
+                        symbol: "bolt"
+                        active: Config.options.screenRecord.useGpu
+                        onClicked: Config.options.screenRecord.useGpu = !Config.options.screenRecord.useGpu
+                    }
+
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: (Config.options.screenRecord.format || "mp4").toUpperCase()
+                        tooltip: Translation.tr("Container format")
+                        onClicked: {
+                            const fmts = root.isGsr ? ["mp4", "mkv", "webm", "flv"] : ["mp4", "mkv", "webm", "gif"];
+                            Config.options.screenRecord.format = root.cycleValue(Config.options.screenRecord.format, fmts);
+                        }
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: `${Config.options.screenRecord.framerate} FPS`
+                        tooltip: Translation.tr("Target frame rate")
+                        onClicked: {
+                            const rates = root.isGsr ? [30, 60, 120, 144] : [30, 60, 120];
+                            Config.options.screenRecord.framerate = root.cycleValue(Config.options.screenRecord.framerate, rates);
+                        }
+                    }
+                    ParamPill {
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.resolution === "native" ? Translation.tr("Native") : Config.options.screenRecord.resolution
+                        tooltip: Translation.tr("Output resolution")
+                        onClicked: {
+                            const res = ["native", "2160p", "1440p", "1080p", "720p", "480p"];
+                            Config.options.screenRecord.resolution = root.cycleValue(Config.options.screenRecord.resolution, res);
+                        }
+                    }
+
+                    // wf-recorder specific row
+                    ParamPill {
+                        visible: root.isWf
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.quality
+                        tooltip: Translation.tr("Encoding quality")
+                        onClicked: Config.options.screenRecord.quality = root.cycleValue(Config.options.screenRecord.quality, ["low", "balanced", "high"])
+                    }
+                    ParamPill {
+                        visible: root.isWf
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.frameSync.toUpperCase()
+                        tooltip: Translation.tr("Frame timing (CFR / VFR)")
+                        onClicked: Config.options.screenRecord.frameSync = root.cycleValue(Config.options.screenRecord.frameSync, ["cfr", "vfr"])
+                    }
+                    Item { visible: root.isWf; Layout.fillWidth: true }
+
+                    // GPU Screen Recorder specific rows
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.codec.toUpperCase()
+                        tooltip: Translation.tr("Video codec (-k)")
+                        onClicked: {
+                            const codecs = ["auto", "h264", "hevc", "hevc_10bit", "hevc_hdr", "av1", "av1_10bit", "av1_hdr", "vp8", "vp9"];
+                            Config.options.screenRecord.gsr.codec = root.cycleValue(Config.options.screenRecord.gsr.codec, codecs);
+                        }
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.bitrateMode.toUpperCase()
+                        tooltip: Translation.tr("Bitrate mode (-bm)")
+                        onClicked: Config.options.screenRecord.gsr.bitrateMode = root.cycleValue(Config.options.screenRecord.gsr.bitrateMode, ["auto", "qp", "vbr", "cbr"])
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.bitrateMode === "cbr"
+                            ? `${Math.round(Config.options.screenRecord.gsr.cbrBitrateKbps / 1000)} Mbps`
+                            : Config.options.screenRecord.gsr.quality.replace("_", " ")
+                        tooltip: Config.options.screenRecord.gsr.bitrateMode === "cbr"
+                            ? Translation.tr("Constant bitrate (-q kbps)")
+                            : Translation.tr("Quality preset (-q)")
+                        onClicked: {
+                            if (Config.options.screenRecord.gsr.bitrateMode === "cbr") {
+                                Config.options.screenRecord.gsr.cbrBitrateKbps = root.cycleValue(
+                                    Config.options.screenRecord.gsr.cbrBitrateKbps, [5000, 10000, 15000, 25000, 40000, 60000]);
+                            } else {
+                                Config.options.screenRecord.gsr.quality = root.cycleValue(
+                                    Config.options.screenRecord.gsr.quality, ["medium", "high", "very_high", "ultra"]);
+                            }
+                        }
+                    }
+
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.frameSync.toUpperCase()
+                        tooltip: Translation.tr("Frame timing (-fm): cfr / vfr / content")
+                        onClicked: Config.options.screenRecord.frameSync = root.cycleValue(Config.options.screenRecord.frameSync, ["cfr", "vfr", "content"])
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Translation.tr("Cursor")
+                        active: Config.options.screenRecord.gsr.recordCursor
+                        tooltip: Translation.tr("Record mouse cursor (-cursor)")
+                        onClicked: Config.options.screenRecord.gsr.recordCursor = !Config.options.screenRecord.gsr.recordCursor
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.colorRange === "full" ? Translation.tr("Full") : Translation.tr("Limited")
+                        active: Config.options.screenRecord.gsr.colorRange === "full"
+                        tooltip: Translation.tr("Color range (-cr)")
+                        onClicked: Config.options.screenRecord.gsr.colorRange = Config.options.screenRecord.gsr.colorRange === "full" ? "limited" : "full"
+                    }
+
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.pixelFormat.toUpperCase()
+                        active: Config.options.screenRecord.gsr.pixelFormat === "yuv444"
+                        tooltip: Translation.tr("Pixel format (-pixfmt)")
+                        onClicked: Config.options.screenRecord.gsr.pixelFormat = Config.options.screenRecord.gsr.pixelFormat === "yuv444" ? "yuv420" : "yuv444"
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.tune === "quality" ? Translation.tr("Quality") : Translation.tr("Perf")
+                        active: Config.options.screenRecord.gsr.tune === "quality"
+                        tooltip: Translation.tr("Encoder tune (-tune): performance / quality")
+                        onClicked: Config.options.screenRecord.gsr.tune = Config.options.screenRecord.gsr.tune === "quality" ? "performance" : "quality"
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.captureSource === "portal" ? Translation.tr("Portal") : Translation.tr("Direct")
+                        active: Config.options.screenRecord.gsr.captureSource === "portal"
+                        tooltip: Translation.tr("Capture source (-w): Direct KMS / Wayland Portal")
+                        onClicked: Config.options.screenRecord.gsr.captureSource = Config.options.screenRecord.gsr.captureSource === "portal" ? "auto" : "portal"
+                    }
+
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.audioCodec.toUpperCase()
+                        tooltip: Translation.tr("Audio codec (-ac)")
+                        onClicked: Config.options.screenRecord.gsr.audioCodec = root.cycleValue(Config.options.screenRecord.gsr.audioCodec, ["opus", "aac", "flac", "mp3"])
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.mergeAudioTracks ? Translation.tr("Merge") : Translation.tr("Split")
+                        active: Config.options.screenRecord.gsr.mergeAudioTracks
+                        tooltip: Translation.tr("Merge desktop audio and microphone into one track")
+                        onClicked: Config.options.screenRecord.gsr.mergeAudioTracks = !Config.options.screenRecord.gsr.mergeAudioTracks
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: `${Config.options.screenRecord.gsr.keyint}s KI`
+                        tooltip: Translation.tr("Keyframe interval (-keyint)")
+                        onClicked: Config.options.screenRecord.gsr.keyint = root.cycleValue(Config.options.screenRecord.gsr.keyint, [1.0, 2.0, 4.0, 8.0])
+                    }
+
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.audioBitrate > 0
+                            ? `${Config.options.screenRecord.gsr.audioBitrate}k`
+                            : Translation.tr("Auto AB")
+                        tooltip: Translation.tr("Audio bitrate (-ab kbps)")
+                        onClicked: Config.options.screenRecord.gsr.audioBitrate = root.cycleValue(Config.options.screenRecord.gsr.audioBitrate, [0, 128, 192, 256, 320])
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Translation.tr("Low-Pwr")
+                        active: Config.options.screenRecord.gsr.lowPower
+                        tooltip: Translation.tr("Low-power encoding (-low-power)")
+                        onClicked: Config.options.screenRecord.gsr.lowPower = !Config.options.screenRecord.gsr.lowPower
+                    }
+                    ParamPill {
+                        visible: root.isGsr
+                        Layout.fillWidth: true
+                        label: Config.options.screenRecord.gsr.captureSource === "portal"
+                            ? Translation.tr("Token")
+                            : Translation.tr("CPU FB")
+                        active: Config.options.screenRecord.gsr.captureSource === "portal"
+                            ? Config.options.screenRecord.gsr.restorePortalSession
+                            : Config.options.screenRecord.gsr.fallbackCpuEncoding
+                        tooltip: Config.options.screenRecord.gsr.captureSource === "portal"
+                            ? Translation.tr("Restore portal session (-restore-portal-session)")
+                            : Translation.tr("Fallback to CPU encoding (-fallback-cpu-encoding)")
+                        onClicked: {
+                            if (Config.options.screenRecord.gsr.captureSource === "portal") {
+                                Config.options.screenRecord.gsr.restorePortalSession = !Config.options.screenRecord.gsr.restorePortalSession;
+                            } else {
+                                Config.options.screenRecord.gsr.fallbackCpuEncoding = !Config.options.screenRecord.gsr.fallbackCpuEncoding;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -586,5 +931,43 @@ OverlayBackground {
             color: Appearance.colors.colOnLayer3
         }
         StyledToolTip { text: smallButton.tooltip }
+    }
+
+    component ParamPill: RippleButton {
+        id: pill
+        required property string label
+        property string symbol: ""
+        property bool active: false
+        property string tooltip: ""
+        implicitHeight: 28
+        implicitWidth: pillRow.implicitWidth + 14
+        buttonRadius: Appearance.rounding.small
+        colBackground: pill.active ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer2
+        colBackgroundHover: pill.active ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer2Hover
+        colRipple: pill.active ? Appearance.colors.colSecondaryContainerActive : Appearance.colors.colLayer2Active
+
+        contentItem: RowLayout {
+            id: pillRow
+            anchors.centerIn: parent
+            spacing: 4
+            MaterialSymbol {
+                visible: pill.symbol !== ""
+                text: pill.symbol
+                iconSize: 14
+                color: pill.active ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer2
+            }
+            StyledText {
+                text: pill.label
+                font.pixelSize: Appearance.font.pixelSize.smallest
+                font.weight: pill.active ? Font.DemiBold : Font.Normal
+                color: pill.active ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer2
+                elide: Text.ElideRight
+            }
+        }
+
+        StyledToolTip {
+            extraVisibleCondition: pill.tooltip !== ""
+            text: pill.tooltip
+        }
     }
 }

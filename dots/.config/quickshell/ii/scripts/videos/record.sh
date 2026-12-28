@@ -29,16 +29,48 @@ fi
 # (and a plain `pkill wf-recorder` matched it), so pausing or stopping a recording must
 # only signal this one.
 REC_PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/ii-screen-record.pid"
+REC_SERVICE_FILE="${XDG_RUNTIME_DIR:-/tmp}/ii-screen-record.service"
+
+gsr_command() {
+    GSR_CMD=()
+    if command -v gpu-screen-recorder > /dev/null 2>&1; then
+        GSR_CMD=("gpu-screen-recorder")
+        return 0
+    elif [[ -d "/var/lib/flatpak/app/com.dec05eba.gpu_screen_recorder" || -d "$HOME/.local/share/flatpak/app/com.dec05eba.gpu_screen_recorder" ]] \
+        || flatpak list 2>/dev/null | grep -q "com.dec05eba.gpu_screen_recorder"; then
+        GSR_CMD=("flatpak" "run" "--command=gpu-screen-recorder" "com.dec05eba.gpu_screen_recorder")
+        return 0
+    fi
+    return 1
+}
+
+rec_pid_is_gsr() {
+    local pid="$1" comm cmdline svc
+    [[ -n "$pid" ]] || return 1
+    svc="$(cat "$REC_SERVICE_FILE" 2>/dev/null)"
+    if [[ "$svc" == "gpu-screen-recorder" ]]; then
+        return 0
+    fi
+    comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+    if [[ "$comm" == gpu-screen-reco* ]]; then
+        return 0
+    fi
+    cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+    [[ "$cmdline" == *gpu-screen-recorder* ]]
+}
+
 rec_pid() {
-    local pid comm
+    local pid comm cmdline
     pid="$(cat "$REC_PID_FILE" 2>/dev/null)"
     comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
-    if [[ -n "$pid" && ( "$comm" == "wf-recorder" || "$comm" == "ii-wf-recorder" ) ]]; then
+    cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+    if [[ -n "$pid" && ( "$comm" == "wf-recorder" || "$comm" == "ii-wf-recorder" || "$comm" == gpu-screen-reco* || "$cmdline" == *gpu-screen-recorder* ) ]]; then
         echo "$pid"
         return 0
     fi
     # A recording started before the pid file existed: the stock binary, matched exactly.
-    pgrep -x wf-recorder | head -n 1 | grep .
+    pgrep -x wf-recorder | head -n 1 | grep . && return 0
+    pgrep -x gpu-screen-reco | head -n 1 | grep .
 }
 # Runs the recorder in the background with its pid on file, and waits for it.
 REC_CHILD_PID=""
@@ -46,11 +78,32 @@ run_recorder() {
     "$REC_BIN" "$@" &
     REC_CHILD_PID=$!
     echo "$REC_CHILD_PID" > "$REC_PID_FILE"
+    echo "wf-recorder" > "$REC_SERVICE_FILE"
     wait "$REC_CHILD_PID"
     local status=$?
     REC_CHILD_PID=""
-    rm -f "$REC_PID_FILE"
+    rm -f "$REC_PID_FILE" "$REC_SERVICE_FILE"
     return $status
+}
+
+run_gsr_recorder() {
+    "${GSR_CMD[@]}" "$@" &
+    REC_CHILD_PID=$!
+    echo "$REC_CHILD_PID" > "$REC_PID_FILE"
+    echo "gpu-screen-recorder" > "$REC_SERVICE_FILE"
+    wait "$REC_CHILD_PID"
+    local status=$?
+    REC_CHILD_PID=""
+    rm -f "$REC_PID_FILE" "$REC_SERVICE_FILE"
+    return $status
+}
+
+bool_to_yesno() {
+    if [[ "$1" == "true" || "$1" == "1" || "$1" == "yes" ]]; then
+        echo "yes"
+    else
+        echo "no"
+    fi
 }
 
 # Temporary PulseAudio/PipeWire mix sink when recording desktop audio + microphone.
@@ -183,6 +236,87 @@ if [[ "$REC_MIC_DEVICE" == "null" ]]; then
     REC_MIC_DEVICE=""
 fi
 
+# GPU Screen Recorder specific parameters
+GSR_CODEC=$(jq -r ".screenRecord.gsr.codec" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_CODEC" || "$GSR_CODEC" == "null" ]]; then
+    GSR_CODEC="auto"
+fi
+
+GSR_QUALITY=$(jq -r ".screenRecord.gsr.quality" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_QUALITY" || "$GSR_QUALITY" == "null" ]]; then
+    GSR_QUALITY="very_high"
+fi
+
+GSR_BITRATE_MODE=$(jq -r ".screenRecord.gsr.bitrateMode" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_BITRATE_MODE" || "$GSR_BITRATE_MODE" == "null" ]]; then
+    GSR_BITRATE_MODE="auto"
+fi
+
+GSR_CBR_BITRATE_KBPS=$(jq -r ".screenRecord.gsr.cbrBitrateKbps" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_CBR_BITRATE_KBPS" || "$GSR_CBR_BITRATE_KBPS" == "null" ]]; then
+    GSR_CBR_BITRATE_KBPS="15000"
+fi
+
+GSR_COLOR_RANGE=$(jq -r ".screenRecord.gsr.colorRange" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_COLOR_RANGE" || "$GSR_COLOR_RANGE" == "null" ]]; then
+    GSR_COLOR_RANGE="limited"
+fi
+
+GSR_PIXEL_FORMAT=$(jq -r ".screenRecord.gsr.pixelFormat" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_PIXEL_FORMAT" || "$GSR_PIXEL_FORMAT" == "null" ]]; then
+    GSR_PIXEL_FORMAT="yuv420"
+fi
+
+GSR_TUNE=$(jq -r ".screenRecord.gsr.tune" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_TUNE" || "$GSR_TUNE" == "null" ]]; then
+    GSR_TUNE="performance"
+fi
+
+GSR_AUDIO_CODEC=$(jq -r ".screenRecord.gsr.audioCodec" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_AUDIO_CODEC" || "$GSR_AUDIO_CODEC" == "null" ]]; then
+    GSR_AUDIO_CODEC="opus"
+fi
+
+GSR_AUDIO_BITRATE=$(jq -r ".screenRecord.gsr.audioBitrate" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_AUDIO_BITRATE" || "$GSR_AUDIO_BITRATE" == "null" ]]; then
+    GSR_AUDIO_BITRATE="0"
+fi
+
+GSR_MERGE_AUDIO_TRACKS=$(jq -r ".screenRecord.gsr.mergeAudioTracks" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_MERGE_AUDIO_TRACKS" || "$GSR_MERGE_AUDIO_TRACKS" == "null" ]]; then
+    GSR_MERGE_AUDIO_TRACKS="true"
+fi
+
+GSR_RECORD_CURSOR=$(jq -r ".screenRecord.gsr.recordCursor" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_RECORD_CURSOR" || "$GSR_RECORD_CURSOR" == "null" ]]; then
+    GSR_RECORD_CURSOR="true"
+fi
+
+GSR_KEYINT=$(jq -r ".screenRecord.gsr.keyint" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_KEYINT" || "$GSR_KEYINT" == "null" ]]; then
+    GSR_KEYINT="2.0"
+fi
+
+GSR_FALLBACK_CPU_ENCODING=$(jq -r ".screenRecord.gsr.fallbackCpuEncoding" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_FALLBACK_CPU_ENCODING" || "$GSR_FALLBACK_CPU_ENCODING" == "null" ]]; then
+    GSR_FALLBACK_CPU_ENCODING="true"
+fi
+
+GSR_LOW_POWER=$(jq -r ".screenRecord.gsr.lowPower" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_LOW_POWER" || "$GSR_LOW_POWER" == "null" ]]; then
+    GSR_LOW_POWER="false"
+fi
+
+GSR_CAPTURE_SOURCE=$(jq -r ".screenRecord.gsr.captureSource" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_CAPTURE_SOURCE" || "$GSR_CAPTURE_SOURCE" == "null" ]]; then
+    GSR_CAPTURE_SOURCE="auto"
+fi
+
+GSR_RESTORE_PORTAL_SESSION=$(jq -r ".screenRecord.gsr.restorePortalSession" "$CONFIG_FILE" 2>/dev/null)
+if [[ -z "$GSR_RESTORE_PORTAL_SESSION" || "$GSR_RESTORE_PORTAL_SESSION" == "null" ]]; then
+    GSR_RESTORE_PORTAL_SESSION="true"
+fi
+
 RECORDING_DIR=""
 
 TIMER_PID=""  
@@ -229,10 +363,14 @@ cleanup() {
 
 on_signal() {
     if [[ -n "$REC_CHILD_PID" ]]; then
-        kill -CONT "$REC_CHILD_PID" 2>/dev/null
-        kill "$REC_CHILD_PID" 2>/dev/null
+        if rec_pid_is_gsr "$REC_CHILD_PID"; then
+            kill -INT "$REC_CHILD_PID" 2>/dev/null
+        else
+            kill -CONT "$REC_CHILD_PID" 2>/dev/null
+            kill "$REC_CHILD_PID" 2>/dev/null
+        fi
         wait "$REC_CHILD_PID" 2>/dev/null
-        rm -f "$REC_PID_FILE"
+        rm -f "$REC_PID_FILE" "$REC_SERVICE_FILE"
     fi
     exit 1
 }
@@ -579,14 +717,19 @@ toggle_pause() {
     if [[ "$REC_SERVICE" == "obs" ]] && { pgrep -x "obs" > /dev/null || pgrep -f "com.obsproject.Studio" > /dev/null; }; then
         python3 "$SCRIPT_DIR/obs_pause.py" 2>/dev/null || return
     elif rec_pid=$(rec_pid); then
-        # wf-recorder has no pause feature and installs no SIGUSR1 handler, so the
-        # default action applies: SIGUSR1 terminates it. That is why pausing used to
-        # end the recording. Suspending the process instead keeps the encoder and the
-        # output file alive; the paused span shows up as a still frame in the video.
-        if [[ "$target_paused" == "true" ]]; then
-            kill -STOP "$rec_pid" || return
+        if rec_pid_is_gsr "$rec_pid"; then
+            # gpu-screen-recorder handles pause/unpause natively via SIGUSR2.
+            kill -USR2 "$rec_pid" || return
         else
-            kill -CONT "$rec_pid" || return
+            # wf-recorder has no pause feature and installs no SIGUSR1 handler, so the
+            # default action applies: SIGUSR1 terminates it. That is why pausing used to
+            # end the recording. Suspending the process instead keeps the encoder and the
+            # output file alive; the paused span shows up as a still frame in the video.
+            if [[ "$target_paused" == "true" ]]; then
+                kill -STOP "$rec_pid" || return
+            else
+                kill -CONT "$rec_pid" || return
+            fi
         fi
     else
         return
@@ -703,14 +846,24 @@ fi
 if rec_pid=$(rec_pid); then
     notify-send "Recording Stopped" "Stopped" -a 'Recorder' &
     updatestate false
-    # A paused recorder is SIGSTOPped: it cannot run its shutdown handler (and would
-    # never flush the file) until it is resumed, so always continue it before killing.
-    kill -CONT "$rec_pid" 2>/dev/null
-    kill "$rec_pid" 2>/dev/null
-    for _ in {1..40}; do
-        kill -0 "$rec_pid" 2>/dev/null || break
-        sleep 0.05
-    done
+    if rec_pid_is_gsr "$rec_pid"; then
+        # gpu-screen-recorder finalizes the output cleanly on SIGINT.
+        kill -INT "$rec_pid" 2>/dev/null
+        for _ in {1..80}; do
+            kill -0 "$rec_pid" 2>/dev/null || break
+            sleep 0.05
+        done
+    else
+        # A paused recorder is SIGSTOPped: it cannot run its shutdown handler (and would
+        # never flush the file) until it is resumed, so always continue it before killing.
+        kill -CONT "$rec_pid" 2>/dev/null
+        kill "$rec_pid" 2>/dev/null
+        for _ in {1..40}; do
+            kill -0 "$rec_pid" 2>/dev/null || break
+            sleep 0.05
+        done
+    fi
+    rm -f "$REC_PID_FILE" "$REC_SERVICE_FILE"
     unload_mix_modules
     exit 0
 fi
@@ -889,6 +1042,121 @@ if [[ -n "$OBS_CMD" ]]; then
 
     updatestate false
     exit 0
+elif [[ "$REC_SERVICE" == "gpu-screen-recorder" ]]; then
+    if ! gsr_command; then
+        notify-send "GPU Screen Recorder not found" "Install gpu-screen-recorder or Flatpak com.dec05eba.gpu_screen_recorder." -a 'Recorder' &
+        updatestate false
+        exit 1
+    fi
+
+    case "$REC_FORMAT" in
+        mp4|mkv|webm|flv) gsr_format="$REC_FORMAT" ;;
+        *) gsr_format="mp4" ;;
+    esac
+    FILENAME="recording_$(getdate).${gsr_format}"
+
+    GSR_ARGS=()
+    if [[ "$GSR_CAPTURE_SOURCE" == "portal" ]]; then
+        GSR_PORTAL_TOKEN="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/gsr-portal-token"
+        mkdir -p "$(dirname "$GSR_PORTAL_TOKEN")"
+        GSR_ARGS+=(
+            "-w" "portal"
+            "-restore-portal-session" "$(bool_to_yesno "$GSR_RESTORE_PORTAL_SESSION")"
+            "-portal-session-token-filepath" "$GSR_PORTAL_TOKEN"
+        )
+    elif [[ $FULLSCREEN_FLAG -eq 1 ]]; then
+        MONITOR="$(getactivemonitor)"
+        GSR_ARGS+=("-w" "$MONITOR")
+    else
+        if [[ -n "$MANUAL_REGION" ]]; then
+            region="$MANUAL_REGION"
+        else
+            if ! region="$(slurp 2>&1)"; then
+                notify-send "Recording cancelled" "Selection was cancelled" -a 'Recorder' & disown
+                updatestate false
+                exit 1
+            fi
+        fi
+
+        pos="${region%% *}"      # x,y
+        size="${region##* }"     # WxH
+        x="${pos%,*}"
+        y="${pos#*,}"
+        GSR_ARGS+=("-w" "region" "-region" "${size}+${x}+${y}")
+    fi
+
+    GSR_ARGS+=("-c" "$gsr_format" "-f" "$REC_FRAMERATE" "-fm" "$REC_FRAME_SYNC")
+
+    read -r box_w box_h <<< "$(resolution_box)"
+    if [[ -n "$box_w" && -n "$box_h" ]]; then
+        GSR_ARGS+=("-s" "${box_w}x${box_h}")
+    fi
+
+    if [[ "$REC_USE_GPU" == "true" ]]; then
+        GSR_ARGS+=("-encoder" "gpu" "-fallback-cpu-encoding" "$(bool_to_yesno "$GSR_FALLBACK_CPU_ENCODING")")
+    else
+        GSR_ARGS+=("-encoder" "cpu")
+    fi
+
+    GSR_ARGS+=("-k" "$GSR_CODEC" "-bm" "$GSR_BITRATE_MODE")
+    if [[ "$GSR_BITRATE_MODE" == "cbr" ]]; then
+        GSR_ARGS+=("-q" "$GSR_CBR_BITRATE_KBPS")
+    else
+        GSR_ARGS+=("-q" "$GSR_QUALITY")
+    fi
+
+    GSR_ARGS+=(
+        "-cr" "$GSR_COLOR_RANGE"
+        "-pixfmt" "$GSR_PIXEL_FORMAT"
+        "-tune" "$GSR_TUNE"
+        "-cursor" "$(bool_to_yesno "$GSR_RECORD_CURSOR")"
+        "-keyint" "$GSR_KEYINT"
+        "-low-power" "$(bool_to_yesno "$GSR_LOW_POWER")"
+    )
+
+    gsr_audio_out=""
+    gsr_audio_in=""
+    if [[ $SOUND_FLAG -eq 1 ]]; then
+        gsr_audio_out="default_output"
+    fi
+    if [[ $MIC_FLAG -eq 1 ]]; then
+        if [[ -n "$REC_MIC_DEVICE" && -n "$MIC_DEVICE" ]]; then
+            gsr_audio_in="device:${MIC_DEVICE}"
+        else
+            gsr_audio_in="default_input"
+        fi
+    fi
+
+    if [[ -n "$gsr_audio_out" && -n "$gsr_audio_in" ]]; then
+        if [[ "$GSR_MERGE_AUDIO_TRACKS" == "true" ]]; then
+            GSR_ARGS+=("-a" "${gsr_audio_out}|${gsr_audio_in}")
+        else
+            GSR_ARGS+=("-a" "$gsr_audio_out" "-a" "$gsr_audio_in")
+        fi
+    elif [[ -n "$gsr_audio_out" ]]; then
+        GSR_ARGS+=("-a" "$gsr_audio_out")
+    elif [[ -n "$gsr_audio_in" ]]; then
+        GSR_ARGS+=("-a" "$gsr_audio_in")
+    fi
+
+    if [[ -n "$gsr_audio_out" || -n "$gsr_audio_in" ]]; then
+        GSR_ARGS+=("-ac" "$GSR_AUDIO_CODEC")
+        if [[ "$GSR_AUDIO_BITRATE" =~ ^[0-9]+$ ]] && (( GSR_AUDIO_BITRATE > 0 )); then
+            GSR_ARGS+=("-ab" "$GSR_AUDIO_BITRATE")
+        fi
+    fi
+
+    GSR_ARGS+=("-o" "$FILENAME")
+
+    notify-send "Starting recording" "$FILENAME" -a 'Recorder' & disown
+    updatestate true
+    run_gsr_recorder "${GSR_ARGS[@]}"
+
+    if [[ -f "$FILENAME" ]]; then
+        notify-send "Recording Finished" "Saved to: $PWD/$FILENAME" -a 'Recorder' &
+        qs -c ii ipc call launchVideoEditor handle "$PWD/$FILENAME"
+    fi
+    updatestate false
 else
     FILENAME="recording_$(getdate).${REC_FORMAT}"
 

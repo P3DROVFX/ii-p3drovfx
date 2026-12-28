@@ -9267,6 +9267,44 @@ Singleton {
                 property bool showEditPrompt: true
                 property bool openInLosslessCut: false
 
+                property JsonObject gsr: JsonObject {
+                    // Video codec passed to -k: "auto" | "h264" | "hevc" | "hevc_hdr" | "hevc_10bit" |
+                    // "av1" | "av1_hdr" | "av1_10bit" | "vp8" | "vp9"
+                    property string codec: "auto"
+                    // Quality preset passed to -q when bitrateMode !== "cbr":
+                    // "medium" | "high" | "very_high" | "ultra"
+                    property string quality: "very_high"
+                    // Bitrate mode passed to -bm: "auto" | "qp" | "vbr" | "cbr"
+                    property string bitrateMode: "auto"
+                    // Constant bitrate in kbps passed to -q when bitrateMode === "cbr"
+                    property int cbrBitrateKbps: 15000
+                    // Color range passed to -cr: "limited" | "full"
+                    property string colorRange: "limited"
+                    // Pixel format passed to -pixfmt: "yuv420" | "yuv444"
+                    property string pixelFormat: "yuv420"
+                    // Encoder tune passed to -tune: "performance" | "quality"
+                    property string tune: "performance"
+                    // Audio codec passed to -ac: "opus" | "aac" | "flac" | "mp3"
+                    property string audioCodec: "opus"
+                    // Audio bitrate in kbps passed to -ab (0 = encoder default)
+                    property int audioBitrate: 0
+                    // When both desktop audio and mic are enabled: true merges into one track via "|",
+                    // false records separate audio tracks (-a ... -a ...).
+                    property bool mergeAudioTracks: true
+                    // Record mouse cursor (-cursor yes|no)
+                    property bool recordCursor: true
+                    // Keyframe interval in seconds (-keyint)
+                    property real keyint: 2.0
+                    // Allow fallback to CPU encoding if GPU encoding fails (-fallback-cpu-encoding)
+                    property bool fallbackCpuEncoding: true
+                    // Low-power hardware encoding mode (-low-power)
+                    property bool lowPower: false
+                    // Capture source: "auto" (Hyprland monitor/region via KMS) | "portal" (xdg-desktop-portal)
+                    property string captureSource: "auto"
+                    // Reuse previous Wayland portal session token (-restore-portal-session)
+                    property bool restorePortalSession: true
+                }
+
                 property JsonObject keypress: JsonObject {
                     // The persistent default applied to every new recording; the
                     // recording indicator can override it for one clip.
