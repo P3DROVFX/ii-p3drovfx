@@ -137,6 +137,7 @@ MixCollectionPage {
             { icon: "shuffle", label: Translation.tr("Shuffle"), run: () => MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation()) }
         );
         if (root.own) groups.push([
+            { icon: "edit", label: Translation.tr("Edit"), run: () => MusicStore.openSheet("playlistEdit", { playlistId: root.collectionId, title: root.title, cover: root.cover }) },
             { icon: "delete", label: Translation.tr("Delete playlist"), danger: true, run: () => MusicStore.deletePlaylist(root.collectionId, root.title, query.hasMore ? 0 : root.raw.length) }
         ]);
         else if (root.album && MusicStore.caps.saveAlbum) groups.push([
@@ -495,6 +496,16 @@ MixCollectionPage {
                         symbol: "shuffle"
                         label: Translation.tr("Shuffle")
                         onClicked: MusicPlayer.playShuffled(root.tracks, root.title, "playlist", root.collectionId, root.playContinuation())
+                    }
+
+                    MusicIconButton {
+                        visible: root.own
+                        kind: "tonal"
+                        size: 52
+                        iconPx: 24
+                        symbol: "playlist_add"
+                        label: Translation.tr("Add songs")
+                        onClicked: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
                     }
 
                     MusicIconButton {
