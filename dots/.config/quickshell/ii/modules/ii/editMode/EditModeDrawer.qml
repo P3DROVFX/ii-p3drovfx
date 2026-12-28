@@ -1135,7 +1135,7 @@ Item {
                 spacing: 3
                 model: root.desktopAppsItems
 
-                delegate: EditPanelRow {
+                delegate: EditAppRow {
                     required property var modelData
                     required property int index
                     width: desktopAppList.width
@@ -1474,7 +1474,7 @@ Item {
                 spacing: 3
                 model: root.dockItems
 
-                delegate: EditPanelRow {
+                delegate: EditAppRow {
                     required property var modelData
                     required property int index
                     width: appList.width
@@ -1557,7 +1557,7 @@ Item {
                     }
                 }
 
-                delegate: EditPanelRow {
+                delegate: EditAppRow {
                     required property var modelData
                     required property int index
                     width: appsList.width
@@ -1657,7 +1657,7 @@ Item {
                     spacing: 3
                     model: Array.from(AppSearch.list ?? []).filter(e => e && e.id && !e.noDisplay)
 
-                    delegate: EditPanelRow {
+                    delegate: EditAppRow {
                         required property var modelData
                         required property int index
                         width: pairAppList.width
@@ -1754,7 +1754,7 @@ Item {
                     spacing: 3
                     model: Array.from(AppSearch.list ?? []).filter(e => e && e.id && !e.noDisplay)
 
-                    delegate: EditPanelRow {
+                    delegate: EditAppRow {
                         required property var modelData
                         required property int index
                         width: folderAppList.width
