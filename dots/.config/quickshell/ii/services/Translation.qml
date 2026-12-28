@@ -156,11 +156,15 @@ Singleton {
             const availableLanguages = translationReader === generatedTranslationFileView
                 ? root.availableGeneratedLanguages
                 : root.availableLanguages;
-            if (!availableLanguages || !availableLanguages.includes(translationReader.languageCode)) {
+            // Share the Arabic catalogue without changing the locale used for dates and numbers.
+            let code = translationReader.languageCode;
+            if (/^ar(?:[_-]|$)/i.test(code) && !availableLanguages.includes(code))
+                code = "ar_SA";
+            if (!availableLanguages.includes(code)) {
                 translationReader.contentLoaded({});
                 return;
             }
-            translationReader.path = `${translationReader.translationsDir}/${translationReader.languageCode}.json`;
+            translationReader.path = `${translationReader.translationsDir}/${code}.json`;
             translationReader.reload();
         }
         path: ""
