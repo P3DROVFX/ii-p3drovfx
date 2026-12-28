@@ -244,11 +244,15 @@ Scope {
 
             readonly property bool anySidebarOpen: GlobalStates.effectiveLeftOpen || GlobalStates.effectiveRightOpen
 
+            readonly property bool hiddenBySidebar: GlobalStates.connectModeActive && !GlobalStates.editMode && (
+                (GlobalStates.effectiveLeftMonitor === dockMotion.screenName && (GlobalStates.effectiveLeftOpen || GlobalStates.animatedLeftSidebarWidth > 0))
+                || (GlobalStates.effectiveRightMonitor === dockMotion.screenName && (GlobalStates.effectiveRightOpen || GlobalStates.animatedRightSidebarWidth > 0)))
+
             // Connect mode draws the sidebars inside the top layer, which ignores every
             // exclusive zone: a pinned vertical dock on the sidebar's edge would sit under
             // it. It rides along instead, the way the connected vertical bar does. Separate
             // sidebars (default, Float+Connect) are their own surfaces and sit beside it.
-            readonly property bool sidebarPushes: dock.pinned && dock.isVertical
+            readonly property bool sidebarPushes: !hiddenBySidebar && dock.pinned && dock.isVertical
                 && GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate
             readonly property bool pushSideIsLeft: dock.dockEffectivePosition === "left"
             readonly property bool pushSideOnScreen: (dockRoot.screen?.name ?? "")
@@ -368,7 +372,7 @@ Scope {
             }
 
             readonly property bool blockHoverInFullscreen: Config.options?.dock?.blockHoverInFullscreen ?? true
-            readonly property bool hoverBlocked: blockHoverInFullscreen && hasFullscreenWindow
+            readonly property bool hoverBlocked: hiddenBySidebar || (blockHoverInFullscreen && hasFullscreenWindow)
             readonly property bool effectiveHoverToReveal: (Config.options?.dock?.hoverToReveal ?? true) && !hoverBlocked
 
             // Edit Mode holds the dock revealed: its viewport reserves the dock's edge whatever the
@@ -384,7 +388,7 @@ Scope {
             // zone, and shows on hover like an unpinned one (when hover is allowed there).
             readonly property bool pinnedShown: dock.pinned && !dockRoot.hasFullscreenWindow
             readonly property bool hideOnEmptyWorkspace: Config.options?.dock?.hideOnEmptyWorkspace ?? false
-            property bool reveal: dockMotion.holdOpen || (dockRoot.mediaHide > 0 && dockRoot.mediaHide < 1) || revealWanted
+            property bool reveal: !hiddenBySidebar && (dockMotion.holdOpen || (dockRoot.mediaHide > 0 && dockRoot.mediaHide < 1) || revealWanted)
             readonly property bool revealWanted: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (!dockRoot.hideOnEmptyWorkspace && workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
             property bool positionChanging: false
 

@@ -6857,7 +6857,7 @@
     "Dynamic Island behavior": "Dynamic Island behavior",
     "Dynamic Island in Bar Center": "Dynamic Island in Bar Center",
     "Dynamic Island in bar center": "Dynamic Island in bar center",
-    "Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default.": "Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default.",
+    "Connect mode is unavailable with the Dynamic Island bar style.": "Connect mode is unavailable with the Dynamic Island bar style.",
     "Dynamic album colors": "Dynamic album colors",
     "Dynamic icon spacing": "Dynamic icon spacing",
     "EAP method": "EAP method",

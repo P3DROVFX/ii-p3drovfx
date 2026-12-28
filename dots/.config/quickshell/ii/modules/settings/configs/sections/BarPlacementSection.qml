@@ -128,9 +128,6 @@ ColumnLayout {
                         if (!isVertical && !isBottom && Config.options.bar.floatingNotch.enable) {
                             root.notice(Translation.tr("Floating Dynamic Island is not supported with the bar at the Top. It was automatically disabled."));
                         }
-                        if (!isVertical && Config.options.bar.cornerStyle === 3 && Config.options.sidebar.sidebarStyle === "connect") {
-                            root.notice(Translation.tr("Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default."));
-                        }
                         ShellModePolicy.setBarPosition(newValue);
                     }
                     options: {

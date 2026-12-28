@@ -662,7 +662,7 @@ PanelWindow {
                             bottom: undefined
                         }
                         height: Appearance.rounding.screenRounding
-                        active: hBarItem.showBarBackground && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
+                        active: hBarItem.showBarBackground && Config.options.bar.barBackgroundStyle !== 3 && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
 
                         states: State {
                             name: "bottom"
@@ -907,7 +907,7 @@ PanelWindow {
                             right: undefined
                         }
                         width: Appearance.rounding.screenRounding
-                        active: vBarItem.showBarBackground && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
+                        active: vBarItem.showBarBackground && Config.options.bar.barBackgroundStyle !== 3 && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
 
                         states: State {
                             name: "right"

@@ -3680,15 +3680,8 @@ Singleton {
     readonly property bool zscrollLayoutActive: Persistent.states.hyprland.layout === "lua:zscroll"
 
     Connections {
-        target: Config.ready ? Config.options.bar : null
-        function onBarBackgroundStyleChanged() {
-            root.enforceSidebarStyle();
-        }
-    }
-
-    Connections {
-        target: Config.ready ? Config.options.sidebar : null
-        function onSidebarStyleChanged() {
+        target: ShellModePolicy
+        function onShouldForceDefaultChanged() {
             root.enforceSidebarStyle();
         }
     }
