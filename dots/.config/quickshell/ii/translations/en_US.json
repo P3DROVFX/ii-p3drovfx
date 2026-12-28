@@ -20061,5 +20061,10 @@
     "A stops like a record and B starts": "A stops like a record and B starts",
     "A pumps with the beat while B comes in": "A pumps with the beat while B comes in",
     "The last bar of A loops and fades away": "The last bar of A loops and fades away",
-    "A loop of B teases before it is let go": "A loop of B teases before it is let go"
+    "A loop of B teases before it is let go": "A loop of B teases before it is let go",
+    "after %1 s": "after %1 s",
+    "Other curves": "Other curves",
+    "Show the curves of the other tools behind this one": "Show the curves of the other tools behind this one",
+    "Mix lyrics page": "Mix lyrics page",
+    "Large lyrics with timing controls while Mix is on. Off, the Now Playing style shows its own lyrics.": "Large lyrics with timing controls while Mix is on. Off, the Now Playing style shows its own lyrics."
 }

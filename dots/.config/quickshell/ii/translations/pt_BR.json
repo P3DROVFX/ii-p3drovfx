@@ -20567,5 +20567,10 @@
     "A stops like a record and B starts": "A para como um disco e B começa",
     "A pumps with the beat while B comes in": "A pulsa com a batida enquanto B entra",
     "The last bar of A loops and fades away": "O último compasso de A se repete e some",
-    "A loop of B teases before it is let go": "Um loop de B provoca antes de ser solto"
+    "A loop of B teases before it is let go": "Um loop de B provoca antes de ser solto",
+    "after %1 s": "após %1 s",
+    "Other curves": "Outras curvas",
+    "Show the curves of the other tools behind this one": "Mostrar as curvas das outras ferramentas atrás desta",
+    "Mix lyrics page": "Página de letras do Mix",
+    "Large lyrics with timing controls while Mix is on. Off, the Now Playing style shows its own lyrics.": "Letras grandes com ajuste de tempo enquanto o Mix está ligado. Desligado, o estilo do Tocando agora mostra as próprias letras."
 }
