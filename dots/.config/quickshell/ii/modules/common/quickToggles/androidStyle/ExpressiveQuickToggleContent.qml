@@ -141,13 +141,12 @@ Item {
             cursorShape: Qt.PointingHandCursor
             onClicked: root.tile.mainAction()
         }
-        Loader {
-            active: root.tile.hasMenu && spot.hovered
-            sourceComponent: StyledToolTip {
-                parent: spot
-                extraVisibleCondition: true
-                text: root.isOn ? Translation.tr("Turn off") : Translation.tr("Turn on")
-            }
+        readonly property string hint: root.tile.hasMenu && spot.hovered
+            ? (root.isOn ? Translation.tr("Turn off") : Translation.tr("Turn on")) : ""
+        onHintChanged: root.tile.powerHint = spot.hint
+        Component.onDestruction: {
+            if (spot.hint !== "" && root.tile)
+                root.tile.powerHint = "";
         }
     }
 

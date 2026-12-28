@@ -364,12 +364,15 @@ Item {
 
     // Only instantiate StyledToolTip when the tile is actually hovered and has text.
     Loader {
-        active: Boolean(root.target) && root.target.tooltipText !== ""
+        id: tooltipLoader
+        readonly property string text: root.target
+            ? [root.target.tooltipText, root.target.powerHint].filter(line => !!line).join("\n") : ""
+        active: Boolean(root.target) && text !== ""
             && (root.target.hovered || root.containsMouse)
         sourceComponent: StyledToolTip {
             parent: root.target
             extraVisibleCondition: true
-            text: root.target ? root.target.tooltipText : ""
+            text: tooltipLoader.text
         }
     }
 }
