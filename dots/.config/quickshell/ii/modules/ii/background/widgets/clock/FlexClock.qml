@@ -11,6 +11,9 @@ import qs.modules.ii.background.widgets
 AbstractBackgroundWidget {
     id: root
 
+    readonly property real dialWidth: width * renderScale
+    readonly property real dialHeight: height * renderScale
+
     configEntryName: "clock_flex"
 
     readonly property real contentScale: (Config.options.background.widgets.clock_flex.widgetSize ?? 100) / 100.0
@@ -32,19 +35,19 @@ AbstractBackgroundWidget {
     readonly property color colorDiagonalB: WidgetColorScheme.accentColor
 
     // Stroke thickness around upper elements (die-cut margin)
-    readonly property real strokeWidth: root.width * 0.020
+    readonly property real strokeWidth: root.dialWidth * 0.020
 
     // Tight grid 2x2 cell dimensions
-    readonly property real cellW: root.width * 0.66
-    readonly property real cellH: root.height * 0.66
+    readonly property real cellW: root.dialWidth * 0.66
+    readonly property real cellH: root.dialHeight * 0.66
 
     // Cell positions (fine-tuned spacing)
-    readonly property real col0X: root.width * 0.00
-    readonly property real col1X: root.width * 0.30
-    readonly property real row0Y: root.height * -0.04
-    readonly property real row1Y: root.height * 0.42
+    readonly property real col0X: root.dialWidth * 0.00
+    readonly property real col1X: root.dialWidth * 0.30
+    readonly property real row0Y: root.dialHeight * -0.04
+    readonly property real row1Y: root.dialHeight * 0.42
 
-    readonly property real glyphPixelSize: root.height * 0.66
+    readonly property real glyphPixelSize: root.dialHeight * 0.66
 
     // Smooth circle sample offset model for clean outline masks without sharp corner artifacts
     readonly property var strokeOffsets: [
@@ -73,8 +76,9 @@ AbstractBackgroundWidget {
         visible: Config.options.background.widgets.enableShadows ?? false
     }
 
-    Item {
+    Supersampled {
         id: container
+        factor: root.renderScale
         anchors.fill: parent
 
         // Reusable Digit template
