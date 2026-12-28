@@ -212,60 +212,57 @@ PanelWindow {
         /**
          * Swipe up anywhere to close, following the finger — the way Android's shade closes.
          *
-         * A pointer handler on an item *above* the content, not on the content itself: a
-         * handler on a parent never sees a press that a child MouseArea accepted, but one on
-         * top takes a passive grab first and lets the press carry on to the tile below. Taps
-         * therefore still reach every toggle, and only a press that turns into a vertical
-         * drag is taken over — the tile under it is cancelled rather than clicked.
+         * On the wrapper around the content, never on an item stacked over it: a DragHandler
+         * up there keeps mouse presses from the MouseAreas below, so every button of the
+         * shade was dead to a mouse. From here a press reaches the tile first, and only one
+         * that turns into a vertical drag is taken over — the tile is cancelled, not clicked.
          *
-         * Outside the revealing sheet, so the sheet moving under the finger is never read
-         * back as finger movement. The mask hands the drag back to anything with vertical
-         * motion of its own (a list that scrolls, edit mode, a dialog); see
+         * The wrapper does not move with the revealing sheet, so the sheet moving under the
+         * finger is never read back as finger movement. A press on anything with vertical
+         * motion of its own (a list that scrolls, edit mode, a dialog) is left to it; see
          * TabletDashboardContent.ownsVerticalDragAt.
          */
-        Item {
-            id: closeGestureLayer
-            anchors.fill: parent
-            z: 500
-            visible: root.progress > 0.001
+        PointHandler {
+            id: closePress
+            enabled: closeDrag.enabled
+            property bool contentOwnsDrag: false
+            onActiveChanged: {
+                if (closePress.active)
+                    closePress.contentOwnsDrag = shadeContent.ownsVerticalDragAt(contentWrapper,
+                        closePress.point.pressPosition.x, closePress.point.pressPosition.y);
+            }
+        }
 
-            containmentMask: QtObject {
-                function contains(point: point): bool {
-                    if (closeDrag.active)
-                        return true;
-                    return !shadeContent.ownsVerticalDragAt(closeGestureLayer, point.x, point.y);
+        DragHandler {
+            id: closeDrag
+            target: null
+            enabled: root.progress > 0.001 && !topMouseDragArea.isTracking
+            xAxis.enabled: false
+            yAxis.enabled: !closePress.contentOwnsDrag || closeDrag.active
+            // Not ApprovesTakeOverByAnything: once the shade has the drag, a list or a
+            // slider under the finger must not pull it back mid-gesture.
+            grabPermissions: PointerHandler.CanTakeOverFromItems
+                | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+
+            property real startProgress: 1
+
+            onActiveChanged: {
+                if (closeDrag.active) {
+                    closeDrag.startProgress = TabletDashboardGestureController.progress;
+                    TabletDashboardGestureController.startTracking(root.screenName);
+                } else {
+                    TabletDashboardGestureController.endTracking(closeDrag.centroid.velocity.y,
+                                                                 closeDrag.startProgress);
                 }
             }
 
-            DragHandler {
-                id: closeDrag
-                target: null
-                xAxis.enabled: false
-                // Not ApprovesTakeOverByAnything: once the shade has the drag, a list or a
-                // slider under the finger must not pull it back mid-gesture.
-                grabPermissions: PointerHandler.CanTakeOverFromItems
-                    | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-
-                property real startProgress: 1
-
-                onActiveChanged: {
-                    if (closeDrag.active) {
-                        closeDrag.startProgress = TabletDashboardGestureController.progress;
-                        TabletDashboardGestureController.startTracking(root.screenName);
-                    } else {
-                        TabletDashboardGestureController.endTracking(closeDrag.centroid.velocity.y,
-                                                                     closeDrag.startProgress);
-                    }
-                }
-
-                onTranslationChanged: {
-                    if (!closeDrag.active)
-                        return;
-                    TabletDashboardGestureController.updateProgress(
-                        closeDrag.startProgress
-                            + closeDrag.translation.y / TabletDashboardGestureController.dragDistance(root.height),
-                        closeDrag.centroid.velocity.y);
-                }
+            onTranslationChanged: {
+                if (!closeDrag.active)
+                    return;
+                TabletDashboardGestureController.updateProgress(
+                    closeDrag.startProgress
+                        + closeDrag.translation.y / TabletDashboardGestureController.dragDistance(root.height),
+                    closeDrag.centroid.velocity.y);
             }
         }
 
