@@ -227,8 +227,9 @@ Singleton {
     }
 
     // ── Shell jobs with a live notification (video render, …) ──
-    // id -> the live notification's id, or -1 once the user dismissed it by hand: the
-    // island keeps the job, the card does not come back until the job ends.
+    // id -> the live notification's id, or null once the user dismissed it by hand: the
+    // island keeps the job, the card does not come back until the job ends. Never a number
+    // for "dismissed": internal notifications count down from -1, so -1 is a real card.
     property var _liveJobNotifs: ({})
 
     /**
@@ -243,12 +244,12 @@ Singleton {
     function reportLiveJob(id, job, live) {
         root.reportShellJob(id, job);
         const nid = root._liveJobNotifs[id];
-        if (nid === -1)
+        if (nid === null)
             return;
         const existing = nid !== undefined ? Notifications.findTrackedNotification(nid) : null;
         if (nid !== undefined && !existing) {
             const dismissed = Object.assign({}, root._liveJobNotifs);
-            dismissed[id] = -1;
+            dismissed[id] = null;
             root._liveJobNotifs = dismissed;
             return;
         }
@@ -280,7 +281,7 @@ Singleton {
         const nid = root._liveJobNotifs[id];
         if (nid === undefined)
             return;
-        if (nid !== -1 && Notifications.findTrackedNotification(nid))
+        if (nid !== null && Notifications.findTrackedNotification(nid))
             Notifications.discardNotification(nid);
         const next = Object.assign({}, root._liveJobNotifs);
         delete next[id];
