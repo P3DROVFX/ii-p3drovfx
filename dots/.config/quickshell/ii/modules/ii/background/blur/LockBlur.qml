@@ -4,6 +4,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions as CF
+import "../lockscreen"
 
 Item {
     id: lockBlurRoot
@@ -75,22 +76,26 @@ Item {
         } else if (blurProgress === 1) {
             fromBottom = waveMode;
         }
-        const animation = waveMode ? wave : fadeStep;
-        animation.to = target;
-        animation.duration = Math.round((waveMode ? 1750 : 350) * Appearance.animMultiplier
-                                        * Math.abs(target - blurProgress));
-        if (waveMode)
-            wave.start();
-        else
+        const duration = Math.round((waveMode ? 1750 : 350) * Appearance.animMultiplier
+                                    * Math.abs(target - blurProgress));
+        if (waveMode) {
+            wave.from = blurProgress;
+            wave.to = target;
+            wave.duration = duration;
+            wave.begin();
+        } else {
+            fadeStep.to = target;
+            fadeStep.duration = duration;
             fade.start();
+        }
     }
 
-    NumberAnimation {
+    FrameClock {
         id: wave
-        target: lockBlurRoot
-        property: "blurProgress"
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0.25, 0.28, 0.54, 0.96, 1.0, 1.0]
+        property real from: 0
+        property real to: 0
+        onSpentChanged: if (running)
+            lockBlurRoot.blurProgress = from + (to - from) * eased([0.25, 0.28, 0.54, 0.96])
     }
 
     SequentialAnimation {

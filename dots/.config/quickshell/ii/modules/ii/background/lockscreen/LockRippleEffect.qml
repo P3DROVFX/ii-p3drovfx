@@ -10,7 +10,8 @@ Item {
     anchors.fill: parent
     required property string screenName
     property point origin
-    property real progress: 0
+    // Linear: the shader eases the radius separately from the fade.
+    readonly property real progress: sweep.fraction
     readonly property bool available: (Config.options.lock.rippleEffect ?? true)
         && !Appearance.reducedMotion && GraphicsInfo.api !== GraphicsInfo.Software
 
@@ -40,17 +41,12 @@ Item {
     Timer {
         id: startDelay
         interval: Math.round(48 * Appearance.animMultiplier)
-        onTriggered: sweep.restart()
+        onTriggered: sweep.begin()
     }
 
-    NumberAnimation {
+    FrameClock {
         id: sweep
-        target: root
-        property: "progress"
-        from: 0
-        to: 1
         duration: Math.round(1280 * Appearance.animMultiplier)
-        easing.type: Easing.Linear // The shader eases the radius separately from the fade.
     }
 
     layer.enabled: sweep.running
