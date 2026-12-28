@@ -111,7 +111,21 @@ Item {
         root.sizeVerse();
         later.restart();
     }
+    // The lyrics of the next song come in softly instead of taking the place of these at once.
+    property string shownId: ""
+    NumberAnimation {
+        id: arrive
+        target: view
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: 450
+        easing.type: Easing.OutCubic
+    }
     onLinesChanged: {
+        const id = MusicPlayer.current?.videoId ?? "";
+        if (root.shownId && root.shownId !== id && MusicStyle.animate) arrive.restart();
+        root.shownId = id;
         root.placed = false;
         root.browsing = false;
         view.contentY = 0;

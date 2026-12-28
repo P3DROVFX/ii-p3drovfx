@@ -397,11 +397,22 @@ MusicPage {
                     MusicSwitchRow {
                         Layout.fillWidth: true
                         first: false
+                        last: !MusicStore.npFullPage
                         symbol: "swap_vert"
                         title: Translation.tr("Choose the order of the songs")
                         description: Translation.tr("Puts songs that go together next to each other. What you move by hand stays where you put it.")
                         checked: MusicStore.mixOrder
                         onToggled: value => MusicStore.mixOrder = value
+                    }
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        visible: MusicStore.npFullPage
+                        symbol: "lyrics"
+                        title: Translation.tr("Mix lyrics page")
+                        description: Translation.tr("Large lyrics with timing controls while Mix is on. Off, the Now Playing style shows its own lyrics.")
+                        checked: MusicStore.mixLyricsPage
+                        onToggled: value => MusicStore.mixLyricsPage = value
                     }
                     MusicText {
                         Layout.topMargin: MusicStyle.gap

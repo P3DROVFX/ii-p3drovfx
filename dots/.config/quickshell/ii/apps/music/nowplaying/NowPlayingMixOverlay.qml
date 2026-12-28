@@ -6,7 +6,8 @@ import qs.music
 // Coordinates the Mix full-page Now Playing surfaces inside MusicNowPlaying:
 // - the live desk, beside the page. The passage from one song to the next is the page's own
 //   (NowPlayingTurn), so nothing covers it.
-// - NowPlayingMixQueue / NowPlayingMixLyrics replace Queue/Lyrics tabs when npFullPage && Mix active.
+// - NowPlayingMixQueue / NowPlayingMixLyrics replace Queue/Lyrics tabs when npFullPage && Mix active
+//   (the lyrics only while MusicStore.mixLyricsPage; otherwise the style shows its own).
 Item {
     id: root
 
@@ -17,7 +18,7 @@ Item {
     readonly property string tab: root.np?.shownTab || ""
 
     readonly property bool showMixQueue: root.fullPageStyle && root.mixActive && root.tab === "queue"
-    readonly property bool showMixLyrics: root.fullPageStyle && root.mixActive && root.tab === "lyrics"
+    readonly property bool showMixLyrics: root.fullPageStyle && root.mixActive && MusicStore.mixLyricsPage && root.tab === "lyrics"
 
     // Latch tracks so the title/cover never flashes on the transition end frame
     readonly property real progress: !inTransition ? 1 : MusicMix.playback.transitionProgress
