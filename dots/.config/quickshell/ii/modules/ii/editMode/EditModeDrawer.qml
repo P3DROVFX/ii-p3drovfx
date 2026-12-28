@@ -403,7 +403,9 @@ Item {
         if (root.section !== "dock")
             return [];
         const pinnedIds = Config.options.dock.pinnedApps ?? [];
-        const running = (TaskbarApps.apps ?? []).filter(app => app && !app.pinned && app.appId);
+        // Pinned or not: a pinned app that is open is still open, and leaving it out made
+        // this group say "Nothing here" with its window on screen.
+        const running = (TaskbarApps.apps ?? []).filter(app => app?.appId && (app.toplevels?.length ?? 0) > 0);
         const taken = {};
         for (const id of pinnedIds)
             taken[TaskbarApps.normalizeAppId(id)] = true;
@@ -431,7 +433,7 @@ Item {
                 "key": "running",
                 "title": Translation.tr("Open now"),
                 "icon": "select_window",
-                "items": running.map(app => item(app.appId, false, ""))
+                "items": running.map(app => item(app.appId, app.pinned === true, ""))
             },
             {
                 "key": "installed",
@@ -443,6 +445,8 @@ Item {
     }
 
     function appName(appId) {
+        if (TaskbarApps.shellActionForAppId(appId))
+            return TaskbarApps.getCachedDesktopEntry(appId)?.name ?? appId;
         return DesktopEntries.heuristicLookup(appId)?.name ?? appId;
     }
 
@@ -454,9 +458,17 @@ Item {
         if (root.section !== "dock" || !root.searching)
             return [];
         const rows = [];
-        for (const group of root.dockGroups)
-            for (const app of group.items)
+        const seen = new Set();
+        for (const group of root.dockGroups) {
+            for (const app of group.items) {
+                // An open pinned app is in two groups, but is one answer.
+                const id = TaskbarApps.canonicalAppId(app.appId);
+                if (seen.has(id))
+                    continue;
+                seen.add(id);
                 rows.push({ "app": app, "hay": root.prepared(app.name, app.appId) });
+            }
+        }
         return rows;
     }
 
