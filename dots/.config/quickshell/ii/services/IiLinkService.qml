@@ -90,17 +90,26 @@ Singleton {
 
     // Remote access reads Tailscale's state only when it can matter (the helper starting,
     // a phone connecting, the switch turned on), never on a timer, and brings it up if
-    // it is stopped.
-    function _syncTailscale(): void {
-        if (root.tailscaleEnabled && root.running)
+    // it was stopped — without overriding a manual disconnect from the Tailscale toggle.
+    property bool _tailscaleAutoUpPending: false
+    function _syncTailscale(autoUp = false): void {
+        if (root.tailscaleEnabled && root.running) {
+            if (autoUp)
+                root._tailscaleAutoUpPending = true;
             TailscaleService.refresh();
+        } else {
+            root._tailscaleAutoUpPending = false;
+        }
     }
-    onTailscaleEnabledChanged: root._syncTailscale()
-    onRunningChanged: root._syncTailscale()
+    onTailscaleEnabledChanged: root._syncTailscale(true)
+    onRunningChanged: root._syncTailscale(true)
     Connections {
         target: TailscaleService
         enabled: root.tailscaleEnabled && root.running
         function onStatusUpdated() {
+            if (!root._tailscaleAutoUpPending)
+                return;
+            root._tailscaleAutoUpPending = false;
             TailscaleService.ensureUp();
         }
     }
