@@ -3,6 +3,8 @@ import QtQuick.Layouts
 import Quickshell.Widgets
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.dock
+import qs.services
 
 /**
  * One row of Edit Mode's panel: a filled pill carrying a circled icon, a title,
@@ -26,6 +28,11 @@ EditDragArea {
 
     property string symbol: ""
     property string iconSource: ""
+    // An app row says which app: a built-in shell app ("shell:gallery") has no icon in the
+    // theme, so it wears the logo the dock draws for it instead of `iconSource`.
+    property string appId: ""
+    readonly property var shellAppEntry: root.appId !== "" && TaskbarApps.shellActionForAppId(root.appId)
+        ? TaskbarApps.getCachedDesktopEntry(root.appId) : null
     property string title: ""
     property string subtitle: ""
     property string valueText: ""
@@ -237,7 +244,7 @@ EditDragArea {
             MaterialSymbol {
                 id: symbolGlyph
                 anchors.centerIn: parent
-                visible: root.iconSource === ""
+                visible: root.iconSource === "" && !root.shellAppEntry
                 text: root.symbol
                 iconSize: root.dense ? 18 : 21
                 fill: (root.trailingKind === "switch" && root.switchChecked) ? 1 : 0
@@ -267,9 +274,18 @@ EditDragArea {
 
             IconImage {
                 anchors.centerIn: parent
-                visible: root.iconSource !== ""
+                visible: root.iconSource !== "" && !root.shellAppEntry
                 implicitSize: root.dense ? 18 : 24
-                source: root.iconSource
+                source: root.shellAppEntry ? "" : root.iconSource
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.shellAppEntry !== null
+                sourceComponent: DockIcon {
+                    appId: root.appId
+                    desktopEntry: root.shellAppEntry
+                }
             }
         }
 

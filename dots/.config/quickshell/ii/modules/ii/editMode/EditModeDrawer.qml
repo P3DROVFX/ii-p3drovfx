@@ -1141,6 +1141,7 @@ Item {
                     width: desktopAppList.width
                     first: index === 0
                     last: index === root.desktopAppsItems.length - 1
+                    appId: modelData.id ?? ""
                     iconSource: Quickshell.iconPath(AppSearch.guessIcon(modelData.id ?? ""), "image-missing")
                     title: modelData.name ?? modelData.id
                     subtitle: modelData.genericName || modelData.comment || ""
@@ -1479,6 +1480,7 @@ Item {
                     width: appList.width
                     first: index === 0
                     last: index === root.dockItems.length - 1
+                    appId: modelData.appId ?? ""
                     iconSource: Quickshell.iconPath(AppSearch.guessIcon(modelData.appId ?? ""), "image-missing")
                     title: modelData.name ?? modelData.appId
                     trailingKind: modelData.pinned === true ? "check" : "add"
@@ -1561,6 +1563,7 @@ Item {
                     width: appsList.width
                     first: index === 0
                     last: index === root.homeAppsItems.length - 1
+                    appId: modelData.id ?? ""
                     iconSource: Quickshell.iconPath(AppSearch.guessIcon(modelData.id ?? ""), "image-missing")
                     title: modelData.name ?? modelData.id
                     subtitle: modelData.genericName || modelData.comment || ""
@@ -1658,6 +1661,7 @@ Item {
                         required property var modelData
                         required property int index
                         width: pairAppList.width
+                        appId: modelData.id ?? ""
                         iconSource: Quickshell.iconPath(AppSearch.guessIcon(modelData.id ?? ""), "image-missing")
                         title: modelData.name ?? modelData.id
                         trailingKind: modelData.id === pairRoot.firstAppId || modelData.id === pairRoot.secondAppId ? "check" : "add"
@@ -1754,6 +1758,7 @@ Item {
                         required property var modelData
                         required property int index
                         width: folderAppList.width
+                        appId: modelData.id ?? ""
                         iconSource: Quickshell.iconPath(AppSearch.guessIcon(modelData.id ?? ""), "image-missing")
                         title: modelData.name ?? modelData.id
                         readonly property bool isSelected: folderRoot.selectedApps.indexOf(modelData.id) !== -1
