@@ -123,13 +123,12 @@ PanelWindow {
     readonly property var runningApps: {
         if (!root.showRunningApps)
             return [];
-        const pinnedNormalized = root.pinnedApps.map(id => TaskbarApps.normalizeAppId(id));
+        const pinnedNormalized = root.pinnedApps.map(id => TaskbarApps.canonicalAppId(id));
         const seen = [];
         for (const toplevel of (ToplevelManager.toplevels?.values ?? [])) {
-            const appId = toplevel?.appId ?? "";
-            if (!appId)
+            const normalized = TaskbarApps.canonicalAppId(TaskbarApps.appIdForToplevel(toplevel));
+            if (!normalized)
                 continue;
-            const normalized = TaskbarApps.normalizeAppId(appId);
             if (pinnedNormalized.indexOf(normalized) !== -1 || seen.indexOf(normalized) !== -1)
                 continue;
             seen.push(normalized);
@@ -181,15 +180,15 @@ PanelWindow {
     readonly property var runningNormalized: {
         const running = [];
         for (const toplevel of (ToplevelManager.toplevels?.values ?? [])) {
-            const appId = toplevel?.appId ?? "";
+            const appId = TaskbarApps.appIdForToplevel(toplevel);
             if (appId)
-                running.push(TaskbarApps.normalizeAppId(appId));
+                running.push(TaskbarApps.canonicalAppId(appId));
         }
         return running;
     }
 
     function isRunning(appId) {
-        return root.runningNormalized.indexOf(TaskbarApps.normalizeAppId(appId)) !== -1;
+        return root.runningNormalized.indexOf(TaskbarApps.canonicalAppId(appId)) !== -1;
     }
 
     function launch(appId) {

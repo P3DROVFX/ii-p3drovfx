@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
 
 import qs.modules.common
 import qs.modules.common.dock
@@ -52,13 +51,7 @@ RippleButton {
     // own context menu.
     altAction: () => contextMenu.open()
 
-    readonly property var appToplevels: {
-        const normalized = TaskbarApps.normalizeAppId(root.appId);
-        if (normalized.length === 0)
-            return [];
-        return Array.from(ToplevelManager.toplevels?.values ?? []).filter(toplevel =>
-            TaskbarApps.normalizeAppId(toplevel?.appId ?? "") === normalized);
-    }
+    readonly property var appToplevels: TaskbarApps.toplevelsForApp(root.appId)
 
     function _addressOf(toplevel) {
         const raw = String(toplevel?.HyprlandToplevel?.address ?? "").trim();
@@ -132,6 +125,7 @@ RippleButton {
         width: root.iconSize
         height: root.iconSize
         appId: root.appId
+        desktopEntry: TaskbarApps.getCachedDesktopEntry(root.appId)
         isRunning: root.running
         visible: root.appId.length > 0
     }

@@ -373,6 +373,19 @@ Singleton {
         return ""
     }
 
+    /// The id a window goes by in a dock: "shell:<id>" for a built-in app, whose windows
+    /// all share Quickshell's own class.
+    function appIdForToplevel(toplevel) {
+        return root.shellAppIdForToplevel(toplevel) || (toplevel?.appId ?? "")
+    }
+
+    function toplevelsForApp(appId) {
+        const wanted = root.canonicalAppId(appId)
+        if (!wanted) return []
+        return Array.from(ToplevelManager.toplevels?.values ?? [])
+            .filter(toplevel => root.canonicalAppId(root.appIdForToplevel(toplevel)) === wanted)
+    }
+
     // ── App model ─────────────────────────────────────────────────────────
     // Merges pinned apps (from config) with running toplevels (from the compositor).
     // Pinned apps without open windows are included; running apps not in the pinned
