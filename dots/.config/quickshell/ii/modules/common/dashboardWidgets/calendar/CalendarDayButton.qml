@@ -51,7 +51,9 @@ RippleButton {
     property real cellSize: 38
     implicitWidth: cellSize
     implicitHeight: cellSize
-    toggled: (isToday == 1)
+    // A compact cell has no room for two digits inside a pill: today is the accent on the
+    // digits there, and the pill only where it fits.
+    toggled: isToday == 1 && !button.compactCell
     buttonRadius: Appearance.rounding.small
     
     Rectangle {
@@ -92,8 +94,8 @@ RippleButton {
         font.pixelSize: button.cellSize < 14
             ? Math.max(7, Math.round(button.cellSize * 0.6))
             : (button.compactCell ? Appearance.font.pixelSize.smallie : Appearance.font.pixelSize.normal)
-        font.weight: button.bold ? Font.DemiBold : Font.Normal
-        color: (isToday == 1) ? Appearance.m3colors.m3onPrimary : (isToday == 0) ? Appearance.colors.colOnLayer1 : Appearance.colors.colOutlineVariant
+        font.weight: button.bold ? Font.DemiBold : (isToday == 1 && button.compactCell) ? Font.Black : Font.Normal
+        color: (isToday == 1) ? (button.compactCell ? Appearance.colors.colPrimary : Appearance.m3colors.m3onPrimary) : (isToday == 0) ? Appearance.colors.colOnLayer1 : Appearance.colors.colOutlineVariant
         opacity: 1 - dayHint.hintProgress
         transform: Translate { y: -dayHint.hintProgress * dayHint.iconSize / 3 }
     }
@@ -103,6 +105,6 @@ RippleButton {
         anchors.fill: parent
         shortcut: "↵"
         showHint: button.showShortcutHint
-        color: button.isToday === 1 ? Appearance.m3colors.m3onPrimary : Appearance.colors.colOnLayer1
+        color: button.toggled ? Appearance.m3colors.m3onPrimary : Appearance.colors.colOnLayer1
     }
 }

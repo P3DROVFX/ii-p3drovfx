@@ -10,7 +10,8 @@ import qs.modules.common.quickToggles.androidStyle
 
 /**
  * The month as a calendar card: its name, the weekdays, and the month's own days in seven
- * columns, today marked with a filled circle — the compact month view as a quick toggle.
+ * columns — the compact month view as a quick toggle. Today is a filled circle where two
+ * digits fit inside one, and the accent on the digits themselves everywhere else.
  *
  * The card is built to work at 1x1, which is 96 x 56 px in this grid: a month of six weeks
  * in seven columns has 12 px of width per day and, with nothing else on the tile, 7 px of
@@ -150,6 +151,9 @@ AndroidWidgetTileBase {
     /** The type in a cell, from the cell itself — never from the tile. */
     readonly property real daySize: Math.max(5, Math.min(18,
         Math.round(Math.min(root.cellWidth, root.cellHeight) * 0.85)))
+    readonly property real todayCircleSize: Math.min(root.cellWidth, root.cellHeight) * 0.85
+    /** Two bold digits are about 1.2 of their size wide: below this they touch the circle. */
+    readonly property bool todayFitsCircle: root.todayCircleSize >= root.daySize * 1.5
 
     // ── The card ─────────────────────────────────────────────────────────────
     Item {
@@ -226,18 +230,19 @@ AndroidWidgetTileBase {
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width, parent.height) * 0.85
+                    width: root.todayCircleSize
                     height: width
                     radius: width / 2
                     color: root.todayCircleColor
-                    visible: isToday
+                    visible: isToday && root.todayFitsCircle
                 }
 
                 StyledText {
                     anchors.fill: parent
                     text: dayNumber.toString()
-                    color: isToday ? root.todayTextColor : root.dayColor
-                    font.weight: isToday ? Font.Bold : Font.Medium
+                    color: !isToday ? root.dayColor
+                        : root.todayFitsCircle ? root.todayTextColor : root.todayCircleColor
+                    font.weight: !isToday ? Font.Medium : root.todayFitsCircle ? Font.Bold : Font.Black
                     fontSizeMode: Text.Fit
                     minimumPixelSize: 5
                     font.pixelSize: root.daySize
