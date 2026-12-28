@@ -890,6 +890,8 @@ PanelWindow {
 
         WidgetCanvas {
             id: widgetCanvas
+            readonly property var lockHoverPoint: GlobalStates.screenLocked && bgWidgetsWindow.editScreenName !== ""
+                && GlobalStates.lockHoverScreen === bgWidgetsWindow.editScreenName ? GlobalStates.lockHoverPosition : null
             PointerBoundsEscape {}
             parent: desktopStack
             // A screen that shows no widgets only maps this surface for the

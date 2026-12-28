@@ -37,10 +37,11 @@ Item {
 
     default property alias contentData: contentHolder.data
 
-    HoverHandler {
+    NeuralHoverHandler {
         id: tracking
         enabled: root.animationsEnabled
-        onPointChanged: if (hovered) root.lightPosition = point.position
+        onPositionChanged: if (inside) root.lightPosition = position
+        onInsideChanged: if (inside) root.lightPosition = position
     }
 
     property point lightPosition: Qt.point(width / 2, height / 2)
@@ -69,8 +70,8 @@ Item {
         ink: root.colForeground
         lights: root.lights
         pointer: Qt.vector2d(root.lightPosition.x, root.lightPosition.y)
-        follow: tracking.hovered ? 1 : 0
-        heat: tracking.hovered ? 0.55 : 0
+        follow: tracking.inside ? 1 : 0
+        heat: tracking.inside ? 0.55 : 0
         emphasis: root.emphasis
         Behavior on surface {
             enabled: root.animationsEnabled

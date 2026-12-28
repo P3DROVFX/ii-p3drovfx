@@ -796,6 +796,10 @@ Singleton {
     property bool regionSelectorOpen: false
     property bool searchOpen: false
     property bool screenLocked: false
+    // Lock surfaces receive all input. Share only the visual hover position
+    // with the widget canvas on the same output, never clicks or key events.
+    property string lockHoverScreen: ""
+    property point lockHoverPosition: Qt.point(-1, -1)
     // The real lock runs on every monitor. Keep the editor's preview clock
     // separate so switching tabs never forces a dock or a notch open.
     property var lockEdges: []
@@ -1878,6 +1882,7 @@ Singleton {
         // the session menu cover it, media mode promotes the wallpaper over
         // everything, and Connect mode rebuilds the bar the mode will edit.
         function onScreenLockedChanged() {
+            root.lockHoverScreen = "";
             // The lock grabs the keyboard, so the Super release from Super+L
             // never reaches the workspaceNumber shortcut and superDown latches.
             root.superDown = false;
