@@ -556,8 +556,9 @@ Item {
                     Config.options.liveDraw.enable = value;
                 }
                 onOpenRequested: {
+                    // Settings runs in its own process. The overlay belongs to the shell.
+                    Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "liveDraw", "draw"]);
                     GlobalStates.settingsOpen = false;
-                    LiveDraw.open();
                 }
             }
 
