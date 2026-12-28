@@ -44,6 +44,46 @@ DynCard {
     readonly property var visibleFacts: root.narrow ? root.facts.slice(0, 4) : root.facts.slice(0, 5)
     readonly property bool sparseRow: !root.narrow && (root.visibleFacts.length === 2 || root.visibleFacts.length === 3)
 
+    // The value size at which one row holds every fact, 0 when none does: then the facts take
+    // the two-column grid of a narrow card. An address or a translated word is as long as it is.
+    readonly property real factGap: 18
+    readonly property real artWidth: root.narrow ? root.width * 0.32 : Math.min(root.width * 0.38, 340)
+    // From the card, not from the column: a row that does not fit widens its own column.
+    readonly property real factRoom: root.width - 32 - 36 - 52 - root.artWidth
+    readonly property int factSize: {
+        if (root.narrow)
+            return 0;
+        const cells = [];
+        let gaps = 0;
+        for (let i = 0; i < factRuler.count; i++) {
+            const cell = factRuler.itemAt(i);
+            if (!cell)
+                return 23;
+            cells.push([cell.labelWidth, cell.valueWidth]);
+            gaps += i > 0 ? (root.sparseRow ? 64 : root.factGap) : 0;
+        }
+        for (let size = 23; size >= 18; size--) {
+            if (gaps + cells.reduce((sum, c) => sum + Math.max(c[0], Math.ceil(c[1] * size / 23)), 0) <= root.factRoom)
+                return size;
+        }
+        return 0;
+    }
+    readonly property bool factGrid: root.factSize === 0
+
+    Repeater {
+        id: factRuler
+        model: root.narrow ? 0 : root.visibleFacts.length
+        delegate: Item {
+            required property int index
+            readonly property var fact: root.visibleFacts[index] ?? ({ label: "", value: "" })
+            readonly property real labelWidth: rulerLabel.implicitWidth
+            readonly property real valueWidth: rulerValue.implicitWidth
+            visible: false
+            MText { id: rulerLabel; text: parent.fact.label ?? ""; size: 14; axes: MonitorStyle.axesText }
+            MText { id: rulerValue; text: parent.fact.value ?? ""; size: 23; axes: MonitorStyle.axesValue; font.letterSpacing: 23 * -0.01 }
+        }
+    }
+
     base: root.failing ? MonitorStyle.erc : MonitorStyle.sc
     radii: MonitorStyle.radiusHero
     height: MonitorStyle.hero
@@ -65,7 +105,7 @@ DynCard {
             Layout.fillWidth: false
             Layout.fillHeight: false
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: root.narrow ? root.width * 0.32 : Math.min(root.width * 0.38, 340)
+            Layout.preferredWidth: root.artWidth
             Layout.preferredHeight: root.narrow ? 150 : 180
 
             PartArt {
@@ -112,7 +152,7 @@ DynCard {
 
             // Wide mode: single row
             RowLayout {
-                visible: !root.narrow
+                visible: !root.factGrid
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 Layout.bottomMargin: 4
@@ -141,17 +181,17 @@ DynCard {
                             }
                             MText {
                                 text: fact.value ?? ""
-                                size: 23
+                                size: root.factSize || 23
                                 leading: 28
                                 axes: MonitorStyle.axesValue
                                 color: root.fg
-                                font.letterSpacing: 23 * -0.01
+                                font.letterSpacing: size * -0.01
                             }
                         }
                         Item {
                             visible: !root.sparseRow && index < root.visibleFacts.length - 1
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 18
+                            Layout.minimumWidth: root.factGap
                         }
                     }
                 }
@@ -159,7 +199,7 @@ DynCard {
 
             // Narrow / tiny mode: 2-column grid (up to 4 facts)
             GridLayout {
-                visible: root.narrow
+                visible: root.factGrid
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 Layout.bottomMargin: 4
@@ -189,6 +229,8 @@ DynCard {
                             text: fact.value ?? ""
                             size: 20
                             leading: 24
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 13
                             axes: MonitorStyle.axesValue
                             color: root.fg
                             font.letterSpacing: 20 * -0.01

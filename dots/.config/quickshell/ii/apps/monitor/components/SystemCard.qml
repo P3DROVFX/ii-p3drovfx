@@ -111,8 +111,9 @@ Item {
                     anchors.centerIn: parent
                     visible: !root.isArch && !root.isFedora
                     source: root.distroIconName(root.osId)
-                    implicitWidth: Math.round(parent.width * 0.88)
-                    implicitHeight: Math.round(parent.height * 0.88)
+                    // CustomIcon sets its own width and height, so implicit sizes are ignored.
+                    width: Math.round(parent.width * 0.88)
+                    height: width
                     colorize: true
                     color: MonitorStyle.onpc
                 }
