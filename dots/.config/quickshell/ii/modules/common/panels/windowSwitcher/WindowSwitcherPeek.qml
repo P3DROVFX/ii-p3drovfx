@@ -492,10 +492,13 @@ Scope {
                         maskSpreadAtMin: 0.5
                     }
 
+                    // Client buffers omit compositor blur and glass. Keep an opaque
+                    // surface inside the corner mask even after the first frame.
                     Rectangle {
                         anchors.fill: parent
-                        visible: win.main && !win.hasContent
-                        color: Appearance.colors.colLayer1
+                        visible: win.hasContent ? win.alpha > 0 : win.main
+                        readonly property color surface: Appearance.colors.colLayer1
+                        color: Qt.rgba(surface.r, surface.g, surface.b, 1)
                     }
 
                     Repeater {
