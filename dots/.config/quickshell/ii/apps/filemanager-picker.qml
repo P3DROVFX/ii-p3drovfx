@@ -114,9 +114,14 @@ ApplicationWindow {
     })
 
     function _globToRegex(glob: string): var {
-        const escaped = String(glob || "*").replace(/[.+^${}()|[\]\\]/g, "\\$&")
-            .replace(/\*/g, ".*")
-            .replace(/\?/g, ".");
+        // Browsers send case-insensitive globs as classes: "*.[pP][nN][gG]".
+        const escaped = String(glob || "*").replace(/\[[^\]]+\]|[.+^${}()|[\]\\*?]/g, m => {
+            if (m === "*") return ".*";
+            if (m === "?") return ".";
+            if (m.length > 2)
+                return "[" + m.slice(1, -1).replace(/^!/, "^").replace(/\\/g, "\\\\") + "]";
+            return "\\" + m;
+        });
         try {
             return new RegExp("^" + escaped + "$", "i");
         } catch (e) {
