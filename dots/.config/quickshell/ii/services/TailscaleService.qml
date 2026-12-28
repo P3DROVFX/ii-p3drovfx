@@ -54,7 +54,6 @@ Singleton {
     property var currentOperation: null
     property bool refreshQueued: false
     property bool autoConnectAttempted: false
-    property bool userDisconnected: false
     property bool componentReady: false
     property bool daemonOperationPending: false
 
@@ -112,24 +111,14 @@ Singleton {
     }
     function connectTailscale(): void {
         if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return }
-        root.userDisconnected = false
         if (root.stopDaemonWhenDisabled)
             Quickshell.execDetached(["pkexec", "systemctl", "start", "tailscaled"])
         root.loading = true
         root.errorMessage = ""
         root.enqueue("up", root.buildUpCommand(), null)
     }
-    /// Brings a logged-in but stopped Tailscale up, without the polkit prompt that
-    /// starting the daemon would need (ii tools' remote access calls it unattended).
-    function ensureUp(): void {
-        if (!root.enabled || !root.available || root.loading || root.userDisconnected || root.backendState !== "Stopped")
-            return
-        root.loading = true
-        root.errorMessage = ""
-        root.enqueue("up", root.buildUpCommand(), null)
-    }
-    function disconnectTailscale(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.userDisconnected = true; root.loading = true; root.statusText = Translation.tr("Disconnecting…"); root.errorMessage = ""; root.enqueue("down", ["tailscale", "down"], null) }
-    function logout(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.userDisconnected = true; root.loading = true; root.errorMessage = ""; root.enqueue("logout", ["tailscale", "logout"], null) }
+    function disconnectTailscale(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.statusText = Translation.tr("Disconnecting…"); root.errorMessage = ""; root.enqueue("down", ["tailscale", "down"], null) }
+    function logout(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.errorMessage = ""; root.enqueue("logout", ["tailscale", "logout"], null) }
     function openLoginUrl(): void { if (root.loginUrl) Quickshell.execDetached(["xdg-open", root.loginUrl]); else root.setError(Translation.tr("No Tailscale login URL is available")) }
     function setExitNode(nodeNameOrIp: string): void { root.currentExitNode = nodeNameOrIp || ""; if (Config.ready) Config.options.tailscale.exitNode = root.currentExitNode; if (root.backendState === "Running") root.connectTailscale() }
     function netcheck(): void { if (!root.diagnosticsEnabled) { root.setError(Translation.tr("Tailscale diagnostics are disabled")); return } if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.netcheckLoading = true; root.enqueue("netcheck", ["tailscale", "netcheck"], null) }
