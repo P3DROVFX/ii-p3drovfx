@@ -11,6 +11,13 @@ class ResourceMetricLifecycleContractTests(unittest.TestCase):
     def read(self, path: str) -> str:
         return (ROOT / path).read_text(encoding="utf-8")
 
+    def test_popup_preserves_configured_polling_intervals(self):
+        source = self.read("services/ResourceUsage.qml")
+        for metric, setting in (("Resource", "updateInterval"), ("Gpu", "gpuInterval")):
+            interval = "effective" + metric + "Interval"
+            self.assertIn(f"{interval}: Config.options?.resources?.{setting}", source)
+            self.assertIn("interval: root." + interval, source)
+
     def test_optional_resource_processes_are_not_boot_processes(self):
         source = self.read("services/ResourceUsage.qml")
         self.assertIn("running: false", source[source.index("id: locateCpuTempPathProc"):])
