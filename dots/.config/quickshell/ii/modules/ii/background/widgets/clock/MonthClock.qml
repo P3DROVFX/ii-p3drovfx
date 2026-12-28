@@ -65,6 +65,8 @@ Canvas {
     onShowDayPillChanged:          requestPaint()
     onShowWeekPillChanged:         requestPaint()
     onShowTickMarksChanged:        requestPaint()
+    readonly property string labelFamily: Appearance.font.family.main
+    onLabelFamilyChanged: requestPaint()
     onBoldFontChanged:             requestPaint()
     onColBgChanged:                requestPaint()
     onTintedBgColorChanged:         requestPaint()
@@ -74,6 +76,9 @@ Canvas {
     onColPillFillChanged:          requestPaint()
     onColPillTextChanged:          requestPaint()
 
+    readonly property string dialFamily: Appearance.font.family.numbers
+    onDialFamilyChanged: requestPaint()
+
     onPaint: {
         var ctx = getContext("2d");
         ctx.reset();
@@ -81,7 +86,7 @@ Canvas {
         var W  = width;
         var cx = W / 2;
         var cy = W / 2;
-        var fontStyle = "900 ";
+        var fontStyle = boldFont ? "bold " : "";
 
         var now        = DateTime.clock.date;
         var todayMonth = now.getMonth();     // 0-11
@@ -127,16 +132,18 @@ Canvas {
         // ── 2. OUTER RING: HUG-WIDTH CONTINUOUS STREAM OF MONTH NAMES ─────────
         if (showMonthRing) {
             var mFontPx = Math.round(W * 0.040);
-            ctx.font = fontStyle + mFontPx + "px sans-serif";
+            ctx.font = fontStyle + mFontPx + "px " + labelFamily;
 
-            var spaceWidth = ctx.measureText(" ").width * 1.5;
+            var spaceWidth = W * 0.022;
 
             var monthArcs = [];
             var totalStreamPx = 0;
 
             for (var m = 0; m < 12; m++) {
                 var name = fullMonthNames[m];
-                var nameW = ctx.measureText(name).width;
+                var nameW = 0;
+                for (var k = 0; k < name.length; k++)
+                    nameW += ctx.measureText(name[k]).width;
                 monthArcs.push({
                     name: name,
                     width: nameW,
@@ -157,21 +164,23 @@ Canvas {
                 var isCurM = (m === todayMonth);
                 var mName  = mData.name;
 
-                var mMidAngle = currentAngle + (wordArc / 2);
-
-                var tx_m = cx + Math.cos(mMidAngle) * rMonthText;
-                var ty_m = cy + Math.sin(mMidAngle) * rMonthText;
-
-                // Pill width exact to text width + padding
+                // The highlight follows the same angular span as the glyphs.
                 if (showMonthPill && isCurM) {
-                    var pw = mData.width + (W * 0.048);
-                    drawPill(tx_m, ty_m, mMidAngle, pw, W * 0.058, colPillFill);
+                    ctx.save();
+                    ctx.lineCap = "round";
+                    ctx.lineWidth = W * 0.058;
+                    ctx.strokeStyle = colPillFill;
+                    ctx.beginPath();
+                    var capInset = Math.min(wordArc / 4, W * 0.014 / rMonthText);
+                    ctx.arc(cx, cy, rMonthText, currentAngle + capInset, currentAngle + wordArc - capInset);
+                    ctx.stroke();
+                    ctx.restore();
                 }
 
                 var mCol = isCurM ? colPillText : ac(colText, 0.96);
 
                 var charArc = currentAngle;
-                ctx.font = fontStyle + mFontPx + "px sans-serif";
+                ctx.font = fontStyle + mFontPx + "px " + labelFamily;
                 ctx.fillStyle = mCol;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
@@ -229,7 +238,7 @@ Canvas {
                 ctx.save();
                 ctx.translate(tx_d, ty_d);
                 ctx.rotate(dRot);
-                ctx.font = fontStyle + Math.round(W * 0.036) + "px sans-serif";
+                ctx.font = fontStyle + Math.round(W * 0.036) + "px " + dialFamily;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 ctx.fillStyle = dCol;
@@ -266,7 +275,7 @@ Canvas {
                 ctx.save();
                 ctx.translate(tx_w, ty_w);
                 ctx.rotate(wRot);
-                ctx.font = fontStyle + Math.round(W * 0.036) + "px sans-serif";
+                ctx.font = fontStyle + Math.round(W * 0.036) + "px " + dialFamily;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 ctx.fillStyle = wCol;

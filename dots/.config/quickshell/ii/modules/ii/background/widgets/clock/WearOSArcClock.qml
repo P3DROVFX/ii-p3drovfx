@@ -216,6 +216,9 @@ Item {
             z: 1
             contextType: "2d"
 
+            readonly property string dialFamily: Appearance.font.family.numbers
+            onDialFamilyChanged: requestPaint()
+
             onPaint: {
                 var ctx = getContext("2d");
                 ctx.reset();
@@ -280,9 +283,9 @@ Item {
                     }
                 }
 
-                // 4. Radial Date and Minute Dial (r_date = 0.395, r_min = 0.270, angle_step = 21.0°)
+                // 4. Radial Date and Minute Dial (r_date = 0.395, r_min = 0.270, angle_step = 27°)
                 let angle_c = -106 * Math.PI / 180; // ~ 11:20 position
-                let angle_step = 21.0 * Math.PI / 180; // 21 degrees arc step to prevent text overlap
+                let angle_step = 27 * Math.PI / 180;
                 let r_date = width * 0.395; // Outer date arc radius
                 let r_min = width * 0.270;  // Inner minute arc radius
 
@@ -291,10 +294,10 @@ Item {
                 ctx.translate(cx, cy);
                 ctx.rotate(angle_c + Math.PI / 2);
                 ctx.beginPath();
-                let capW = width * 0.145; // Pill width
+                let capW = width * 0.136; // Pill width
                 let capR = capW / 2;
                 let topY = -r_date - width * 0.030; // Outer top end extending past date digit
-                let botY = -r_min + width * 0.035;  // Inner bottom end wrapping around active minute
+                let botY = -r_min + width * 0.059;  // Inner bottom end wrapping around active minute
 
                 ctx.moveTo(-capR, topY);
                 ctx.lineTo(-capR, botY - capR);
@@ -316,7 +319,7 @@ Item {
 
                     if (i !== 0) {
                         // Short tick between date and minute
-                        let r1 = r_min + width * 0.030;
+                        let r1 = r_min + width * 0.040;
                         let r2 = r_date - width * 0.030;
                         ctx.beginPath();
                         ctx.moveTo(cx + Math.cos(angle) * r1, cy + Math.sin(angle) * r1);
@@ -325,8 +328,8 @@ Item {
                     }
 
                     // Short tick mark above date arc (~6px dash)
-                    let r3 = r_date + width * 0.020;
-                    let r4 = r_date + width * 0.050;
+                    let r3 = r_date + width * 0.036;
+                    let r4 = r_date + width * 0.056;
                     ctx.beginPath();
                     ctx.moveTo(cx + Math.cos(angle) * r3, cy + Math.sin(angle) * r3);
                     ctx.lineTo(cx + Math.cos(angle) * r4, cy + Math.sin(angle) * r4);
@@ -353,12 +356,14 @@ Item {
                     let val = root.getDateOffset(i);
                     let isCenter = (i === 0);
 
-                    ctx.font = "bold " + Math.round(width * (isCenter ? 0.056 : 0.046)) + "px sans-serif";
+                    ctx.font = "bold " + Math.round(width * (isCenter ? 0.056 : 0.046)) + "px " + dialFamily;
                     ctx.fillStyle = isCenter ? root.textColor : ColorUtils.applyAlpha(root.textColor, 0.50);
 
                     ctx.save();
                     ctx.translate(tx, ty);
                     ctx.rotate(angle + Math.PI / 2);
+                    const maxWidth = width * (isCenter ? 0.109 : 0.078);
+                    ctx.scale(Math.min(1, maxWidth / Math.max(1, ctx.measureText(val).width)), 1);
                     ctx.fillText(val, 0, 0);
                     ctx.restore();
                 }
@@ -377,12 +382,14 @@ Item {
                     let isCenter = (i === 0);
                     let isAdj = (i === -1 || i === 1);
 
-                    ctx.font = "bold " + Math.round(width * (isCenter ? 0.088 : (isAdj ? 0.062 : 0.048))) + "px sans-serif";
+                    ctx.font = "bold " + Math.round(width * (isCenter ? 0.088 : (isAdj ? 0.062 : 0.048))) + "px " + dialFamily;
                     ctx.fillStyle = isCenter ? root.textColor : ColorUtils.applyAlpha(root.textColor, isAdj ? 0.60 : 0.30);
 
                     ctx.save();
                     ctx.translate(tx, ty);
                     ctx.rotate(angle + Math.PI / 2);
+                    const maxWidth = width * (isCenter ? 0.109 : 0.078);
+                    ctx.scale(Math.min(1, maxWidth / Math.max(1, ctx.measureText(val).width)), 1);
                     ctx.fillText(val, 0, 0);
                     ctx.restore();
                 }
@@ -417,7 +424,7 @@ Item {
 
             function drawCurvedText(ctx, cx, cy, radius, centerAngle, text, fontPx, fillCol) {
                 ctx.save();
-                ctx.font = "bold " + fontPx + "px sans-serif";
+                ctx.font = "bold " + fontPx + "px " + dialFamily;
                 ctx.fillStyle = fillCol;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
