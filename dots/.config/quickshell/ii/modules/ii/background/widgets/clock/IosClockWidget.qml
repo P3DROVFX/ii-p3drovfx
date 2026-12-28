@@ -122,16 +122,6 @@ AbstractBackgroundWidget {
 
         Item {
             id: clockRow
-            // Composite in the row's own coordinates, with a single copy of the digits.
-            layer.enabled: Config.options.background.widgets.enableShadows ?? false
-            layer.textureSize: Qt.size(Math.ceil(width * root.renderScale), Math.ceil(height * root.renderScale))
-            layer.smooth: true
-            layer.effect: MultiEffect {
-                shadowEnabled: true
-                shadowColor: Appearance.colors.colShadow
-                shadowVerticalOffset: 2
-                shadowBlur: 0.35
-            }
             anchors.horizontalCenter: parent.horizontalCenter
             readonly property real meridiemGap: Math.round(root.fittedPixelSize * 0.12)
             implicitWidth: timeText.implicitWidth + (meridiemText.visible ? meridiemGap + meridiemText.implicitWidth : 0)
@@ -139,34 +129,53 @@ AbstractBackgroundWidget {
             width: implicitWidth
             height: implicitHeight
 
-            Text {
-                id: timeText
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.timeString
-                color: root.colMainText
-                font.family: root.clockFamily
-                font.pixelSize: root.fittedPixelSize
-                font.weight: root.clockWeight
-                font.variableAxes: ({ wght: root.clockWeight })
-                font.letterSpacing: -0.02 * root.fittedPixelSize
-                renderType: Text.CurveRendering
+            // Only the shadow is rasterized. Keep the curved glyphs in the
+            // scene so a resize never magnifies a small texture of the time.
+            Loader {
+                anchors.fill: parent
+                transform: Translate { y: 2 }
+                active: Config.options.background.widgets.enableShadows ?? false
+                sourceComponent: MultiEffect {
+                    source: glyphs
+                    brightness: -1
+                    blurEnabled: true
+                    blur: 0.35
+                    opacity: Appearance.colors.colShadow.a
+                }
             }
 
-            Text {
-                id: meridiemText
-                visible: root.meridiemString !== ""
-                anchors.left: timeText.right
-                anchors.leftMargin: clockRow.meridiemGap
-                anchors.baseline: timeText.baseline
-                text: root.meridiemString
-                color: root.colSubText
-                font.family: root.clockFamily
-                font.pixelSize: root.fittedPixelSize * 0.38
-                font.weight: root.clockWeight
-                font.variableAxes: ({ wght: root.clockWeight })
-                font.letterSpacing: 0.06 * root.fittedPixelSize
-                renderType: Text.CurveRendering
+            Item {
+                id: glyphs
+                anchors.fill: parent
+                Text {
+                    id: timeText
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.timeString
+                    color: root.colMainText
+                    font.family: root.clockFamily
+                    font.pixelSize: root.fittedPixelSize
+                    font.weight: root.clockWeight
+                    font.variableAxes: ({ wght: root.clockWeight })
+                    font.letterSpacing: -0.02 * root.fittedPixelSize
+                    renderType: Text.CurveRendering
+                }
+
+                Text {
+                    id: meridiemText
+                    visible: root.meridiemString !== ""
+                    anchors.left: timeText.right
+                    anchors.leftMargin: clockRow.meridiemGap
+                    anchors.baseline: timeText.baseline
+                    text: root.meridiemString
+                    color: root.colSubText
+                    font.family: root.clockFamily
+                    font.pixelSize: root.fittedPixelSize * 0.38
+                    font.weight: root.clockWeight
+                    font.variableAxes: ({ wght: root.clockWeight })
+                    font.letterSpacing: 0.06 * root.fittedPixelSize
+                    renderType: Text.CurveRendering
+                }
             }
         }
     }
