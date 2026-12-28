@@ -10937,7 +10937,7 @@
     "Some managed networks authenticate the machine at the switch port itself. Until it answers, the port carries nothing — which looks exactly like a dead cable.": "Some managed networks authenticate the machine at the switch port itself. Until it answers, the port carries nothing — which looks exactly like a dead cable.",
     "Some panels answer to their own name instead: %1.": "Some panels answer to their own name instead: %1.",
     "Some thumbnails failed to load. Click Reload thumbnails to regenerate them.": "Some thumbnails failed to load. Click Reload thumbnails to regenerate them.",
-    "Some weights ship only as an italic cut of SF Pro Display": "Some weights ship only as an italic cut of SF Pro Display",
+    "Regular, Medium and Bold use SF Pro Display. Other weights use Google Sans Flex.": "Regular, Medium and Bold use SF Pro Display. Other weights use Google Sans Flex.",
     "Some zones share space, hatched above. That is a layout rather than a mistake — the cursor decides which one a window lands in — but two windows tiled into overlapping zones will cover each other.": "Some zones share space, hatched above. That is a layout rather than a mistake — the cursor decides which one a window lands in — but two windows tiled into overlapping zones will cover each other.",
     "Something is playing": "Something is playing",
     "Something it should always know": "Something it should always know",

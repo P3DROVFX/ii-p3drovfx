@@ -11055,7 +11055,7 @@
     "Some managed networks authenticate the machine at the switch port itself. Until it answers, the port carries nothing — which looks exactly like a dead cable.": "Algumas redes gerenciadas autenticam a máquina na própria porta do switch. Até responder, a porta não transmite nada, o que parece exatamente um cabo defeituoso.",
     "Some panels answer to their own name instead: %1.": "Alguns painéis respondem pelo próprio nome: %1.",
     "Some thumbnails failed to load. Click Reload thumbnails to regenerate them.": "Algumas miniaturas não carregaram. Clique em Recarregar miniaturas para regenerá-las.",
-    "Some weights ship only as an italic cut of SF Pro Display": "Alguns pesos são distribuídos apenas como versão itálica do SF Pro Display",
+    "Regular, Medium and Bold use SF Pro Display. Other weights use Google Sans Flex.": "Regular, Medium e Bold usam SF Pro Display. Os outros pesos usam Google Sans Flex.",
     "Some zones share space, hatched above. That is a layout rather than a mistake — the cursor decides which one a window lands in — but two windows tiled into overlapping zones will cover each other.": "Algumas zonas compartilham espaço, hachuradas acima. Isso é um layout, não um erro: o cursor decide em qual zona a janela cai. Mas duas janelas em zonas sobrepostas se cobrirão.",
     "Something is playing": "Algo está tocando",
     "Something it should always know": "Algo que ele deve sempre saber",

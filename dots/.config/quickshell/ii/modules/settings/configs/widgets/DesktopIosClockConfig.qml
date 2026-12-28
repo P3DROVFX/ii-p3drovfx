@@ -135,7 +135,7 @@ ContentPage {
             }
 
             ContentSubsectionLabel {
-                text: Translation.tr("Some weights ship only as an italic cut of SF Pro Display")
+                text: Translation.tr("Regular, Medium and Bold use SF Pro Display. Other weights use Google Sans Flex.")
             }
 
             Item { Layout.preferredHeight: 8 }

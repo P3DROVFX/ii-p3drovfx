@@ -72,6 +72,7 @@ AbstractBackgroundWidget {
         anchors.fill: parent
 
         component GlyphTile: Text {
+            renderType: Text.CurveRendering
             width: root.tileW
             height: root.tileH
             font {

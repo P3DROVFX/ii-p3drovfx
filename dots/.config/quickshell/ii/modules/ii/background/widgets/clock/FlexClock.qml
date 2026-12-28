@@ -79,6 +79,7 @@ AbstractBackgroundWidget {
 
         // Reusable Digit template
         component Digit: Text {
+            renderType: Text.CurveRendering
             width: root.cellW
             height: root.cellH
             font {
