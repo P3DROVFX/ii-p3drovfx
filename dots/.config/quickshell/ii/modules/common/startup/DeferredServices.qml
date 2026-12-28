@@ -31,6 +31,8 @@ Scope {
         Hyprsunset.load();
         DisplayColorFilter.load();
         Cliphist.refresh();
+        if (Config.options?.bar?.portWatcher?.warnOnOpenWifi ?? false)
+            PortWatcher.load(); // Warns on open Wi-Fi even when the bar widget is not shown
         Updates.load();
         ShellUpdates.load(); // Touch singleton: the fork-update probe must run whether or not Settings is open
         FeatureDeps.checkCore(); // One late probe: notifies once if core packages are missing

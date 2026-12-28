@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking as QNet
 import qs.modules.common
 
 /**
@@ -37,6 +38,54 @@ Singleton {
     readonly property bool enabled: root._cfg?.enabled ?? true
     readonly property bool autoRefresh: root._cfg?.autoRefresh ?? true
     readonly property int refreshInterval: Math.max(2000, root._cfg?.refreshInterval ?? 5000)
+
+    // ── Open Wi-Fi warning ───────────────────────────────────────────────────
+    /** Name of the connected Wi-Fi network if it has no password and the warning is on. */
+    readonly property string openWifiName: {
+        if (!root.enabled || !(root._cfg?.warnOnOpenWifi ?? false) || Network.wifiStatus !== "connected")
+            return "";
+        const network = Network.active;
+        if (!network)
+            return "";
+        const open = network.backend
+            ? network.securityType === QNet.WifiSecurityType.Open
+            : network.security.length === 0;
+        return open ? Network.networkName : "";
+    }
+    property var _warnedNetworks: ({})
+
+    /** Creates the singleton at shell start, so the warning works without the bar widget. */
+    function load(): void {
+        openWifiTimer.restart();
+    }
+
+    function _warnOpenWifi(): void {
+        const name = root.openWifiName;
+        if (name.length === 0 || root._warnedNetworks[name])
+            return;
+        root._warnedNetworks[name] = true;
+
+        // Network names and process names come from outside: no markup, no shell.
+        const clean = text => String(text).replace(/[<>&]/g, "");
+        const exposed = root.ports.filter(entry => entry.exposed && entry.owned);
+        let body = Translation.tr("%1 has no password.").arg(clean(name));
+        if (exposed.length > 0) {
+            const list = exposed.slice(0, 5).map(entry => clean(entry.process) + " :" + String(entry.port)).join(", ");
+            body += "\n" + Translation.tr("Ports open to this network: %1").arg(list);
+        }
+        Quickshell.execDetached(["notify-send", "-u", "critical", "-a", "Port Watcher", "-i", "security",
+            Translation.tr("Open Wi-Fi network"), body]);
+    }
+
+    // Lets the connection settle and the first port scan finish.
+    Timer {
+        id: openWifiTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root._warnOpenWifi()
+    }
+
+    onOpenWifiNameChanged: openWifiTimer.restart()
 
     // ── Filtering ────────────────────────────────────────────────────────────
     function _parseSpec(text: string): var {
