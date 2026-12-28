@@ -26,6 +26,7 @@ import json
 import math
 import os
 import queue
+import re
 import sqlite3
 import subprocess
 import threading
@@ -37,7 +38,7 @@ from typing import Any, Callable
 import numpy as np
 from scipy import signal
 
-from mix_cache import AUDIO_CACHE_DIR, CACHE_ROOT, AudioCache
+from mix_cache import AUDIO_CACHE_DIR, CACHE_ROOT, AudioCache, is_youtube_id
 
 ANALYSIS_DB_PATH = CACHE_ROOT / "analysis.db"
 SCHEMA_VERSION = 8
@@ -71,13 +72,53 @@ def _lower_current_thread_priority(nice_val: int = 10) -> None:
         pass
 
 
-def _decode_mono_22k(audio_path: Path, low_priority: bool = False) -> np.ndarray:
-    """Decode audio file to mono 22050 Hz float32 numpy array using ffmpeg."""
+LEVEL_TARGET_LUFS = -14.0
+LEVEL_MAX_SEC = 600           # enough of a long file to know its level
+UNMEASURED_GAIN_DB = -5.0     # what most released music needs, until the song was measured
+
+
+def _parse_loudness(log: str) -> tuple[float, float] | None:
+    """(integrated LUFS, sample peak dBFS) out of the report of ffmpeg's ebur128 filter."""
+    summary = log[log.rfind("Summary:"):] if "Summary:" in log else ""
+    loud = re.search(r"\bI:\s*(-?[\d.]+) LUFS", summary)
+    peak = re.search(r"\bPeak:\s*(-?[\d.]+) dBFS", summary)
+    if not loud or float(loud[1]) <= -69.0:
+        return None
+    return float(loud[1]), float(peak[1]) if peak else 0.0
+
+
+def measure_loudness(audio_path: Path) -> tuple[float, float] | None:
+    """EBU R128 loudness and peak of a file; about half a second for a song."""
+    try:
+        run = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-t", str(LEVEL_MAX_SEC), "-i", str(audio_path),
+             "-map", "0:a:0", "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"],
+            capture_output=True, text=True, errors="replace", timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _parse_loudness(run.stderr) if run.returncode == 0 else None
+
+
+def level_gain_db(video_id: str, lufs: float, peak_db: float) -> float:
+    """The gain the normal player gives this song, so Mix sounds as loud as without it.
+
+    YouTube songs are only turned down to -14 LUFS (serviceGain in Player.kt). The user's own
+    files are also turned up, as far as their peak allows (_measure_gain in sources.py)."""
+    gain = LEVEL_TARGET_LUFS - lufs
+    if gain > 0.0:
+        gain = 0.0 if is_youtube_id(video_id) else min(gain, max(0.0, -peak_db))
+    return round(max(-20.0, min(12.0, gain)), 2)
+
+
+def _decode_mono_22k(audio_path: Path, low_priority: bool = False) -> tuple[np.ndarray, tuple[float, float] | None]:
+    """Decode audio file to mono 22050 Hz float32 numpy array, measuring its loudness on the way."""
     cmd = [
         "ffmpeg",
-        "-v", "error",
+        "-hide_banner", "-nostdin", "-nostats",
         "-i", str(audio_path),
         "-vn",
+        "-af", "ebur128=peak=sample:framelog=quiet",
         "-ac", "1",
         "-ar", str(SAMPLE_RATE),
         "-f", "f32le",
@@ -97,10 +138,11 @@ def _decode_mono_22k(audio_path: Path, low_priority: bool = False) -> np.ndarray
         check=False,
         preexec_fn=_preexec if low_priority else None,
     )
+    log = (proc.stderr or b"").decode("utf-8", errors="replace")
     if proc.returncode != 0 or len(proc.stdout) < 4096:
-        err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()[:160]
+        err = log.strip()[-160:]
         raise RuntimeError(f"ffmpeg_decode_failed:{err or proc.returncode}")
-    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy(), _parse_loudness(log)
 
 
 def _split_3band_and_waveform(
@@ -137,10 +179,11 @@ def _split_3band_and_waveform(
     return norm_all, _env(lo_sig), _env(mid_sig), _env(hi_sig), lo_sig, mid_sig, hi_sig
 
 
-def _detect_active_bounds_and_loudness(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[float, float, float, float, float]:
+def _detect_active_bounds_and_loudness(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[float, float, float, float]:
     """Trim silences (< -45 dBFS) and estimate loudness/energy.
 
-    Returns (first_active_sec, last_active_sec, loudness_db, gain_db, energy_avg).
+    Returns (first_active_sec, last_active_sec, loudness_db, energy_avg). `loudness_db` is a plain
+    RMS level, for the energy; how loud a song is played comes from its LUFS (level_gain_db).
     """
     hop = min(len(samples), max(1, int(sr * 0.05)))  # 50 ms RMS windows
     n_frames = len(samples) // hop
@@ -160,9 +203,8 @@ def _detect_active_bounds_and_loudness(samples: np.ndarray, sr: int = SAMPLE_RAT
 
     mean_rms = float(np.sqrt(np.mean(active_rms * active_rms)))
     loudness_db = 20.0 * math.log10(max(mean_rms, 1e-6))
-    gain_db = max(-10.0, min(8.0, -14.0 - loudness_db))
     energy_avg = max(0.0, min(1.0, (loudness_db + 28.0) / 22.0))
-    return round(first_active, 3), round(last_active, 3), round(loudness_db, 2), round(gain_db, 2), round(energy_avg, 3)
+    return round(first_active, 3), round(last_active, 3), round(loudness_db, 2), round(energy_avg, 3)
 
 
 def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -857,13 +899,13 @@ def _compute_bar_profiles_and_phrases(
 
 def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = False) -> dict[str, Any]:
     """Perform complete Phase 3 musical analysis of an audio file."""
-    samples = _decode_mono_22k(audio_path, low_priority=low_priority)
+    samples, loudness = _decode_mono_22k(audio_path, low_priority=low_priority)
     duration = round(len(samples) / float(SAMPLE_RATE), 3)
 
     waveform, wf_low, wf_mid, wf_high, lo_sig, mid_sig, hi_sig = _split_3band_and_waveform(
         samples, SAMPLE_RATE, WAVEFORM_FPS
     )
-    first_active, last_active, loudness_db, gain_db, energy_avg = _detect_active_bounds_and_loudness(
+    first_active, last_active, loudness_db, energy_avg = _detect_active_bounds_and_loudness(
         samples, SAMPLE_RATE
     )
 
@@ -906,7 +948,9 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         "musicalKey": musical_key,
         "keyConfidence": key_conf,
         "loudnessDb": loudness_db,
-        "gainDb": gain_db,
+        "gainDb": level_gain_db(video_id, *loudness) if loudness else 0.0,
+        "lufs": loudness[0] if loudness else None,
+        "peakDb": loudness[1] if loudness else None,
         "energyAvg": energy_avg,
         # A quiet pickup below the activity gate belongs to the intro we actually play.
         **_edge_profiles(samples, lo_sig, onset, total_flux, vocal_ratio, vocal_stability, env_fps,
@@ -1016,6 +1060,11 @@ class AnalysisStore:
                 )
                 """
             )
+            # Apart from the analysis: known for songs analysed before it was measured, and
+            # before a song was analysed at all.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS track_level (video_id TEXT PRIMARY KEY, lufs REAL NOT NULL, peak_db REAL NOT NULL)"
+            )
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(track_analysis)").fetchall()}
             if "structure_json" not in cols:
                 self._conn.execute("ALTER TABLE track_analysis ADD COLUMN structure_json TEXT NOT NULL DEFAULT '{}'")
@@ -1029,6 +1078,24 @@ class AnalysisStore:
                 self._conn.close()
             except Exception:
                 pass
+
+    def level(self, video_id: str) -> tuple[float, float] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT lufs, peak_db FROM track_level WHERE video_id = ?", (video_id,)
+            ).fetchone()
+        return (float(row[0]), float(row[1])) if row else None
+
+    def put_level(self, video_id: str, lufs: float, peak_db: float) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO track_level VALUES (?, ?, ?)", (video_id, float(lufs), float(peak_db))
+            )
+            self._conn.commit()
+
+    def _gain_of(self, video_id: str, loudness_db: float) -> float:
+        """Gain of an analysed song; estimated from its RMS while its LUFS is not known."""
+        return level_gain_db(video_id, *(self.level(video_id) or (loudness_db - 0.9, 0.0)))
 
     def override_bpm(self, video_id: str, new_bpm: float) -> dict[str, Any] | None:
         """Override a track's BPM (e.g. user corrected 100 -> 150 BPM) and rebuild its beatgrid."""
@@ -1075,7 +1142,7 @@ class AnalysisStore:
             "musicalKey": str(row[5]),
             "keyConfidence": float(row[6]),
             "loudnessDb": float(row[7]),
-            "gainDb": float(row[8]),
+            "gainDb": self._gain_of(row[0], float(row[7])),
             "energyAvg": en_avg,
             "energyIn": float(struct.get("energyIn", en_avg)),
             "introProfile": struct.get("introProfile"),
@@ -1184,7 +1251,7 @@ class AnalysisStore:
             "musicalKey": str(row[5]),
             "keyConfidence": float(row[6]),
             "loudnessDb": float(row[7]),
-            "gainDb": float(row[8]),
+            "gainDb": self._gain_of(row[0], float(row[7])),
             "energyAvg": en_avg,
             "energyIn": float(struct.get("energyIn", en_avg)),
             "introProfile": struct.get("introProfile"),
@@ -1223,6 +1290,8 @@ class AnalysisStore:
             "downbeatIndex": int(data.get("downbeatIndex", 0)),
             "manualBpm": bool(data.get("manualBpm", False)),
         })
+        if data.get("lufs") is not None:
+            self.put_level(data["videoId"], data["lufs"], data.get("peakDb") or 0.0)
         with self._lock:
             self._conn.execute(
                 """
@@ -1303,6 +1372,14 @@ class AnalysisWorker:
             except Exception:
                 pass
 
+    def ensure_level(self, video_id: str, audio_path: Path) -> None:
+        """Measure how loud a song is, once (about half a second), so it does not start louder
+        than it goes on: its analysis may take a while to come."""
+        if self.store.level(video_id) is None:
+            level = measure_loudness(audio_path)
+            if level:
+                self.store.put_level(video_id, *level)
+
     def get_or_fast_fallback(
         self,
         video_id: str,
@@ -1322,6 +1399,7 @@ class AnalysisWorker:
             older["isFallback"] = True
             return older
         dur = max(10.0, float(duration or 180.0))
+        level = self.store.level(video_id)
         return {
             "videoId": str(video_id),
             "schemaVersion": 0,
@@ -1333,7 +1411,8 @@ class AnalysisWorker:
             "musicalKey": "",
             "keyConfidence": 0.0,
             "loudnessDb": -14.0,
-            "gainDb": 0.0,
+            "gainDb": level_gain_db(video_id, *level) if level
+                else UNMEASURED_GAIN_DB if is_youtube_id(video_id) else 0.0,
             "energyAvg": 0.5,
             "energyIn": 0.5,
             "energyOut": 0.5,

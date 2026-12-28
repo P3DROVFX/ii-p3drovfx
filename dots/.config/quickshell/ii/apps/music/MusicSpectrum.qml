@@ -16,10 +16,19 @@ Item {
     // it, so quiet ones move too and one loud region doesn't flatten the rest.
     property var peaks: []
     onActiveChanged: quietFrames = 90
+    // The mixer plays through a stream of its own, and the player's stays open and silent.
+    readonly property string node: MusicMix.playback.active ? "ii-music-mix" : "ii-music"
+    property bool swapping: false
+    onNodeChanged: if (root.active) root.swapping = true
+    Timer {
+        interval: 200
+        running: root.swapping
+        onTriggered: root.swapping = false
+    }
 
     Process {
-        running: root.active
-        command: ["bash", Directories.scriptPath + "/cava/app_spectrum.sh", "ii-music", String(root.count)]
+        running: root.active && !root.swapping
+        command: ["bash", Directories.scriptPath + "/cava/app_spectrum.sh", root.node, String(root.count)]
         stdout: SplitParser {
             onRead: line => {
                 const frame = line.split(";", root.count).map(v => v / 1000);

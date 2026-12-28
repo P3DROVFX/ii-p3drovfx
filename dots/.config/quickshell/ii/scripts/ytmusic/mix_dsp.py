@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import os
 import subprocess
 import threading
 import time
@@ -185,6 +186,9 @@ class PulseAudioOut:
             minreq=minreq,
             fragsize=0xFFFFFFFF,
         )
+        # Its own node name, so the spectrum (MusicSpectrum.qml) taps this stream and not mpv's,
+        # which stays open and silent. The app id is mpv's, so both share one remembered volume.
+        os.environ["PULSE_PROP"] = "node.name=ii-music-mix application.id=ii-music"
         err = ctypes.c_int(0)
         self._handle = self._lib.pa_simple_new(
             None,
@@ -2621,8 +2625,8 @@ class MemoryDeckSource:
 # ── Dual-Deck Engine (Playlist Mode + Live DJ Deck + Live Loop Preview) ──────
 
 def deck_gain_db(meta: dict[str, Any]) -> float:
-    """Level matching, as in the normal player: mostly down, never a big boost."""
-    return clamp(float(meta.get("gainDb") or 0.0), -14.0, 3.0)
+    """Level matching, the same as in the normal player (level_gain_db)."""
+    return clamp(float(meta.get("gainDb") or 0.0), -20.0, 12.0)
 
 
 def volume_to_gain(volume: float) -> float:
@@ -2940,6 +2944,10 @@ class DualDeckEngine:
     def _level_db(self, meta: dict[str, Any]) -> float:
         return deck_gain_db(meta) if self.normalize else 0.0
 
+    def _measure_level(self, video_id: str, audio_path: Path) -> None:
+        if self.normalize and hasattr(self.analyzer, "ensure_level"):
+            self.analyzer.ensure_level(video_id, audio_path)
+
     def set_muted(self, muted: bool) -> None:
         with self._lock:
             self._muted = bool(muted)
@@ -3087,6 +3095,7 @@ class DualDeckEngine:
         audio_path = self.cache.ensure(vid, local_path, timeout=90.0)
         if not self._current(generation):
             raise RuntimeError("superseded")
+        self._measure_level(vid, audio_path)
         meta = self.analyzer.get_or_fast_fallback(
             vid, local_path=local_path, duration=float(track.get("duration") or 180.0), priority=0
         ) if hasattr(self.analyzer, "get_or_fast_fallback") else self.analyzer.ensure_sync(vid, local_path, include_waveform=False)
@@ -3991,6 +4000,7 @@ class DualDeckEngine:
                 vid = str(track.get("videoId") or "")
                 local_path = track.get("localPath") or track.get("path")
                 audio_path = self.cache.ensure(vid, local_path, timeout=45.0)
+                self._measure_level(vid, audio_path)
                 meta_b = self.analyzer.get_or_fast_fallback(
                     vid, local_path=local_path, duration=float(track.get("duration") or 180.0), priority=1
                 ) if hasattr(self.analyzer, "get_or_fast_fallback") else self.analyzer.ensure_sync(vid, local_path, include_waveform=False)
