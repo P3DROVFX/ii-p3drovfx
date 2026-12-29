@@ -20,6 +20,7 @@ Rectangle {
         // Between two songs, the one that takes the page over.
         coverUrl: MusicStore.npArtColors ? (MusicStyle.leadCover || MusicPlayer.current?.coverUrl || "") : ""
         blend: true
+        unseen: MusicStore.npStyle === "relief" && MusicStore.nowPlayingOpen && (npLoader.item?.progress ?? 0) >= 1
     }
     Binding {
         target: MusicStyle

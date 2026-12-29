@@ -220,11 +220,17 @@ Item {
     // `blend`: a new palette eases over from the one on screen, in few steps (the whole app
     // follows it).
     property bool blend: false
+    // What takes these colours is out of sight (behind a Now Playing with its own): nobody sees the
+    // blend, and moving every colour of the app 18 times stalled the page in front. Each step
+    // finishes one role instead, so the same change is spread thin.
+    property bool unseen: false
+    property bool _oneByOne: false
+    readonly property int _steps: root._oneByOne ? Math.max(1, Object.keys(root._toRoles || {}).length) : 18
     property var shownRoles: root.activeRoles
     property var _fromRoles: null
     property var _toRoles: null
     property real _blendAt: 1
-    property int _blendStep: Math.round(root._blendAt * 18)
+    property int _blendStep: Math.round(root._blendAt * root._steps)
     function showRoles(): void {
         const next = root.activeRoles;
         blendAnim.stop();
@@ -234,15 +240,22 @@ Item {
             return;
         }
         root._fromRoles = root.shownRoles;
-        root._toRoles = next;
         root._blendAt = 0;
+        root._toRoles = next;
+        root._oneByOne = root.unseen;
         blendAnim.start();
     }
     function blendRoles(): void {
-        const a = root._fromRoles, b = root._toRoles, t = root._blendStep / 18;
+        const a = root._fromRoles, b = root._toRoles, t = root._blendStep / root._steps;
         if (!a || !b) return;
         if (t >= 1) { root.shownRoles = b; return; }
         const out = {};
+        if (root._oneByOne) {
+            let i = 0;
+            for (const name in b) out[name] = i++ < root._blendStep ? b[name] : a[name] || b[name];
+            root.shownRoles = out;
+            return;
+        }
         for (const name in b) {
             const x = Qt.color(a[name] || b[name]), y = Qt.color(b[name]);
             out[name] = root.rgbToHex((x.r + (y.r - x.r) * t) * 255, (x.g + (y.g - x.g) * t) * 255, (x.b + (y.b - x.b) * t) * 255);
@@ -250,9 +263,9 @@ Item {
         root.shownRoles = out;
     }
     onActiveRolesChanged: root.showRoles()
-    on_BlendStepChanged: if (blendAnim.running || root._blendStep >= 18) root.blendRoles()
+    on_BlendStepChanged: if (blendAnim.running || root._blendStep >= root._steps) root.blendRoles()
     Component.onCompleted: root.showRoles()
-    NumberAnimation { id: blendAnim; target: root; property: "_blendAt"; to: 1; duration: MusicStyle.npPaletteFade; easing.type: Easing.InOutQuad }
+    NumberAnimation { id: blendAnim; target: root; property: "_blendAt"; to: 1; duration: MusicStyle.npPaletteFade * (root._oneByOne ? 2 : 1); easing.type: root._oneByOne ? Easing.Linear : Easing.InOutQuad }
 
     function activeRole(name: string): string {
         const roles = root.shownRoles;
