@@ -74,6 +74,8 @@ Item {
             implicitHeight: Math.round(width * 1000 / 1920)
             radius: Appearance.rounding.verylarge
             color: card.colSurface
+            // The press moves the art with it, not just the ripple on top of it.
+            scale: bannerPress.interactionScale
 
             Image {
                 anchors.fill: parent
@@ -90,10 +92,13 @@ Item {
             }
 
             RippleButton {
+                id: bannerPress
                 anchors.fill: parent
+                visualScale: 1 / interactionScale // the banner scales as a whole
                 buttonRadius: banner.radius
                 colBackground: "transparent"
                 colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.08)
+                colBackgroundActive: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.12)
                 colRipple: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18)
                 onClicked: card.configureRequested()
             }

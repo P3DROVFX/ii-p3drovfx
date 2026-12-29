@@ -233,6 +233,15 @@ class LauncherTests(unittest.TestCase):
         "modules/ii/bar/widgets/utilButtons/SegmentedUtilButtons.qml",
     ]
 
+    def test_settings_opens_the_shell_overlay(self):
+        settings = read("modules/settings/configs/OverlaysConfig.qml")
+        draw = settings.split("id: drawCard", 1)[1].split("AppCard {", 1)[0]
+        self.assertIn('"ipc", "call", "liveDraw", "draw"', draw)
+        self.assertNotIn("LiveDraw.open()", draw)
+        overlay = read("modules/ii/liveDraw/LiveDrawOverlay.qml")
+        self.assertIn('target: "liveDraw"', overlay)
+        self.assertIn("function draw()", overlay)
+
     def test_every_launcher_toggles_the_store(self):
         for rel in self.LAUNCHERS:
             self.assertIn("LiveDraw.toggle()", read(rel), rel)

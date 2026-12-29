@@ -103,12 +103,16 @@ Item {
             header: Column {
                 width: onlinePage.width
                 MusicHero {
+                    id: libHero
                     width: parent.width
                     spec: MusicStyle.heroSpec.library
                     caption: Translation.tr("Your library")
                     title: Translation.tr("Library")
-                    side: RowLayout {
-                        spacing: MusicStyle.gap
+                    side: GridLayout {
+                        id: libSideGrid
+                        columns: width < 360 ? 1 : 2
+                        columnSpacing: MusicStyle.gap
+                        rowSpacing: MusicStyle.gap
                         MusicShortcutCard {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
@@ -120,6 +124,31 @@ Item {
                             foreground: MusicStyle.colOnPrimaryContainer
                             onClicked: MusicNav.go("liked")
                         }
+                        MusicShortcutCard {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            title: Translation.tr("Downloads")
+                            subtitle: MusicDownloads.activeCount > 0
+                                ? Translation.tr("%1 downloading").arg(MusicDownloads.activeCount)
+                                : Translation.tr("Saved offline")
+                            symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"
+                            shape: "Cookie9Sided"
+                            fill: MusicStyle.colSecondaryContainer
+                            foreground: MusicStyle.colOnSecondaryContainer
+                            onClicked: MusicNav.go("downloads")
+                        }
+                        MusicShortcutCard {
+                            Layout.fillWidth: true
+                            Layout.columnSpan: libSideGrid.columns
+                            Layout.preferredWidth: 1
+                            title: Translation.tr("History")
+                            subtitle: Translation.tr("Played & downloaded")
+                            symbol: "history"
+                            shape: "Clover4Leaf"
+                            fill: MusicStyle.colTertiaryContainer
+                            foreground: MusicStyle.colOnTertiaryContainer
+                            onClicked: MusicNav.go("history")
+                        }
                     }
                     MusicButton {
                         visible: MusicStore.signedIn
@@ -127,6 +156,22 @@ Item {
                         symbol: "add"
                         label: Translation.tr("New playlist")
                         onClicked: MusicStore.openSheet("playlistEdit", {})
+                    }
+                    MusicButton {
+                        visible: libHero.narrow
+                        kind: "tonal"
+                        symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"
+                        label: MusicDownloads.activeCount > 0
+                            ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)
+                            : Translation.tr("Downloads")
+                        onClicked: MusicNav.go("downloads")
+                    }
+                    MusicButton {
+                        visible: libHero.narrow
+                        kind: "tonal"
+                        symbol: "history"
+                        label: Translation.tr("History")
+                        onClicked: MusicNav.go("history")
                     }
                 }
                 MusicChipRow {

@@ -21,6 +21,11 @@ import os
 import sys
 import time
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import ai_status_common as common  # noqa: E402
+
 STATE_DIR = os.path.join(
     os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "quickshell", "ai-status")
 
@@ -432,6 +437,32 @@ def write_state(path, payload, event, session_id):
     pid, comm = owning_agent(int(previous.get("pid") or 0))
     now = time.time()
     state, tool = state_for(event, payload, previous)
+    cwd = str(payload.get("cwd") or previous.get("cwd") or "")
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+
+    if event == "PreToolUse":
+        tool_detail = common.extract_tool_detail(tool, tool_input, cwd)
+        last_tool = tool
+        last_tool_detail = tool_detail
+    elif event == "PostToolUse":
+        tool_detail = ""
+        ev_tool = str(payload.get("tool_name") or previous.get("lastTool") or previous.get("tool") or "")
+        ev_detail = common.extract_tool_detail(ev_tool, tool_input, cwd) \
+            or str(previous.get("toolDetail") or previous.get("lastToolDetail") or "")
+        last_tool = ev_tool
+        last_tool_detail = ev_detail
+    elif event in ("Stop", "StopFailure", "SessionStart"):
+        tool_detail = ""
+        last_tool = ""
+        last_tool_detail = ""
+    elif event == "Notification":
+        tool_detail = str(previous.get("toolDetail") or "")
+        last_tool = str(previous.get("lastTool") or "")
+        last_tool_detail = str(previous.get("lastToolDetail") or "")
+    else:
+        tool_detail = str(previous.get("toolDetail") or "") if tool else ""
+        last_tool = str(previous.get("lastTool") or "")
+        last_tool_detail = str(previous.get("lastToolDetail") or "")
 
     record = dict(previous)
     record.update({
@@ -440,11 +471,17 @@ def write_state(path, payload, event, session_id):
         "agent": comm or previous.get("agent") or "claude",
         "state": state,
         "tool": tool,
+        "toolDetail": tool_detail,
+        "lastTool": last_tool,
+        "lastToolDetail": last_tool_detail,
         "event": event,
-        "cwd": str(payload.get("cwd") or previous.get("cwd") or ""),
+        "cwd": cwd,
         "updatedAt": now,
     })
     record.setdefault("sessionStartedAt", now)
+
+    if event in ("PostToolUse", "Stop", "StopFailure", "SessionStart"):
+        record.pop("pendingRequest", None)
 
     # The turn's clock is the CLI's own, written once when the turn begins and left
     # alone afterwards. Read back from this file it survives a shell reload, a crash or
@@ -476,6 +513,10 @@ def write_state(path, payload, event, session_id):
         # a background task waking the agent with no prompt at all.
         record["turnStartedAt"] = now
         record["tokensOut"] = 0
+        if event == "UserPromptSubmit":
+            record["lastTool"] = ""
+            record["lastToolDetail"] = ""
+            record.pop("pendingRequest", None)
     elif busy and not previous.get("turnStartedAt"):
         # A session that was already running when the hooks were installed adopts the
         # first busy state as its start; an existing one is never moved forward.

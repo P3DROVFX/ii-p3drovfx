@@ -3967,6 +3967,10 @@ Item {
 
             Loader {
                 anchors.fill: contentLoader
+                // The item's content grows by itself inside contentLoader: the plate,
+                // the badge and the handle follow it, from the same edge.
+                scale: contentLoader.scale * delegateWrapper._magnificationScale
+                transformOrigin: root.magnificationTransformOrigin
                 z: 7
                 active: root.editLayerActive && !delegateWrapper.isExiting
                     && (root.dockEdit?.editable(delegateWrapper.itemData) ?? false)

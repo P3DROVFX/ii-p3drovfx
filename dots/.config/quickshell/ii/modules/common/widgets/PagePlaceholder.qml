@@ -8,6 +8,7 @@ Item {
     id: root
 
     property bool shown: true
+    property bool animateVisibility: true
     property alias icon: shapeWidget.text
     property alias iconSize: shapeWidget.iconSize
     property alias iconPadding: shapeWidget.padding
@@ -36,6 +37,7 @@ Item {
     }
 
     Behavior on opacity {
+        enabled: root.animateVisibility
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
 

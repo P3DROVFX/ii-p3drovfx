@@ -145,7 +145,8 @@ Item {
         anchors.fill: parent
         forceWidth: false
         opacity: subPageOverlay.slideProgress
-        visible: opacity > 0
+        visible: opacity > 0 && !extConfigOverlay.overlayActive
+        enabled: visible
 
         ContentSection {
             title: Translation.tr("Desktop Widgets")

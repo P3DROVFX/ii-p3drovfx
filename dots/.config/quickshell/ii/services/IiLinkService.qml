@@ -89,21 +89,15 @@ Singleton {
     }
 
     // Remote access reads Tailscale's state only when it can matter (the helper starting,
-    // a phone connecting, the switch turned on), never on a timer, and brings it up if
-    // it is stopped.
+    // a phone connecting, the switch turned on), never on a timer. It never brings
+    // Tailscale up: that is the user's call, from the Tailscale toggle. Once it is up,
+    // `routes` changes and connected phones get a new hello.
     function _syncTailscale(): void {
         if (root.tailscaleEnabled && root.running)
             TailscaleService.refresh();
     }
     onTailscaleEnabledChanged: root._syncTailscale()
     onRunningChanged: root._syncTailscale()
-    Connections {
-        target: TailscaleService
-        enabled: root.tailscaleEnabled && root.running
-        function onStatusUpdated() {
-            TailscaleService.ensureUp();
-        }
-    }
     readonly property bool perfEnabled: root.opts?.perf?.enable ?? true
     readonly property bool mediaEnabled: root.opts?.media?.enable ?? true
     // The helper turns the phone's players into MPRIS ones itself; it only needs telling.

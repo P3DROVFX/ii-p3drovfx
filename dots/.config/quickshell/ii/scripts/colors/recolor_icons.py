@@ -723,6 +723,15 @@ def get_icon_name_variations(icon_name):
             if base not in variations:
                 variations.append(base)
 
+    # Try removing infix '-browser-' / '_browser_' (e.g. 'brave-browser-nightly' → 'brave-nightly')
+    for sep in ('-', '_'):
+        infix = f'{sep}browser{sep}'
+        if infix in name_lower:
+            short = name_lower.replace(infix, sep)
+            for cand in (short, short.replace('-', '_'), short.replace('_', '-')):
+                if cand and cand not in variations:
+                    variations.append(cand)
+
     # Try different separators
     if '-' in icon_name:
         variations.append(icon_name.replace('-', '_'))
@@ -847,10 +856,47 @@ def strip_image_ext(name):
     return name  # keep as-is: com.rtosta.zapzap → com.rtosta.zapzap (not .zapzap stripped)
 
 
-def scavenge_missing_icons(existing_icons):
+def _base_theme_alias_candidates(icon_name):
+    """Conservative name variations for matching an icon already present in the base theme."""
+    name_lower = icon_name.lower()
+    candidates = []
+
+    def add(value):
+        if value and value != name_lower and value not in candidates:
+            candidates.append(value)
+
+    for sep in ('-', '_'):
+        infix = f'{sep}browser{sep}'
+        if infix in name_lower:
+            short = name_lower.replace(infix, sep)
+            add(short)
+            add(short.replace('-', '_'))
+            add(short.replace('_', '-'))
+
+    for suffix in ('-browser', '_browser', '-app', '_app', '-icon', '_icon'):
+        if name_lower.endswith(suffix):
+            base = name_lower[:-len(suffix)]
+            add(base)
+            add(base.replace('-', '_'))
+            add(base.replace('_', '-'))
+
+    if '-' in name_lower:
+        add(name_lower.replace('-', '_'))
+    if '_' in name_lower:
+        add(name_lower.replace('_', '-'))
+
+    return candidates
+
+
+def scavenge_missing_icons(existing_icons, existing_app_targets=None, alias_links=None):
     """
     Parse .desktop files, find icons not in DynamicTheme.
     Returns (svg, raster) lists of (icon_name, source_path) tuples.
+
+    When `existing_app_targets` (lower stem → relative path in the base theme) and
+    `alias_links` are provided, icons whose conservative variation already exists in the
+    base theme (e.g. `brave-browser-nightly` → `brave-nightly`) are aliased via symlink
+    instead of scavenging an off-style icon from hicolor.
 
     An absolute-path icon is injected under the .desktop file's own name. The .desktop is
     never rewritten to point at it: the shell maps the entry to that name only while themed
@@ -893,6 +939,19 @@ def scavenge_missing_icons(existing_icons):
                     icon_basename = strip_image_ext(os.path.basename(icon))
                     if icon_basename.lower() in existing_icons:
                         continue
+                    if existing_app_targets is not None and alias_links is not None:
+                        matched_rel = None
+                        for cand in _base_theme_alias_candidates(icon_basename):
+                            matched_rel = existing_app_targets.get(cand)
+                            if matched_rel:
+                                break
+                        if matched_rel:
+                            if icon_basename.lower() not in queued:
+                                queued.add(icon_basename.lower())
+                                ext = os.path.splitext(matched_rel)[1] or ".svg"
+                                rel_link = os.path.join(os.path.dirname(matched_rel), icon_basename + ext)
+                                alias_links.append((rel_link, matched_rel))
+                            continue
                     source_path = find_icon_in_themes(icon_basename)
 
                 if not source_path:
@@ -1313,6 +1372,28 @@ def _generate_locked(token):
     existing.update(os.path.splitext(os.path.basename(rel))[0].lower() for rel, _ in links
                     if not os.path.isdir(os.path.join(base_theme_path, rel)))
 
+    # Map lower stem → best relative path for app icons already in the base theme so Phase 2
+    # can alias channel/suffix variants (e.g. brave-browser-nightly → brave-nightly) directly.
+    existing_app_targets = {}
+    existing_app_ranks = {}
+
+    def _register_app_target(rel_file):
+        rel_dir = os.path.dirname(rel_file)
+        parts = rel_dir.lower().split(os.sep)
+        if "apps" not in parts or "symbolic" in parts:
+            return
+        stem = os.path.splitext(os.path.basename(rel_file))[0].lower()
+        rank = _size_rank(rel_dir)
+        if stem not in existing_app_ranks or rank > existing_app_ranks[stem]:
+            existing_app_ranks[stem] = rank
+            existing_app_targets[stem] = rel_file
+
+    for t in tasks:
+        _register_app_target(os.path.relpath(t[1], TARGET_THEME_PATH))
+    for rel, _ in links:
+        if not os.path.isdir(os.path.join(base_theme_path, rel)):
+            _register_app_target(rel)
+
     # Processes, not threads: the per-icon work is mostly Python and NumPy on small arrays,
     # which threads serialise on the GIL. Forked rather than started fresh, so a worker does
     # not import NumPy and the colour libraries again. Jobs are submitted a few at a time so a
@@ -1343,8 +1424,14 @@ def _generate_locked(token):
                         # ── Phase 2: Scavenge & recolor missing icons (alongside Phase 1)
                         scavenged = True
                         print("[Phase 2] Scavenging missing icons from .desktop files...")
-                        missing_svg, missing_raster = scavenge_missing_icons(existing)
-                        print(f"  Found {len(missing_svg)} SVG + {len(missing_raster)} raster icons to scavenge")
+                        alias_links = []
+                        missing_svg, missing_raster = scavenge_missing_icons(
+                            existing, existing_app_targets=existing_app_targets, alias_links=alias_links
+                        )
+                        if alias_links:
+                            links.extend(alias_links)
+                        print(f"  Found {len(missing_svg)} SVG + {len(missing_raster)} raster icons to scavenge"
+                              + (f" ({len(alias_links)} aliased to base theme)" if alias_links else ""))
                         jobs.extend(("svg", item) for item in missing_svg)
                         jobs.extend(("raster", item) for item in missing_raster)
                         continue

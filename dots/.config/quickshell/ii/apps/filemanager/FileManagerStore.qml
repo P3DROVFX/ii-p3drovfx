@@ -47,6 +47,8 @@ QtObject {
     property bool smoothScroll: true
     property bool simpleIcons: false
     onSimpleIconsChanged: FileManagerStyle.simpleIcons = store.simpleIcons
+    property bool packIcons: false
+    onPackIconsChanged: FileManagerStyle.packIcons = store.packIcons
     property bool searchOnType: false
     signal typeToSearchRequested(string ch)
     property string startupBehavior: "home"   // "home" | "restore"
@@ -948,6 +950,10 @@ QtObject {
         let nextPaneState = null;
         store._updatePane(p => {
             const merged = Object.assign({}, p, patch);
+            if (patch.query !== undefined && String(patch.query ?? "").trim() !== String(p.query ?? "").trim()) {
+                merged.sel = [];
+                merged.anchor = "";
+            }
             targetLoc = merged.history[merged.idx] ?? "";
             nextPaneState = merged;
             return merged;
@@ -1479,6 +1485,8 @@ QtObject {
             store.smoothScroll = parsed.smoothScroll;
         if (typeof parsed.simpleIcons === "boolean")
             store.simpleIcons = parsed.simpleIcons;
+        if (typeof parsed.packIcons === "boolean")
+            store.packIcons = parsed.packIcons;
         if (typeof parsed.searchOnType === "boolean")
             store.searchOnType = parsed.searchOnType;
         if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
@@ -1609,6 +1617,7 @@ QtObject {
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
             simpleIcons: store.simpleIcons,
+            packIcons: store.packIcons,
             searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,

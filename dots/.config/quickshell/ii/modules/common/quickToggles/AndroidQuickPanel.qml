@@ -43,6 +43,8 @@ AbstractQuickPanel {
     // unused-toggle tray publishes its natural height and never steals a drag from the
     // surrounding Flickable; horizontal paging remains local to this component.
     property bool externalVerticalScroll: false
+    // Edit mode: a drag that starts on a grid tile is the tile's, not the host's scroll.
+    property bool tileDragsFirst: false
     // Gesture-driven hosts feed their 0→1 pull progress here so the sliders and the tile grid
     // come in one after the other instead of appearing at once. 1.0 = fully revealed (ii).
     property real revealProgress: 1.0
@@ -446,6 +448,10 @@ AbstractQuickPanel {
     // the panel padding; inside one it gets sliced, so the tray has to hand those
     // 6px back on both sides.
     readonly property real trayBadgeOverhang: 6
+    // What the panel needs above the tray. A host reads it to tell when the budget leaves
+    // too little for browsing and it should scroll the whole panel (externalVerticalScroll).
+    readonly property real fixedContentHeight: root.editMode
+        ? unusedTogglesLoader.y + root.padding * 2 : root.implicitHeight
     readonly property real trayMaxHeight: {
         if (root.maxContentHeight <= 0)
             return -1;

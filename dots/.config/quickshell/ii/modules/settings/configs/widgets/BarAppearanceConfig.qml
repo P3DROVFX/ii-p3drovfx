@@ -52,7 +52,7 @@ Item {
             { "value": 0, "label": Translation.tr("Hug"), "description": Translation.tr("Edge to edge, the screen curving into it"), "icon": "line_curve", "shape": MaterialShape.Shape.Cookie9Sided },
             { "value": 1, "label": Translation.tr("Float"), "description": Translation.tr("A rounded bar off the edge"), "icon": "page_header", "shape": MaterialShape.Shape.Clover4Leaf, "enabled": !ShellModePolicy.wrappedFrameActive },
             { "value": 2, "label": Translation.tr("Rect"), "description": Translation.tr("Square corners, off the edge"), "icon": "toolbar", "shape": MaterialShape.Shape.Cookie4Sided, "enabled": !islandsBackground },
-            { "value": 3, "label": Translation.tr("Island"), "description": Translation.tr("A pill hanging from the centre"), "icon": "water_drop", "shape": MaterialShape.Shape.SoftBurst, "enabled": !islandsBackground }
+            { "value": 3, "label": Translation.tr("Island"), "description": Translation.tr("A pill hanging from the centre"), "icon": "water_drop", "shape": MaterialShape.Shape.SoftBurst, "enabled": !islandsBackground && !ShellModePolicy.connectModeActive }
         ];
         // Which styles the centred island fits in is ShellModePolicy's to state.
         if (root.centredIsland) {
@@ -65,8 +65,8 @@ Item {
     }
 
     function setCornerStyle(value) {
-        if (value === 3 && !root.bar.vertical && Config.options.sidebar.sidebarStyle === "connect")
-            Config.options.sidebar.sidebarStyle = "default";
+        if (value === 3 && ShellModePolicy.connectModeActive)
+            return;
         Config.options.bar.cornerStyle = value;
     }
 

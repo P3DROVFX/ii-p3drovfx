@@ -45,10 +45,9 @@ Item {
     readonly property var runningNormalized: {
         const seen = [];
         for (const toplevel of (ToplevelManager.toplevels?.values ?? [])) {
-            const appId = toplevel?.appId ?? "";
-            if (appId.length === 0)
+            const normalized = TaskbarApps.canonicalAppId(TaskbarApps.appIdForToplevel(toplevel));
+            if (normalized.length === 0)
                 continue;
-            const normalized = TaskbarApps.normalizeAppId(appId);
             if (seen.indexOf(normalized) === -1)
                 seen.push(normalized);
         }
@@ -56,15 +55,13 @@ Item {
     }
 
     function isRunning(appId) {
-        return root.runningNormalized.indexOf(TaskbarApps.normalizeAppId(appId)) !== -1;
+        return root.runningNormalized.indexOf(TaskbarApps.canonicalAppId(appId)) !== -1;
     }
 
     /// Raise what is already open rather than starting a second copy, which is what tapping
     /// a running app in a taskbar has always meant.
     function activate(appId) {
-        const normalized = TaskbarApps.normalizeAppId(appId);
-        const existing = Array.from(ToplevelManager.toplevels?.values ?? []).find(toplevel =>
-            TaskbarApps.normalizeAppId(toplevel?.appId ?? "") === normalized);
+        const existing = TaskbarApps.toplevelsForApp(appId)[0];
         if (existing) {
             root.launchRequested(() => existing.activate());
             return;
@@ -99,6 +96,7 @@ Item {
                     width: root.iconSize
                     height: root.iconSize
                     appId: pinnedButton.modelData
+                    desktopEntry: TaskbarApps.getCachedDesktopEntry(pinnedButton.modelData)
                     isRunning: root.isRunning(pinnedButton.modelData)
                 }
 

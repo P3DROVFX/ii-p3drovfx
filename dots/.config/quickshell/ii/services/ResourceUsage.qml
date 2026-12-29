@@ -199,16 +199,11 @@ Singleton {
 		gpuMonitoringRequests = Math.max(0, gpuMonitoringRequests + (on ? 1 : -1))
 	}
 
-	readonly property int popupSampleIntervalMs: 1000
 	readonly property int popupHistoryWindowMs: 12000
 
-	readonly property int effectiveResourceInterval: resourcePopupMonitoringEnabled
-		? popupSampleIntervalMs
-		: (Config.options?.resources?.updateInterval ?? 1000)
+	readonly property int effectiveResourceInterval: Config.options?.resources?.updateInterval ?? 1000
 
-	readonly property int effectiveGpuInterval: resourcePopupMonitoringEnabled
-		? popupSampleIntervalMs
-		: (Config.options?.resources?.gpuInterval ?? 3000)
+	readonly property int effectiveGpuInterval: Config.options?.resources?.gpuInterval ?? 3000
 
 	signal cpuSampled(real usage)
 	signal gpuSampled(real usage)

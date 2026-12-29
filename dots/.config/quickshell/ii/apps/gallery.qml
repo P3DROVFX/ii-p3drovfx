@@ -11,7 +11,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import qs
@@ -475,25 +474,15 @@ ApplicationWindow {
                                 shape: MaterialShape.Shape.Cookie9Sided
                                 color: Appearance.colors.colPrimaryContainer
 
-                                Image {
-                                    id: defaultPopupLogoSrc
+                                CustomIcon {
                                     anchors.centerIn: parent
                                     width: 30
                                     height: 30
-                                    source: Config.appIconUrl("gallery") || Qt.resolvedUrl("../assets/icons/ii-gallery-symbolic.svg")
-                                    sourceSize: Qt.size(96, 96)
-                                    fillMode: Image.PreserveAspectFit
-                                    smooth: true
-                                    mipmap: true
-                                    visible: Config.appIconUrl("gallery") !== ""
-                                }
-
-                                MultiEffect {
-                                    anchors.fill: defaultPopupLogoSrc
-                                    visible: !defaultPopupLogoSrc.visible
-                                    source: defaultPopupLogoSrc
-                                    colorization: 1.0
-                                    colorizationColor: Appearance.colors.colOnPrimaryContainer
+                                    readonly property string overrideUrl: Config.appIconUrl("gallery")
+                                    iconFolder: ""
+                                    source: overrideUrl || Qt.resolvedUrl("assets/icons/ii-gallery-symbolic.svg")
+                                    colorize: !overrideUrl
+                                    color: Appearance.colors.colOnPrimaryContainer
                                 }
                             }
 

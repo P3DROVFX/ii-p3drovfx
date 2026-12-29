@@ -146,6 +146,19 @@ MouseArea {
             forceFieldFocus();
         }
     }
+    HoverHandler {
+        enabled: root.interactive && GlobalStates.screenLocked && !root.aodActive
+        onPointChanged: {
+            if (!enabled || !hovered)
+                return;
+            GlobalStates.lockHoverScreen = root.screenName;
+            GlobalStates.lockHoverPosition = point.position;
+        }
+        onHoveredChanged: {
+            if (!hovered && GlobalStates.lockHoverScreen === root.screenName)
+                GlobalStates.lockHoverScreen = "";
+        }
+    }
     hoverEnabled: true
     enabled: root.interactive
     acceptedButtons: Qt.LeftButton

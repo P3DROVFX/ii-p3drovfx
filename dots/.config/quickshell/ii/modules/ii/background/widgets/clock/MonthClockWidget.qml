@@ -153,6 +153,7 @@ AbstractBackgroundWidget {
                 shown: root.cfgSecondHandStyle !== "hide"
                 sourceComponent: SecondHand {
                     clockSecond: root.clockSecond
+                    handLength: Math.max(0, width / 2 - 10)
                     style: root.cfgSecondHandStyle
                     color: root.colSecondHand
                 }

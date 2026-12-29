@@ -49,9 +49,11 @@ class LockIslandsContract(unittest.TestCase):
         # an initial onActiveChanged to latch its content for the exit.
         src = LOCK_SCREEN.read_text()
         loader = src.split("id: lockSurfaceLoader", 1)[1].split("sourceComponent:", 1)[0]
-        self.assertIn("surfaceRequested: GlobalStates.screenLocked || exitGuard.running", src)
+        self.assertIn("contentRequested: GlobalStates.screenLocked || root.lockPending || exitGuard.running", src)
+        # The emptied surface outlives its content, so no frame is in flight when it is destroyed.
+        self.assertIn("surfaceRequested: root.contentRequested || surfaceDrain.running", src)
         self.assertIn("locked: root.surfaceRequested", src.split("WlSessionLock {", 1)[1])
-        self.assertIn("active: root.surfaceRequested", loader)
+        self.assertIn("active: root.contentRequested", loader)
         self.assertIn("enabled: GlobalStates.screenLocked", loader)
         self.assertIn("opacity: active ? 1 : 0", loader)
 

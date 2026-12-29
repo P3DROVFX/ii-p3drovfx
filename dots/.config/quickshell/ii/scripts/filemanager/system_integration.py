@@ -534,8 +534,13 @@ def enable_portal(fallback_arg: str = "") -> dict[str, Any]:
         avail = _detect_available_portal_fallbacks()
         state["portalFallback"] = avail[0] if avail else "gnome"
 
-    if HYPR_PORTALS_CONF.is_file() and "portalOrigConf" not in state:
-        state["portalOrigConf"] = HYPR_PORTALS_CONF.read_text(encoding="utf-8", errors="replace")
+    # Snapshot the user's current config, never one left over from an earlier cycle.
+    # When our backend is already set, the existing snapshot is still the right one.
+    if cur_backend != "ii-filemanager":
+        if HYPR_PORTALS_CONF.is_file():
+            state["portalOrigConf"] = HYPR_PORTALS_CONF.read_text(encoding="utf-8", errors="replace")
+        else:
+            state.pop("portalOrigConf", None)
     _save_state(state)
 
     # 1. D-Bus service activation file
@@ -588,7 +593,13 @@ Environment=XDG_DESKTOP_PORTAL_DIR={USER_PORTALS_DIR}
     msg = "XDG FileChooser portal enabled (rootless user override)"
     if not ok_restart and err:
         msg = f"Portal configured (restart xdg-desktop-portal manually: {err})"
-    return {"ok": True, "message": msg, "status": get_status()}
+    return {
+        "ok": True,
+        "message": msg,
+        "portalRestartOk": ok_restart,
+        "portalRestartError": err,
+        "status": get_status(),
+    }
 
 
 def disable_portal(fallback_arg: str = "") -> dict[str, Any]:
@@ -624,10 +635,13 @@ def disable_portal(fallback_arg: str = "") -> dict[str, Any]:
     if fallback_arg.strip():
         _write_portal_filechooser_backend(fallback)
         state["portalFallback"] = fallback
+        state.pop("portalOrigConf", None)
         _save_state(state)
     elif state.get("portalOrigConf"):
         HYPR_PORTALS_CONF.parent.mkdir(parents=True, exist_ok=True)
         HYPR_PORTALS_CONF.write_text(str(state["portalOrigConf"]), encoding="utf-8")
+        state.pop("portalOrigConf", None)
+        _save_state(state)
     else:
         _write_portal_filechooser_backend(fallback)
 
@@ -638,8 +652,14 @@ def disable_portal(fallback_arg: str = "") -> dict[str, Any]:
     if not NO_RELOAD and shutil.which("pkill"):
         _run(["pkill", "-f", str(PORTAL_SCRIPT)], timeout=2.0)
 
-    _restart_portal()
-    return {"ok": True, "message": f"XDG FileChooser portal reverted to {fallback}", "status": get_status()}
+    ok_restart, err = _restart_portal()
+    return {
+        "ok": True,
+        "message": f"XDG FileChooser portal reverted to {fallback}",
+        "portalRestartOk": ok_restart,
+        "portalRestartError": err,
+        "status": get_status(),
+    }
 
 
 def set_portal_fallback(fallback: str) -> dict[str, Any]:
@@ -654,6 +674,65 @@ def set_portal_fallback(fallback: str) -> dict[str, Any]:
         _write_portal_filechooser_backend(clean)
         _restart_portal()
     return {"ok": True, "message": f"Fallback portal set to {clean}", "status": get_status()}
+
+
+def enable_all(fallback_arg: str = "") -> dict[str, Any]:
+    errors: list[str] = []
+    for label, fn, status_key in (
+        ("default file manager", enable_default_fm, "isDefaultFileManager"),
+        ("Super+E keybind", enable_hypr_keybind, "hyprKeybindEnabled"),
+        ("file picker portal", lambda: enable_portal(fallback_arg), "portalEnabled"),
+    ):
+        try:
+            r = fn()
+            if not r.get("ok", True):
+                errors.append(f"{label}: {r.get('error') or r.get('message') or 'failed'}")
+            else:
+                step_st = r.get("status") if isinstance(r.get("status"), dict) else get_status()
+                if not step_st.get(status_key):
+                    errors.append(f"{label}: change did not apply")
+                elif r.get("portalRestartOk") is False:
+                    err_detail = r.get("portalRestartError") or "restart failed"
+                    errors.append(f"{label}: failed to restart xdg-desktop-portal ({err_detail})")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    st = get_status()
+    if errors:
+        return {"ok": False, "error": "; ".join(errors), "status": st}
+    return {"ok": True, "message": "File Manager set as default (folders, portal and Super+E)", "status": st}
+
+
+def disable_all(fallback_arg: str = "") -> dict[str, Any]:
+    errors: list[str] = []
+    before = get_status()
+    # Only revert what is active: the disable steps rewrite the user's config even when
+    # their integration was never enabled. A portal config that still names our backend
+    # counts as active even if its other files are missing.
+    portal_active = before["portalEnabled"] or before["portalCurrentBackend"] == "ii-filemanager"
+    for label, fn, status_key, active in (
+        ("file picker portal", lambda: disable_portal(fallback_arg), "portalEnabled", portal_active),
+        ("Super+E keybind", disable_hypr_keybind, "hyprKeybindEnabled", before["hyprKeybindEnabled"]),
+        ("default file manager", disable_default_fm, "isDefaultFileManager", before["isDefaultFileManager"]),
+    ):
+        if not active:
+            continue
+        try:
+            r = fn()
+            if not r.get("ok", True):
+                errors.append(f"{label}: {r.get('error') or r.get('message') or 'failed'}")
+            else:
+                step_st = r.get("status") if isinstance(r.get("status"), dict) else get_status()
+                if step_st.get(status_key):
+                    errors.append(f"{label}: failed to restore previous setting")
+                elif r.get("portalRestartOk") is False:
+                    err_detail = r.get("portalRestartError") or "restart failed"
+                    errors.append(f"{label}: failed to restart xdg-desktop-portal ({err_detail})")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    st = get_status()
+    if errors:
+        return {"ok": False, "error": "; ".join(errors), "status": st}
+    return {"ok": True, "message": "Previous file manager defaults restored", "status": st}
 
 
 def main() -> int:
@@ -679,6 +758,10 @@ def main() -> int:
             res = enable_portal(arg)
         elif action == "disable-portal":
             res = disable_portal(arg)
+        elif action == "enable-all":
+            res = enable_all(arg)
+        elif action == "disable-all":
+            res = disable_all(arg)
         elif action == "set-portal-fallback":
             res = set_portal_fallback(arg)
         else:

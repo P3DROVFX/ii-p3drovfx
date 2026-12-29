@@ -17,7 +17,7 @@ import "../FileManagerLangs.js" as Langs
  *
  * Supports all 26 prototype file kinds including 12 SpecialThumbs, 60+ language
  * and design brand SVG logos (via zero-Canvas QtQuick.Shapes), and fast
- * disk-cached quantized thumbnails for images and videos.
+ * disk-cached quantized thumbnails for images, videos and the cover art of audio files.
  */
 ClippingRectangle {
     id: root
@@ -34,6 +34,9 @@ ClippingRectangle {
     readonly property int seed: Fmt.hashStr(root.fileName)
     readonly property real minDim: Math.min(root.width, root.height)
     readonly property bool simpleMode: FileManagerStyle.simpleIcons
+    // The icon pack's file, while there is no picture of the file itself to show.
+    readonly property string packIcon: root.mediaSource.length === 0 ? FileManagerIcons.fileIcon(root.fileName, root.kind) : ""
+    readonly property bool packMode: root.packIcon.length > 0
     readonly property bool miniScale: !root.big && root.minDim > 0 && root.minDim < 92
     readonly property real artWidth: root.miniScale ? 104 : root.width
     readonly property real artHeight: root.miniScale ? 104 : root.height
@@ -41,6 +44,8 @@ ClippingRectangle {
     readonly property var brandInfo: kind === "design" ? Langs.brandOf(root.fileName) : null
     readonly property bool isImage: kind === "image" && String(root.item?.path ?? "").length > 0
     readonly property bool isVideo: kind === "video" && String(root.item?.path ?? "").length > 0
+    readonly property bool isAudio: kind === "audio" && String(root.item?.path ?? "").length > 0
+    readonly property bool hasCover: root.isAudio && root.cachedThumb.length > 0
     readonly property bool isSpecial: (
         kind === "markdown" || kind === "rom" || kind === "font" || kind === "model" ||
         kind === "ebook" || kind === "calendar" || kind === "contact" || kind === "database" ||
@@ -55,7 +60,7 @@ ClippingRectangle {
     }
 
     // Behind a network the original is a download: these tiles wait for their thumbnail.
-    readonly property bool isNetworkMedia: (isImage || isVideo) && !isUsbMediaPath
+    readonly property bool isNetworkMedia: (isImage || isVideo || isAudio) && !isUsbMediaPath
         && FileManagerService.isNetworkPath(String(root.item?.path ?? ""))
     readonly property bool wantsThumb: isNetworkMedia && cachedThumb.length === 0
     function askThumb(): void {
@@ -67,7 +72,7 @@ ClippingRectangle {
 
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
-        return (isImage || isVideo) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
+        return (isImage || isVideo || isAudio) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
     }
     readonly property string mediaSource: {
         if (cachedThumb.length > 0)
@@ -82,8 +87,10 @@ ClippingRectangle {
     }
 
     color: {
-        if (root.isImage || (root.isVideo && root.cachedThumb.length > 0))
+        if (root.isImage || root.hasCover || (root.isVideo && root.cachedThumb.length > 0))
             return FileManagerStyle.colSurfaceHigh;
+        if (root.packMode)
+            return "transparent";
         if (root.simpleMode)
             return root.hue.container;
         if (root.brandInfo)
@@ -116,7 +123,7 @@ ClippingRectangle {
     // Fallback icon while image is decoding
     MaterialSymbol {
         anchors.centerIn: parent
-        visible: root.isImage && imgThumb.status !== Image.Ready
+        visible: root.isImage && !root.packMode && imgThumb.status !== Image.Ready
         text: "image"
         iconSize: root.big ? 40 : 28
         fill: 1
@@ -127,7 +134,7 @@ ClippingRectangle {
     // ── 2. Video Play Badge (only loaded for videos) ────────────────────
     Loader {
         anchors.fill: parent
-        active: root.isVideo && (!root.simpleMode || root.cachedThumb.length > 0)
+        active: root.isVideo && (!(root.simpleMode || root.packMode) || root.cachedThumb.length > 0)
         visible: active
         sourceComponent: compVideoOverlay
     }
@@ -135,11 +142,21 @@ ClippingRectangle {
     // ── 2b. Simple Material Symbol mode (Settings toggle) ───────────────
     MaterialSymbol {
         anchors.centerIn: parent
-        visible: root.simpleMode && root.mediaSource.length === 0
+        visible: root.simpleMode && !root.packMode && root.mediaSource.length === 0
         text: Fmt.kindInfo(root.kind).icon
         iconSize: Math.max(14, Math.round(root.minDim * 0.52))
         fill: 1
         color: root.hue.onContainer
+    }
+
+    // ── 2c. The desktop's icon pack (Settings toggle) ───────────────────
+    Loader {
+        anchors.centerIn: parent
+        width: Math.round(root.minDim * (root.big ? 0.7 : 1))
+        height: width
+        active: root.packMode
+        visible: active
+        sourceComponent: PackIcon { source: root.packIcon }
     }
 
     // ── 3. Lazy-loaded procedural kind art (0 QObjects for images/videos) ─
@@ -149,7 +166,7 @@ ClippingRectangle {
         height: root.artHeight
         scale: root.miniScale ? (root.minDim / 104.0) : 1.0
         transformOrigin: Item.Center
-        active: !root.isImage && !root.isVideo && !root.simpleMode
+        active: !root.isImage && !root.isVideo && !root.hasCover && !root.simpleMode && !root.packMode
         visible: active
         sourceComponent: {
             switch (root.kind) {

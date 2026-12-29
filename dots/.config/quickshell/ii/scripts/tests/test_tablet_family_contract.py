@@ -487,7 +487,8 @@ class TabletFamilyContractTests(unittest.TestCase):
         button = read("modules/tablet/dock/TabletDockButton.qml")
         menu = read("modules/tablet/dock/TabletDockContextMenu.qml")
 
-        self.assertIn("import Quickshell.Wayland", button)
+        # Through the service, which also knows a built-in app's window by its title.
+        self.assertIn("TaskbarApps.toplevelsForApp(root.appId)", button)
         self.assertIn("altAction: () => contextMenu.open()", button)
         self.assertIn("TabletDockContextMenu", button)
         for label in ("Launch", "Set as Live Preview", "Pin", "Close window"):

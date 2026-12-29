@@ -103,6 +103,35 @@ class IconLookupTests(unittest.TestCase):
             finally:
                 recolor.ICON_SEARCH_DIRS, recolor.PIXMAP_DIRS, recolor._ICON_INDEX = saved
 
+    def test_browser_infix_variations_include_channel_icon(self):
+        variations = recolor.get_icon_name_variations("brave-browser-nightly")
+        self.assertIn("brave-nightly", variations)
+        self.assertIn("brave_nightly", variations)
+
+    def test_scavenge_aliases_browser_channel_to_base_theme(self):
+        with tempfile.TemporaryDirectory() as desktop_dir:
+            Path(desktop_dir, "brave-browser-nightly.desktop").write_text(
+                "[Desktop Entry]\nName=Brave Nightly\nIcon=brave-browser-nightly\n",
+                encoding="utf-8",
+            )
+            saved_dirs = recolor.DESKTOP_SEARCH_DIRS
+            recolor.DESKTOP_SEARCH_DIRS = [desktop_dir]
+            try:
+                alias_links = []
+                svg, raster = recolor.scavenge_missing_icons(
+                    {"brave-nightly", "brave_nightly"},
+                    existing_app_targets={"brave-nightly": "apps/scalable/brave-nightly.svg"},
+                    alias_links=alias_links,
+                )
+                self.assertEqual(svg, [])
+                self.assertEqual(raster, [])
+                self.assertEqual(
+                    alias_links,
+                    [("apps/scalable/brave-browser-nightly.svg", "apps/scalable/brave-nightly.svg")],
+                )
+            finally:
+                recolor.DESKTOP_SEARCH_DIRS = saved_dirs
+
 
 if __name__ == "__main__":
     unittest.main()

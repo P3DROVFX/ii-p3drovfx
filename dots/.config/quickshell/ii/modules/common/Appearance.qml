@@ -292,10 +292,12 @@ Singleton {
         let configParts = [];
         if (activeRgb !== "") {
             let hyprActive = "rgba(" + activeRgb + "AA)";
-            generalParts.push("['col.active_border'] = '" + hyprActive + "'");
-            configParts.push("group = { ['col.border_active'] = '" + hyprActive + "', groupbar = { ['col.active'] = '" + hyprActive + "' } }");
+            if (root.bordersManaged)
+                generalParts.push("['col.active_border'] = '" + hyprActive + "'");
+            configParts.push("group = { " + (root.bordersManaged ? "['col.border_active'] = '" + hyprActive + "', " : "")
+                + "groupbar = { ['col.active'] = '" + hyprActive + "' } }");
         }
-        if (inactiveRgb !== "") {
+        if (inactiveRgb !== "" && root.bordersManaged) {
             generalParts.push("['col.inactive_border'] = 'rgba(" + inactiveRgb + "55)'");
         }
         if (generalParts.length > 0) {
@@ -309,7 +311,7 @@ Singleton {
         if (configParts.length > 0) {
             script += "hl.config({ " + configParts.join(", ") + " }) ";
         }
-        if (pinnedRgb !== "") {
+        if (pinnedRgb !== "" && root.bordersManaged) {
             script += "hl.window_rule({ name = 'ii:colors:pinned-border', match = { pin = true }, border_color = 'rgba(" + pinnedRgb + "AA) rgba(" + pinnedRgb + "77)' })";
         }
         if (script === "" || root._isSettingsApp)
@@ -318,6 +320,10 @@ Singleton {
     }
 
     function pushBorderSize(): void {
+        if (!root.bordersManaged) {
+            borderSizeProbe.running = true;
+            return;
+        }
         if (root._isSettingsApp)
             return;
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { border_size = " + (root.borderless ? "0" : root.borderWidth) + " } })"]);
@@ -338,6 +344,34 @@ Singleton {
     onHyprlandColorsKeyChanged: {
         if (Config.ready) {
             hyprctlBorderTimer.restart();
+        }
+    }
+
+    /// Off: border width and colours belong to the user's own Lua and are never sent.
+    readonly property bool bordersManaged: Config.options?.appearance?.bordersManaged ?? true
+    onBordersManagedChanged: {
+        // Not the config's first load.
+        if (!Config.ready)
+            return;
+        if (root.bordersManaged)
+            root.applyHyprlandBorder();
+        else if (!root._isSettingsApp) // What was already sent stays until the files are read again.
+            Quickshell.execDetached(["hyprctl", "reload"]);
+        else
+            borderSizeProbe.running = true;
+    }
+    /// The width windows really have, for whoever measures around them.
+    property int _userBorderSize: 0
+    readonly property int hyprlandBorderSize: !root.bordersManaged ? root._userBorderSize : root.borderless ? 0 : root.borderWidth
+    Process {
+        id: borderSizeProbe
+        command: ["hyprctl", "-j", "getoption", "general:border_size"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root._userBorderSize = Number(JSON.parse(text).int) || 0;
+                } catch (e) {}
+            }
         }
     }
 
@@ -498,6 +532,10 @@ Singleton {
     // stays wide. A higher configured threshold still wins.
     readonly property real bodyAlpha: Math.max(0, 1 - root.backgroundTransparency)
     readonly property real islandIgnoreAlpha: Math.min(root.shellTransparent ? Math.max(root.ignoreAlpha, 0.65 * root.bodyAlpha) : 1, Math.max(0, root.bodyAlpha - 0.01))
+    // Fullscreen panels (topLayer, vertical bar): keep the wrapped frame and its antialiased
+    // corners above the same blur threshold. A property, so toggling the frame re-pushes the rules.
+    readonly property real panelIgnoreAlpha: root.shellTransparent && (Config.options?.appearance?.fakeScreenRounding ?? 1) === 3
+        ? Math.min(root.layerIgnoreAlpha, Math.max(0, root.bodyAlpha - 0.01)) : root.layerIgnoreAlpha
 
     // The dock's tray is colLayer0 (background transparency): hold the threshold just
     // under it, as for the bar, or every antialiased edge of its widgets blurs too and
@@ -586,7 +624,7 @@ Singleton {
         // the screen. Surfaces that blur on purpose (session, task view, workspace overlay,
         // media mode, desktop widgets) keep their own rules.
         const panelBlur = root.shellTransparent ? "true" : "false";
-        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + ", ignore_alpha = " + root.panelIgnoreAlpha + " }) ";
         if (root.popupBlurEnabled) {
             var popupA = root.popupIgnoreAlpha;
             script += "hl.layer_rule({ name = 'ii:appearance:popup-family', match = { namespace = 'quickshell:.*[pP]opup' }, blur = true, blur_popups = true, ignore_alpha = " + popupA + " }) ";
@@ -596,7 +634,10 @@ Singleton {
             script += "hl.layer_rule({ name = 'ii:appearance:popup', match = { namespace = 'quickshell:popup' }, blur = false, blur_popups = false, ignore_alpha = 0.5 }) ";
         }
         script += "hl.layer_rule({ name = 'ii:appearance:bar', match = { namespace = 'quickshell:bar' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + barA + " }) ";
-        script += "hl.layer_rule({ name = 'ii:appearance:dock', match = { namespace = 'quickshell:dock' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.dockIgnoreAlpha + " }) ";
+        // order 1: under the other overlay surfaces. The dock and the island share a layer
+        // and the default order, so whichever was mapped last covered the other - and a tall
+        // island dashboard lost its last rows behind the dock.
+        script += "hl.layer_rule({ name = 'ii:appearance:dock', match = { namespace = 'quickshell:dock' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.dockIgnoreAlpha + ", order = 1 }) ";
         script += "hl.layer_rule({ name = 'ii:appearance:island', match = { namespace = 'quickshell:floatingNotch' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.islandIgnoreAlpha + " }) ";
         // The sidebars' body is colLayer0 too: the island's threshold keeps their
         // antialiased edges from blurring into a 1px ring.
@@ -650,6 +691,7 @@ Singleton {
     }
 
     onIgnoreAlphaChanged: root.pushHyprlandLayerRules()
+    onPanelIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onBarIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onDockIgnoreAlphaChanged: root.pushHyprlandLayerRules()
     onBackgroundWidgetsRulesChanged: root.pushHyprlandLayerRules()

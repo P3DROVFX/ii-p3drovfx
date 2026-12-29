@@ -527,17 +527,42 @@ Item {
             LoaderedQuickPanelImplementation {
                 id: androidQuickPanelLoader
                 styleName: "android"
-                sourceComponent: AndroidQuickPanel {
-                    radius: root.controlCenterInnerRadius
-                    editMode: root.editMode
-                    prefetchAdjacentPages: root.keyboardContextOpen
-                    maxContentHeight: root.quickPanelMaxHeight
-                    entranceTrigger: root.entranceTrigger
-                    onOpenVpnDialog: root.showVpnDialog = true
-                    onOpenTailscaleDialog: root.showTailscaleDialog = true
-                    onOpenKdeConnectDialog: root.showKdeConnectDialog = true
-                    onOpenDnsOverTlsDialog: root.showDnsOverTlsDialog = true
-                    onOpenScreenShaderDialog: root.showScreenShaderDialog = true
+                sourceComponent: StyledFlickable {
+                    id: quickPanelScroll
+                    readonly property alias quickPanel: androidQuickPanel
+                    // The control center is as tall as its tiles, so a full grid left the
+                    // widget drawer one row to browse in. Short of this many rows, the grid
+                    // and the drawer scroll as one instead.
+                    readonly property real minimumTrayHeight: androidQuickPanel.baseCellHeight * 5
+                    readonly property bool scrollsWhole: root.controlCenter && root.quickPanelMaxHeight > 0
+                        && androidQuickPanel.fixedContentHeight + (root.editMode ? minimumTrayHeight : 0)
+                            > root.quickPanelMaxHeight + 0.5
+                    onScrollsWholeChanged: { if (!quickPanelScroll.scrollsWhole) quickPanelScroll.contentY = 0; }
+                    Layout.fillWidth: androidQuickPanel.Layout.fillWidth
+                    implicitWidth: androidQuickPanel.implicitWidth
+                    implicitHeight: scrollsWhole
+                        ? Math.min(androidQuickPanel.implicitHeight, root.quickPanelMaxHeight)
+                        : androidQuickPanel.implicitHeight
+                    contentWidth: width
+                    contentHeight: androidQuickPanel.implicitHeight
+                    interactive: scrollsWhole && contentHeight > height
+
+                    AndroidQuickPanel {
+                        id: androidQuickPanel
+                        width: quickPanelScroll.width
+                        radius: root.controlCenterInnerRadius
+                        editMode: root.editMode
+                        prefetchAdjacentPages: root.keyboardContextOpen
+                        maxContentHeight: quickPanelScroll.scrollsWhole ? -1 : root.quickPanelMaxHeight
+                        externalVerticalScroll: quickPanelScroll.scrollsWhole
+                        tileDragsFirst: true
+                        entranceTrigger: root.entranceTrigger
+                        onOpenVpnDialog: root.showVpnDialog = true
+                        onOpenTailscaleDialog: root.showTailscaleDialog = true
+                        onOpenKdeConnectDialog: root.showKdeConnectDialog = true
+                        onOpenDnsOverTlsDialog: root.showDnsOverTlsDialog = true
+                        onOpenScreenShaderDialog: root.showScreenShaderDialog = true
+                    }
                 }
             }
 
@@ -1466,7 +1491,7 @@ Item {
         }
 
         Connections {
-            target: quickPanelImplLoader.item
+            target: quickPanelImplLoader.item?.quickPanel ?? quickPanelImplLoader.item
             function onOpenAudioOutputDialog() {
                 root.showAudioOutputDialog = true;
             }

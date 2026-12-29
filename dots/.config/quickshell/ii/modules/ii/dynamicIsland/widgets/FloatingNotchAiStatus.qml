@@ -13,8 +13,9 @@ import qs.modules.ii.dynamicIsland.core
  * An AI agent in the island's centre.
  *
  * With something to say - it wants an answer, or its turn just ended - it is a strip like
- * the Bluetooth one: the mark, what happened, and the way to it. Otherwise (the bubbles
- * are off) it is a line at the bar's own height. The agents' card is AgentExpanded.
+ * the Bluetooth one: the mark, what happened, and the way to it (or one-click Allow/Deny
+ * when a permission hook is waiting). Otherwise (the bubbles are off) it is a line at the
+ * bar's own height. The agents' card is AgentExpanded.
  */
 Item {
     id: root
@@ -40,6 +41,20 @@ Item {
 
     readonly property bool asking: root.agent?.requiresAttention === true
     readonly property string time: AiStatusService.clockText(AiStatusService.runtimeFor(root.agent))
+    readonly property var pendingRequest: root.sample !== null
+        ? (root.agent?.pendingRequest ?? null)
+        : AiStatusService.pendingRequestFor(root.agent)
+    readonly property bool pendingPermission: root.pendingRequest?.kind === "permission"
+    readonly property string detail: root.sample !== null
+        ? String(root.agent?.toolDetail ?? "")
+        : AiStatusService.toolDetailFor(root.agent)
+    readonly property string subtitle: {
+        if (root.pendingPermission && root.detail !== "")
+            return (root.pendingRequest.tool ? root.pendingRequest.tool + "  ·  " : "") + root.detail;
+        if (root.detail !== "")
+            return root.detail + "  ·  " + root.time;
+        return AiStatusService.placeOf(root.agent) + "  ·  " + root.time;
+    }
 
     // ── How it arrives: the mark lands first, then the words, then the button ──
     property real arrival: Appearance.reducedMotion ? 1 : 0
@@ -78,7 +93,10 @@ Item {
         Column {
             x: portrait.x + portrait.size + 13 + 14 * (1 - root.entering(0.15))
             anchors.verticalCenter: parent.verticalCenter
-            width: root.width - x - (go.visible ? go.width + 24 : 18)
+            readonly property real rightReserve: root.pendingPermission
+                ? (quickActions.width + 24)
+                : (go.visible ? go.width + 24 : 18)
+            width: Math.max(60, root.width - x - rightReserve)
             opacity: root.entering(0.15)
 
             StyledText {
@@ -92,16 +110,55 @@ Item {
             }
             StyledText {
                 width: parent.width
-                text: AiStatusService.placeOf(root.agent) + "  ·  " + root.time
+                text: root.subtitle
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.features: ({ "tnum": 1 })
                 color: Appearance.colors.colOnSurfaceVariant
                 elide: Text.ElideRight
             }
         }
+        Row {
+            id: quickActions
+            visible: root.pendingPermission
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+            opacity: root.entering(0.3)
+
+            NeuralButton {
+                width: 44
+                height: 44
+                tone: NeuralButton.Tone.Tonal
+                materialIcon: "close"
+                iconSize: 20
+                horizontalPadding: 0
+                minimumWidth: 0
+                onClicked: {
+                    if (root.sample === null)
+                        AiStatusService.respondToRequest(root.agent, "deny");
+                }
+                StyledToolTip { text: Translation.tr("Deny") }
+            }
+            NeuralButton {
+                height: 44
+                tone: NeuralButton.Tone.Primary
+                emphasized: true
+                materialIcon: "check"
+                iconSize: 18
+                textSize: Appearance.font.pixelSize.normal
+                horizontalPadding: 14
+                minimumWidth: 0
+                mainText: Translation.tr("Allow")
+                onClicked: {
+                    if (root.sample === null)
+                        AiStatusService.respondToRequest(root.agent, "allow");
+                }
+            }
+        }
         NeuralButton {
             id: go
-            visible: AiStatusService.canOpen(root.agent)
+            visible: !root.pendingPermission && AiStatusService.canOpen(root.agent)
             anchors.right: parent.right
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
@@ -135,7 +192,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             x: marker.x + marker.size + 8
             width: clock.x - x - 8
-            text: root.agents.length > 1 ? Translation.tr("%1 agents").arg(root.agents.length) : AiStatusService.statusLabel(root.agent)
+            text: root.agents.length > 1
+                ? Translation.tr("%1 agents").arg(root.agents.length)
+                : (root.detail !== "" ? root.detail : AiStatusService.statusLabel(root.agent))
             font.pixelSize: Appearance.font.pixelSize.small
             font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { wght: 620 })
             color: Appearance.colors.colOnSurface

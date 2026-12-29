@@ -46,6 +46,15 @@ Item {
     implicitWidth: width
     implicitHeight: height
 
+    readonly property real pressProgress: interaction.pressed && (interaction.pressedButtons & Qt.LeftButton)
+        && !interaction.dragActive ? 1 : 0
+    transform: [attention.shift, attention.grow, attention.turn]
+    DockAttentionAnimation {
+        id: attention
+        host: root
+        dockPos: root.dockContent?.dockPos ?? "bottom"
+    }
+
     property int _lastCount: 0
     Component.onCompleted: root._lastCount = root.trashCount
     onTrashCountChanged: {
@@ -106,7 +115,7 @@ Item {
             id: icon
             anchors.centerIn: parent
             // Its grid leaves room over the bin for the heap.
-            anchors.verticalCenterOffset: -height * 0.04
+            anchors.verticalCenterOffset: -height * 0.14
             height: Math.min(pill.width, pill.height)
             width: height
             theme: root.theme
@@ -150,6 +159,8 @@ Item {
             } else if (event.button === Qt.RightButton) {
                 menu.open();
             } else {
+                if (!Appearance.reducedMotion)
+                    attention.playLaunch(Config.options?.dock?.launchAnimation ?? "bounce");
                 TrashService.open();
             }
         }

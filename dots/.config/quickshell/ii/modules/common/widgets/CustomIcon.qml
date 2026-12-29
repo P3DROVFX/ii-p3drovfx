@@ -27,7 +27,9 @@ Item {
     }
 
     Loader {
-        active: root.colorize
+        // These badges use an opaque coloured plate behind the mark. Tinting
+        // the whole alpha mask would erase the mark along with its shading.
+        active: root.colorize && !/^(mint|popos|opensuse|void|alpine|kali|steamos|apple)-symbolic(\.svg)?$/.test(root.source)
         anchors.fill: iconImage
         sourceComponent: ColorOverlay {
             source: iconImage

@@ -235,6 +235,7 @@ LOCAL_PREFERENCE_PATHS = (
     "sidebar.keepLeftSidebarLoaded",
     # Whether the shell or the user's own custom/general.lua owns Hyprland's animations.
     "appearance.appLaunchAnimation.managed",
+    "appearance.bordersManaged",
 ) + SEARCH_LOCAL_PREFERENCE_PATHS
 
 # Daily limits and the usage tracker they count from. A limit on someone else's
@@ -267,10 +268,17 @@ CLOCK_PATHS = (
     "time",
 )
 
+# ii tools: paired-phone link ports, Tailscale away-from-home access, web app
+# setup and per-device integration toggles belong to this machine, not a theme.
+II_TOOLS_PATHS = (
+    "iiTools",
+)
+
 # Everything merge() hands back to the importer.
 LOCAL_ONLY_PATHS = (
     MONITOR_BINDING_PATHS + PERSONAL_PATHS + LOCAL_FOLDER_PATHS + LOCAL_PREFERENCE_PATHS
     + SCREEN_TIME_PATHS + MODES_PATHS + WORKSPACE_HOMES_PATHS + CLOCK_PATHS
+    + II_TOOLS_PATHS
 )
 # The shell keeps a durable mirror of every path here (plus the dock/search
 # keys above and the blacklisted root sections) in
@@ -603,6 +611,7 @@ ROOT_PRESET_BLACKLIST_KEYS = {
     *SCREEN_TIME_PATHS,
     *MODES_PATHS,
     *CLOCK_PATHS,
+    *II_TOOLS_PATHS,
 }
 
 def remove_secrets_and_userdata(data, is_root=True):

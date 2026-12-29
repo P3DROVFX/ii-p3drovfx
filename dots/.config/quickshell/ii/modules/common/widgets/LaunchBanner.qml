@@ -28,6 +28,8 @@ ClippingRectangle {
     implicitHeight: Math.round(width * 780 / 1920)   // text up to its margins: never crop it
     radius: Appearance.rounding.large
     color: Appearance.colors.colLayer1
+    // The press moves the art with it, not just the ripple on top of it.
+    scale: press.interactionScale
 
     Timer {
         id: debounce
@@ -69,10 +71,13 @@ ClippingRectangle {
     }
 
     RippleButton {
+        id: press
         anchors.fill: parent
+        visualScale: 1 / interactionScale // the banner scales as a whole
         buttonRadius: root.radius
         colBackground: "transparent"
         colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.08)
+        colBackgroundActive: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.12)
         colRipple: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18)
         onClicked: root.clicked()
 

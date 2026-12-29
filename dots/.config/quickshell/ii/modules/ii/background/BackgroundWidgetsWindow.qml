@@ -56,7 +56,7 @@ PanelWindow {
     // this one number to land at exactly 1:1; cancelling only the edit
     // matrix left the menu sampled at the overview's 1.09 — off its native
     // grid, jagged text and icons, which is what the 2026-09-18 editMode
-    // screenshot showed. Mirrors transformContainer's three transforms
+    // screenshot showed. Mirrors transformContainer's transforms
     // term for term; if one of them changes, this changes with it.
     readonly property real contentScale:
         (bgWidgetsWindow.isGnomeLikeOverview && !bgWidgetsWindow.isScrollingLayout
@@ -64,6 +64,7 @@ PanelWindow {
         * (bgWidgetsWindow.overviewController && bgWidgetsWindow.overviewController.followWidgetsScale
             ? bgWidgetsWindow.overviewController.scale : 1.0)
         * bgWidgetsWindow.editTransform.scale
+        * desktopMenuScale.xScale
 
     // Edit Mode's viewport: the same pure function, on the same inputs, on the same scalar as the
     // wallpaper surface (BackgroundRoot), so the canvas and the wallpaper shrink as one rectangle
@@ -706,6 +707,16 @@ PanelWindow {
         smooth: true
 
         transform: [
+            // Follow the live pivot as well as the scale. At the limits of
+            // parallax the wallpaper cannot shrink about the screen centre.
+            Scale {
+                id: desktopMenuScale
+                readonly property var zoom: DepthEffect.planes[bgWidgetsWindow.editScreenName]?.widgetMenuZoom ?? null
+                origin.x: zoom?.origin.x ?? 0
+                origin.y: zoom?.origin.y ?? 0
+                xScale: zoom?.xScale ?? 1
+                yScale: zoom?.yScale ?? 1
+            },
             Scale {
                 origin.x: bgWidgetsWindow.overviewController ? bgWidgetsWindow.overviewController.scaleOriginX : bgWidgetsWindow.width / 2
                 origin.y: bgWidgetsWindow.overviewController ? bgWidgetsWindow.overviewController.scaleOriginY : bgWidgetsWindow.height / 2
@@ -879,6 +890,8 @@ PanelWindow {
 
         WidgetCanvas {
             id: widgetCanvas
+            readonly property var lockHoverPoint: GlobalStates.screenLocked && bgWidgetsWindow.editScreenName !== ""
+                && GlobalStates.lockHoverScreen === bgWidgetsWindow.editScreenName ? GlobalStates.lockHoverPosition : null
             PointerBoundsEscape {}
             parent: desktopStack
             // A screen that shows no widgets only maps this surface for the

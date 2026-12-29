@@ -7,14 +7,15 @@ Item {
     id: neuralGroup
 
     readonly property bool isNeuralGroup: true
-    readonly property alias hovered: groupHover.hovered
+    readonly property alias hovered: groupHover.inside
     property Item hoveredButton: null
     // The last position is kept on exit, so light fades where the pointer left.
     property point hoverPosition: Qt.point(width / 2, height / 2)
 
-    HoverHandler {
+    NeuralHoverHandler {
         id: groupHover
-        onPointChanged: if (hovered && !Appearance.reducedMotion) neuralGroup.hoverPosition = point.position
+        onPositionChanged: if (inside && !Appearance.reducedMotion) neuralGroup.hoverPosition = position
+        onInsideChanged: if (inside && !Appearance.reducedMotion) neuralGroup.hoverPosition = position
     }
 
     property var neuralButtons: []

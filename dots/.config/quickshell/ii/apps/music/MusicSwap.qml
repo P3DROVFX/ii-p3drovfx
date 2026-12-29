@@ -27,6 +27,10 @@ Scope {
     // Hands everything over; `fallback` runs when the other process does not show up.
     function leave(extra, fallback): void {
         if (root.leaving) return;
+        if (MusicDownloads.busy || MusicDownloads.queuedCount > 0) {
+            if (fallback) fallback();
+            return;
+        }
         root.leaving = true;
         root.pendingFallback = fallback;
         giveUp.restart();

@@ -2099,7 +2099,9 @@ Scope {
 
         screen: root.targetScreen
 
-        visible: (!GlobalStates.screenLocked || notchMotion.alpha > 0) && !(root.oledSaverHere && root.oledFade <= 0)
+        // Mapped behind the lock too (notchMotion.alpha hides the content): mapping again on
+        // unlock builds a new GL context and freezes the unlock animation.
+        visible: !(root.oledSaverHere && root.oledFade <= 0)
         color: "transparent"
         /**
          * Always the screen's height; the mask keeps everything but the shape

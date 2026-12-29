@@ -108,9 +108,16 @@ AbstractBackgroundWidget {
             // Dial Canvas for rendering clock ticks and numbers
             Canvas {
                 id: dialCanvas
-                anchors.fill: parent
+                anchors.centerIn: parent
+                width: parent.width * root.renderScale
+                height: parent.height * root.renderScale
+                scale: 1 / root.renderScale
+                smooth: true
                 z: 1
                 contextType: "2d"
+
+                readonly property string dialFamily: Appearance.font.family.numbers
+                onDialFamilyChanged: requestPaint()
 
                 onPaint: {
                     var ctx = getContext("2d");
@@ -122,15 +129,18 @@ AbstractBackgroundWidget {
                     // Draw outer ticks & numbers (00 to 58)
                     if (root.cfgShowOuterNums) {
                         ctx.save();
-                        ctx.font = "bold " + Math.round(width * 0.034) + "px sans-serif";
+                        ctx.font = "bold " + Math.round(width * 0.034) + "px " + dialFamily;
                         ctx.fillStyle = root.activeSubtextColor;
                         ctx.textAlign = "center";
                         ctx.textBaseline = "middle";
 
                         var r_outer = width * 0.49;
-                        var textR = r_outer - 10;
+                        var textR = r_outer - width * 0.042;
                         for (var i = 0; i < 30; i++) {
                             var val = i * 2;
+                            // Reserve space in the dial instead of covering it with black gradients.
+                            if ((root.cfgShowBattery && (val === 14 || val === 16)) || (root.cfgShowBedtime && val === 30))
+                                continue;
                             var valStr = val < 10 ? "0" + val : "" + val;
                             var angle = -Math.PI / 2 + (i * Math.PI / 15);
 
@@ -140,7 +150,7 @@ AbstractBackgroundWidget {
                             // Draw dot between this number and the next
                             var angle_mid = angle + (Math.PI / 30);
                             ctx.beginPath();
-                            ctx.arc(cx + Math.cos(angle_mid) * textR, cy + Math.sin(angle_mid) * textR, 1.5, 0, 2 * Math.PI);
+                            ctx.arc(cx + Math.cos(angle_mid) * textR, cy + Math.sin(angle_mid) * textR, width * 0.006, 0, 2 * Math.PI);
                             ctx.fillStyle = ColorUtils.applyAlpha(root.activeSubtextColor, 0.4);
                             ctx.fill();
                         }
@@ -150,7 +160,7 @@ AbstractBackgroundWidget {
                     // Draw inner numbers (05, 10, 20... 55)
                     if (root.cfgShowInnerNums) {
                         ctx.save();
-                        ctx.font = "bold " + Math.round(width * 0.052) + "px sans-serif";
+                        ctx.font = "bold " + Math.round(width * 0.052) + "px " + dialFamily;
                         ctx.fillStyle = root.activeTextColor;
                         ctx.textAlign = "center";
                         ctx.textBaseline = "middle";
@@ -229,8 +239,8 @@ AbstractBackgroundWidget {
                             for (var k = 1; k <= 4; k++) {
                                 var tickAngle = baseAngle + (k * Math.PI / 30);
                                 var isMiddle = (k === 2 || k === 3);
-                                var tickHeight = isMiddle ? 7 : 4;
-                                var tickWidth = isMiddle ? 2.2 : 1.4;
+                                var tickHeight = (isMiddle ? 7 : 4) * root.renderScale;
+                                var tickWidth = (isMiddle ? 2.2 : 1.4) * root.renderScale;
 
                                 ctx.lineWidth = tickWidth;
                                 ctx.strokeStyle = ColorUtils.applyAlpha(root.activeTextColor, isMiddle ? 0.28 : 0.16);
@@ -251,6 +261,10 @@ AbstractBackgroundWidget {
                 // Update canvas on style/color updates
                 Connections {
                     target: root
+                    function onCfgShowBatteryChanged() { dialCanvas.requestPaint(); }
+                    function onCfgShowBedtimeChanged() { dialCanvas.requestPaint(); }
+                    function onCfgShowOuterNumsChanged() { dialCanvas.requestPaint(); }
+                    function onCfgShowInnerNumsChanged() { dialCanvas.requestPaint(); }
                     function onActiveTextColorChanged() {
                         dialCanvas.requestPaint();
                     }
@@ -382,30 +396,6 @@ AbstractBackgroundWidget {
                 }
             }
 
-            // Backing gradient to fade out the ring/ticks behind/around the battery pill
-            RadialGradient {
-                id: batteryFadeGlow
-                visible: root.cfgShowBattery
-                anchors.centerIn: batteryComplication
-                width: batteryComplication.width * 1.25
-                height: batteryComplication.height * 1.85
-                z: 1.5
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0.0
-                        color: Appearance.m3colors.m3shadow
-                    }
-                    GradientStop {
-                        position: 0.5
-                        color: Appearance.m3colors.m3shadow
-                    }
-                    GradientStop {
-                        position: 1.0
-                        color: "transparent"
-                    }
-                }
-            }
-
             // Complication 2: Battery Pill (3:00 position)
             Rectangle {
                 id: batteryComplication
@@ -508,31 +498,7 @@ AbstractBackgroundWidget {
                         border.width: 1.5
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.verticalCenter
-                        anchors.bottomMargin: parent.width * 0.045
-                    }
-                }
-            }
-
-            // Backing gradient to fade out the ring/ticks behind/around the bedtime icon
-            RadialGradient {
-                id: bedtimeFadeGlow
-                visible: root.cfgShowBedtime
-                anchors.centerIn: bedtimeIconContainer
-                width: bedtimeIconContainer.width * 1.8
-                height: bedtimeIconContainer.height * 1.8
-                z: 1.5
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0.0
-                        color: Appearance.m3colors.m3shadow
-                    }
-                    GradientStop {
-                        position: 0.5
-                        color: Appearance.m3colors.m3shadow
-                    }
-                    GradientStop {
-                        position: 1.0
-                        color: "transparent"
+                        anchors.bottomMargin: 0
                     }
                 }
             }
@@ -575,7 +541,7 @@ AbstractBackgroundWidget {
                     text: KdeConnectService.activeReachable ? "mobile" : "mobile_off"
                     fill: 1
                     iconSize: 22
-                    color: KdeConnectService.activeReachable ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSecondaryOnContainer
+                    color: KdeConnectService.activeReachable ? Appearance.colors.colOnSecondaryContainer : ColorUtils.applyAlpha(Appearance.colors.colOnSecondaryContainer, 0.55)
                     anchors.centerIn: parent
                 }
             }
@@ -649,7 +615,7 @@ AbstractBackgroundWidget {
                         border.width: 3
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.verticalCenter
-                        anchors.bottomMargin: parent.width * 0.04
+                        anchors.bottomMargin: 0
                     }
                 }
 

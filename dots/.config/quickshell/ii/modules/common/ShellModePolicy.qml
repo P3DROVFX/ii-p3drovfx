@@ -31,10 +31,9 @@ QtObject {
     readonly property bool edgeRoundingActive: Config.ready
         && Config.options.appearance.fakeScreenRounding === 4
 
-    readonly property bool dynamicIslandHorizontal: Config.ready
+    readonly property bool dynamicIslandBar: Config.ready
         && root.barEnabled
         && Config.options.bar.cornerStyle === 3
-        && !Config.options.bar.vertical
 
     /**
      * The island's outer shell, resolved once for everyone.
@@ -97,11 +96,9 @@ QtObject {
         && root.barEnabled
         && Config.options.appearance.fakeScreenRounding === 3
 
-    // Top and bottom Dynamic Island bars share the top-layer space Connect
-    // owns. Keep the existing bar choice intact and refuse Connect instead of
-    // silently replacing the user's Dynamic Island style.
+    // The Dynamic Island bar is incompatible with Connect on every edge.
     readonly property bool canSelectConnect: Config.ready
-        && !root.dynamicIslandHorizontal
+        && !root.dynamicIslandBar
     // The island now draws search in either shell mode, so a floating island no longer
     // pins the session to Connect: that restriction existed only because search lived in
     // the Connect top layer.
@@ -128,8 +125,8 @@ QtObject {
         || root.lowIgnoreAlphaBlocksDropShadow
 
     readonly property string defaultBlockedReasonKey: ""
-    readonly property string connectBlockedReasonKey: root.dynamicIslandHorizontal
-        ? "Connect mode is unavailable while Dynamic Island is at the top or bottom."
+    readonly property string connectBlockedReasonKey: root.dynamicIslandBar
+        ? "Connect mode is unavailable with the Dynamic Island bar style."
         : ""
     readonly property string barPositionBlockedReasonKey:
         "The bar stays at the top while Dynamic Island is centered in it."
@@ -189,11 +186,6 @@ QtObject {
         if (!isVertical && (Config.options.bar.floatingNotch.enable
                 || Config.options.bar.floatingNotch.centerInBar))
             Config.options.bar.autoHide.enable = false;
-        // If moving Dynamic Island to top or bottom while in Connect mode,
-        // automatically switch Shell mode to Default.
-        if (!isVertical && Config.options.bar.cornerStyle === 3 && root.effectiveMode === "connect") {
-            Config.options.sidebar.sidebarStyle = "default";
-        }
         // GlobalStates runs the slide and writes the placement itself once the
         // shell is off screen. It returns false when there is nothing to move,
         // in which case the write still has to happen here.

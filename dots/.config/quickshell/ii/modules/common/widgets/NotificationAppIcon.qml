@@ -54,7 +54,7 @@ MaterialShape { // App icon
         sourceComponent: MaterialSymbol {
             text: {
                 if (root.imageIsGlyph)
-                    return root.themedImageName;
+                    return /^[a-z0-9_]+$/.test(root.themedImageName) ? root.themedImageName : "person";
                 const defaultIcon = NotificationUtils.findSuitableMaterialSymbol("");
                 const guessedIcon = NotificationUtils.findSuitableMaterialSymbol(root.summary);
                 return (root.urgency == NotificationUrgency.Critical && guessedIcon === defaultIcon) ? "priority_high" : guessedIcon;
@@ -83,6 +83,13 @@ MaterialShape { // App icon
         anchors.fill: parent
         sourceComponent: Item {
             anchors.fill: parent
+            MaterialSymbol {
+                anchors.centerIn: parent
+                visible: notifImage.status === Image.Error
+                text: "person"
+                iconSize: root.materialIconSize
+                color: root.isUrgent ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer
+            }
             StyledImage {
                 id: notifImage
                 anchors.fill: parent

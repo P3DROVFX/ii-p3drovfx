@@ -13,6 +13,7 @@ MusicPage {
     readonly property var tabs: [
         { id: "appearance", label: Translation.tr("Appearance"), symbol: "palette" },
         { id: "audio", label: Translation.tr("Audio"), symbol: "graphic_eq" },
+        { id: "downloads", label: Translation.tr("Downloads"), symbol: "download" },
         { id: "sources", label: Translation.tr("Sources and account"), symbol: "dns" },
         { id: "integrations", label: Translation.tr("Integrations"), symbol: "extension" },
         { id: "shortcuts", label: Translation.tr("Shortcuts"), symbol: "keyboard" }
@@ -552,6 +553,10 @@ MusicPage {
                         }
                     }
                 }
+            }
+            DownloadsPrefsPane {
+                Layout.fillWidth: true
+                visible: root.tab === "downloads"
             }
             MusicStatusRow {
                 Layout.fillWidth: true

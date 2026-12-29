@@ -74,12 +74,14 @@ Singleton {
 
     /// Keys Appearance.qml re-pushes with `hyprctl eval` after every reload. A file can't win
     /// against that, so the hub shows them read-only and points at the page that really owns them.
-    readonly property var shellOwnedKeys: ({
-        "general:gaps_in": "windows",
-        "general:gaps_out": "windows",
+    readonly property var shellOwnedKeys: Object.assign({}, root._alwaysShellOwned, Appearance.bordersManaged ? {
         "general:border_size": "windows",
         "general:col.active_border": "appearance",
-        "group:col.border_active": "appearance",
+        "group:col.border_active": "appearance"
+    } : {})
+    readonly property var _alwaysShellOwned: ({
+        "general:gaps_in": "windows",
+        "general:gaps_out": "windows",
         "group:groupbar:col.active": "appearance",
         "decoration:rounding": "windows",
         "decoration:blur:size": "windows",

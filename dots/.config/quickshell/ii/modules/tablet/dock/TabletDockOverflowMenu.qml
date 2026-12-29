@@ -49,9 +49,7 @@ Loader {
     Component.onDestruction: TransientLayerRegistry.remove("tabletDockOverflow")
 
     function raiseApp(appId) {
-        const normalized = TaskbarApps.normalizeAppId(appId);
-        const toplevel = Array.from(ToplevelManager.toplevels?.values ?? []).find(candidate =>
-            TaskbarApps.normalizeAppId(candidate?.appId ?? "") === normalized);
+        const toplevel = TaskbarApps.toplevelsForApp(appId)[0];
         if (toplevel)
             toplevel.activate();
         else
@@ -116,8 +114,7 @@ Loader {
             headerSymbol: "apps"
             menuWidth: 340
             actions: root.appIds.map(appId => ({
-                iconPath: Quickshell.iconPath(TaskbarApps.getCachedDesktopEntry(appId)?.icon
-                    ?? AppSearch.guessIcon(appId), "image-missing"),
+                appId: appId,
                 label: TaskbarApps.getCachedDesktopEntry(appId)?.name ?? appId,
                 trigger: () => root.raiseApp(appId)
             }))

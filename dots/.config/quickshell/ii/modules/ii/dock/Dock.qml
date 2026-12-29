@@ -150,8 +150,10 @@ Scope {
                 thickness: dockVisualBackground.height
                 inset: dockVisualBackground.anchors.bottomMargin
             }
-            visible: dockMotion.available && (GlobalStates.screenLocked
-                ? dockMotion.alpha > 0 : !GlobalStates.lockLookFor(dockMotion.screenName))
+            // Stay mapped behind the lock (dockMotion.alpha hides the content): mapping again on
+            // unlock builds a new GL context, which froze every window for ~70 ms mid-animation.
+            visible: dockMotion.available
+                && (GlobalStates.screenLocked || !GlobalStates.lockLookFor(dockMotion.screenName))
             // using a flag for positionChanging is not really necessary, but it prevents some graphical issues caused by qml when the dock is moving
 
             // The main axis is anchored at both ends, so its length is the
@@ -225,8 +227,10 @@ Scope {
                 readonly property real blurExtent: dockRoot.sizing.surfaceMargin + trayExtent
                     + (dockRoot.isFullWidthConcave ? dockRoot.concaveCornerRadius * 0.5 : 0)
 
+                readonly property real length: dock.isVertical ? dockRoot.sizing.dockHeight : dockRoot.sizing.dockWidth
+
                 function publish() {
-                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave, editInsetPublisher.revealed, editInsetPublisher.blurExtent);
+                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave, editInsetPublisher.revealed, editInsetPublisher.blurExtent, editInsetPublisher.length);
                 }
 
                 onSideChanged: publish()
@@ -236,17 +240,22 @@ Scope {
                 onConcaveChanged: publish()
                 onRevealedChanged: publish()
                 onBlurExtentChanged: publish()
+                onLengthChanged: publish()
                 Component.onCompleted: publish()
                 Component.onDestruction: GlobalStates.setDockInset(editInsetPublisher.screenName, "", 0)
             }
 
             readonly property bool anySidebarOpen: GlobalStates.effectiveLeftOpen || GlobalStates.effectiveRightOpen
 
+            readonly property bool hiddenBySidebar: GlobalStates.connectModeActive && !GlobalStates.editMode && (
+                (GlobalStates.effectiveLeftMonitor === dockMotion.screenName && (GlobalStates.effectiveLeftOpen || GlobalStates.animatedLeftSidebarWidth > 0))
+                || (GlobalStates.effectiveRightMonitor === dockMotion.screenName && (GlobalStates.effectiveRightOpen || GlobalStates.animatedRightSidebarWidth > 0)))
+
             // Connect mode draws the sidebars inside the top layer, which ignores every
             // exclusive zone: a pinned vertical dock on the sidebar's edge would sit under
             // it. It rides along instead, the way the connected vertical bar does. Separate
             // sidebars (default, Float+Connect) are their own surfaces and sit beside it.
-            readonly property bool sidebarPushes: dock.pinned && dock.isVertical
+            readonly property bool sidebarPushes: !hiddenBySidebar && dock.pinned && dock.isVertical
                 && GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate
             readonly property bool pushSideIsLeft: dock.dockEffectivePosition === "left"
             readonly property bool pushSideOnScreen: (dockRoot.screen?.name ?? "")
@@ -366,7 +375,7 @@ Scope {
             }
 
             readonly property bool blockHoverInFullscreen: Config.options?.dock?.blockHoverInFullscreen ?? true
-            readonly property bool hoverBlocked: blockHoverInFullscreen && hasFullscreenWindow
+            readonly property bool hoverBlocked: hiddenBySidebar || (blockHoverInFullscreen && hasFullscreenWindow)
             readonly property bool effectiveHoverToReveal: (Config.options?.dock?.hoverToReveal ?? true) && !hoverBlocked
 
             // Edit Mode holds the dock revealed: its viewport reserves the dock's edge whatever the
@@ -382,7 +391,7 @@ Scope {
             // zone, and shows on hover like an unpinned one (when hover is allowed there).
             readonly property bool pinnedShown: dock.pinned && !dockRoot.hasFullscreenWindow
             readonly property bool hideOnEmptyWorkspace: Config.options?.dock?.hideOnEmptyWorkspace ?? false
-            property bool reveal: dockMotion.holdOpen || (dockRoot.mediaHide > 0 && dockRoot.mediaHide < 1) || revealWanted
+            property bool reveal: !hiddenBySidebar && (dockMotion.holdOpen || (dockRoot.mediaHide > 0 && dockRoot.mediaHide < 1) || revealWanted)
             readonly property bool revealWanted: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (!dockRoot.hideOnEmptyWorkspace && workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
             property bool positionChanging: false
 

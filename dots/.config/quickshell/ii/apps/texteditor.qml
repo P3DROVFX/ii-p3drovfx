@@ -44,7 +44,7 @@ ApplicationWindow {
 
     // Autosave on focus lost when configured (§11)
     onActiveChanged: {
-        if (!active && settingsMgr.autosave === "focusLost" && appStore.activeDoc
+        if (!root._quitting && !active && settingsMgr.autosave === "focusLost" && appStore.activeDoc
             && appStore.activeDoc.dirty && appStore.activeDoc.path.length > 0
             && !appStore.activeDoc.readOnly && !appStore.activeDoc.externalChange) {
             appStore.requestSave(appStore.activeDoc.docId);
@@ -62,6 +62,8 @@ ApplicationWindow {
         if (root._quitting)
             return;
         root._quitting = true;
+        // Quit was confirmed. Finish pending writes with the window hidden.
+        root.hide();
         root._quitWaitTicks = 0;
         quitWaitTimer.restart();
     }

@@ -453,6 +453,11 @@ ApplicationWindow {
                         menuHost: contextMenu
                         firstTabActive: (store.tabs?.length ?? 0) > 0 && store.tabs[0].id === store.activeTabId
 
+                        onSearchAccepted: {
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.openSearchResult(toolbar);
+                        }
+
                         onCreateFolderRequested: {
                             const fv = panesHost.activeFolderView();
                             if (fv) fv.createNewFolder();

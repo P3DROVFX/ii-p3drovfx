@@ -1011,6 +1011,23 @@ Item {
                     asynchronous: false
                     visible: current && status === Loader.Ready
 
+                    // Animate only the incoming page, once its controls exist.
+                    // Keep the first paint immediate and release the old page as usual.
+                    property bool presented: false
+                    property real entrance: 1
+                    opacity: entrance
+                    transform: Translate { y: 10 * (1 - pageLoader.entrance) }
+                    NumberAnimation {
+                        id: pageEnter
+                        target: pageLoader
+                        property: "entrance"
+                        from: 0
+                        to: 1
+                        duration: Appearance.animation.elementMoveFast.duration
+                        easing.type: Appearance.animation.elementMoveFast.type
+                        easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                    }
+
                     function releaseStalePage() {
                         if (assignedPage === root.currentPage)
                             return;
@@ -1034,6 +1051,11 @@ Item {
                     onLoaded: {
                         if (!current)
                             return;
+                        pageEnter.stop();
+                        entrance = 1;
+                        if (presented && !Appearance.reducedMotion)
+                            pageEnter.start();
+                        presented = true;
                         applyDestination();
                         if (root.restoringNavigation && root.pendingNavigationRestore
                                 && root.pendingNavigationRestore.page === root.currentPage) {

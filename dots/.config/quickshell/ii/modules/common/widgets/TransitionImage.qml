@@ -366,6 +366,14 @@ Item {
                     : ""
             }
 
+            // Particle gaps must reveal a blank frame, not the wallpaper
+            // already loaded in the desktop layer behind this surface.
+            Rectangle {
+                anchors.fill: parent
+                visible: sandEffectLoader.active
+                color: "black"
+            }
+
             Loader {
                 id: sandEffectLoader
                 anchors.fill: parent

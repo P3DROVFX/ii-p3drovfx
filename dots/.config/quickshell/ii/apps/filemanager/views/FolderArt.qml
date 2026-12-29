@@ -63,12 +63,54 @@ Item {
 
     readonly property bool simpleMode: FileManagerStyle.simpleIcons
 
+    readonly property string packIcon: FileManagerIcons.folderIcon(String(root.item?.path ?? ""))
+    readonly property bool packMode: root.packIcon.length > 0
+
     implicitWidth: 120
-    implicitHeight: simpleMode ? width : Math.round(width / 1.25)
+    implicitHeight: simpleMode || packMode ? width : Math.round(width / 1.25)
+
+    // The desktop's icon pack (when toggled in Settings)
+    Loader {
+        anchors.centerIn: parent
+        width: Math.min(root.width, root.height)
+        height: width
+        active: root.packMode
+        visible: active
+        sourceComponent: PackIcon {
+            source: root.packIcon
+            opacity: root.dimmed ? 0.5 : 1
+            scale: root.dropOver ? 1.1 : root.hovered ? 1.04 : 1
+            Behavior on scale {
+                enabled: !FileManagerStyle.reducedMotion
+                NumberAnimation {
+                    duration: 350
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                }
+            }
+
+            // The symbol the user gave this folder, which no pack has.
+            Rectangle {
+                visible: root.customIcon.length > 0 || root.dropOver
+                width: Math.max(12, Math.round(parent.width * 0.38))
+                height: width
+                radius: width / 2
+                anchors { left: parent.left; bottom: parent.bottom; bottomMargin: Math.round(parent.height * 0.06) }
+                color: root.hue.container
+                SmoothFillSymbol {
+                    anchors.centerIn: parent
+                    text: root.dropOver ? "download" : root.customIcon
+                    iconSize: Math.round(parent.width * 0.62)
+                    solid: true
+                    color: root.hue.onContainer
+                }
+            }
+        }
+    }
 
     // Simple Material Symbol mode (when toggled in Settings)
     Rectangle {
-        visible: root.simpleMode
+        visible: root.simpleMode && !root.packMode
         anchors.fill: parent
         radius: Math.round(Math.min(width, height) * 0.26)
         color: root.colFront
@@ -85,7 +127,7 @@ Item {
 
     // Exact prototype back folder SVG silhouette (viewBox 0 0 120 96, no bottom-left pinch)
     Shape {
-        visible: !root.simpleMode
+        visible: !root.simpleMode && !root.packMode
         x: 0
         y: 0
         width: 120
@@ -108,7 +150,7 @@ Item {
     // Peeking paper / photo sheet #1 (left, 0ms delay)
     ClippingRectangle {
         id: paper1
-        visible: !root.simpleMode && root.hasPapers
+        visible: !root.simpleMode && !root.packMode && root.hasPapers
         x: parent.width * 0.18
         y: parent.height * 0.18 - height * root.liftFactor
         width: parent.width * 0.42
@@ -139,7 +181,7 @@ Item {
     // Peeking paper / photo sheet #2 (right, 40ms sequential stagger delay)
     ClippingRectangle {
         id: paper2
-        visible: !root.simpleMode && (root.previews.length > 1 || (root.previews.length === 0 && root.childCount > 1))
+        visible: !root.simpleMode && !root.packMode && (root.previews.length > 1 || (root.previews.length === 0 && root.childCount > 1))
         x: parent.width * 0.40
         y: parent.height * 0.22 - height * root.liftFactor
         width: parent.width * 0.42
@@ -173,7 +215,7 @@ Item {
     // Front flap with 3D perspective tilt when dragging files over
     Rectangle {
         id: frontFlap
-        visible: !root.simpleMode
+        visible: !root.simpleMode && !root.packMode
         x: parent.width * 0.083
         y: parent.height * 0.31
         width: parent.width * 0.834

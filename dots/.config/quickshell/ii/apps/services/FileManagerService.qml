@@ -367,7 +367,7 @@ Singleton {
             if (p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0)
                 continue;
             const k = String(it.kind ?? "");
-            if (k !== "image" && k !== "video")
+            if (k !== "image" && k !== "video" && k !== "audio")
                 continue;
             // A thumbnail there means downloading the file: only for tiles on screen.
             if (root.isNetworkPath(p))
@@ -390,7 +390,7 @@ Singleton {
     function requestVisibleThumb(item): void {
         const p = String(item?.path ?? "");
         const k = String(item?.kind ?? "");
-        if (p.length === 0 || (k !== "image" && k !== "video") || root.thumbMap[p] || root._thumbInFlight[p])
+        if (p.length === 0 || (k !== "image" && k !== "video" && k !== "audio") || root.thumbMap[p] || root._thumbInFlight[p])
             return;
         if (k === "image" && Number(item.size ?? 0) > root.networkThumbMaxBytes)
             return;

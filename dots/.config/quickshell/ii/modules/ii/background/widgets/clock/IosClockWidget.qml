@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import qs
 import qs.services
 import qs.modules.common
@@ -36,40 +37,28 @@ AbstractBackgroundWidget {
     readonly property string clockVariant: opts?.clockFontVariant ?? "bold"
     readonly property string dateVariant: opts?.dateFontVariant ?? "medium"
 
-    // ── SF Pro font variants ──────────────────────────────────────────────────
-    // Every file in the folder registers the SAME family name ("SF Pro Display"),
-    // so picking a face requires the matching weight/italic alongside the loaded
-    // file — family alone resolves to whichever face fontconfig saw first. The
-    // italic cut is all some weights ship with in this folder.
-    readonly property var fontVariantMeta: ({
-            "regular": { file: "SFPRODISPLAYREGULAR.OTF", weight: Font.Normal, italic: false },
-            "medium": { file: "SFPRODISPLAYMEDIUM.OTF", weight: Font.Medium, italic: false },
-            "semibold": { file: "SFPRODISPLAYSEMIBOLDITALIC.OTF", weight: Font.DemiBold, italic: true },
-            "bold": { file: "SFPRODISPLAYBOLD.OTF", weight: Font.Bold, italic: false },
-            "heavy": { file: "SFPRODISPLAYHEAVYITALIC.OTF", weight: Font.ExtraBold, italic: true },
-            "black": { file: "SFPRODISPLAYBLACKITALIC.OTF", weight: Font.Black, italic: true },
-            "light": { file: "SFPRODISPLAYLIGHTITALIC.OTF", weight: Font.Light, italic: true },
-            "thin": { file: "SFPRODISPLAYTHINITALIC.OTF", weight: Font.Thin, italic: true },
-            "ultralight": { file: "SFPRODISPLAYULTRALIGHTITALIC.OTF", weight: Font.ExtraLight, italic: true }
-        })
-
-    function variantMeta(variant) {
-        return root.fontVariantMeta[variant] ?? root.fontVariantMeta["bold"];
+    // Only three upright SF Pro cuts ship with the shell. Use a variable
+    // upright face for the other weights, for both measurement and drawing.
+    readonly property var weights: ({
+        ultralight: 100, thin: 200, light: 300, regular: 400, medium: 500,
+        semibold: 600, bold: 700, heavy: 800, black: 900
+    })
+    component UprightFace: Loader {
+        id: parentFace
+        required property string variant
+        active: ["regular", "medium", "bold"].includes(variant)
+        readonly property string family: item?.status === FontLoader.Ready ? item.name : "Google Sans Flex"
+        sourceComponent: FontLoader {
+            source: "file://" + Directories.assetsPath + "/fonts/sf-pro-display/SFPRODISPLAY" + parentFace.variant.toUpperCase() + ".OTF"
+        }
     }
 
-    FontLoader {
-        id: clockLoader
-        source: "file://" + Directories.assetsPath + "/fonts/sf-pro-display/" + root.variantMeta(root.clockVariant).file
-    }
-    FontLoader {
-        id: dateLoader
-        source: "file://" + Directories.assetsPath + "/fonts/sf-pro-display/" + root.variantMeta(root.dateVariant).file
-    }
-
-    readonly property var clockMeta: root.variantMeta(root.clockVariant)
-    readonly property var dateMeta: root.variantMeta(root.dateVariant)
-    readonly property string clockFamily: clockLoader.status === FontLoader.Ready && clockLoader.name ? clockLoader.name : Appearance.font.family.main
-    readonly property string dateFamily: dateLoader.status === FontLoader.Ready && dateLoader.name ? dateLoader.name : Appearance.font.family.main
+    UprightFace { id: clockLoader; variant: root.clockVariant }
+    UprightFace { id: dateLoader; variant: root.dateVariant }
+    readonly property int clockWeight: weights[clockVariant] ?? 700
+    readonly property int dateWeight: weights[dateVariant] ?? 500
+    readonly property string clockFamily: clockLoader.family
+    readonly property string dateFamily: dateLoader.family
 
     // ── Time & date (respect the user's shell-wide format flags) ─────────────
     readonly property bool use12h: DateTime.use12HourClock
@@ -97,8 +86,8 @@ AbstractBackgroundWidget {
         font.family: root.clockFamily
         font.pixelSize: root.referencePixelSize
         font.letterSpacing: -0.02 * root.referencePixelSize
-        font.weight: root.clockMeta.weight
-        font.italic: root.clockMeta.italic
+        font.weight: root.clockWeight
+        font.variableAxes: ({ wght: root.clockWeight })
         text: root.timeString
     }
 
@@ -120,14 +109,15 @@ AbstractBackgroundWidget {
 
         StyledText {
             id: dateText
+            renderType: Text.CurveRendering
             visible: root.showDate && root.dateString.length > 0
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.dateString
             color: root.colSubText
             font.family: root.dateFamily
             font.pixelSize: root.datePixelSize
-            font.weight: root.dateMeta.weight
-            font.italic: root.dateMeta.italic
+            font.weight: root.dateWeight
+            font.variableAxes: ({ wght: root.dateWeight })
         }
 
         Item {
@@ -139,40 +129,54 @@ AbstractBackgroundWidget {
             width: implicitWidth
             height: implicitHeight
 
-            Text {
-                id: timeText
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.timeString
-                color: root.colMainText
-                font.family: root.clockFamily
-                font.pixelSize: root.fittedPixelSize
-                font.weight: root.clockMeta.weight
-                font.italic: root.clockMeta.italic
-                font.letterSpacing: -0.02 * root.fittedPixelSize
-                renderType: Text.QtRendering
+            // Only the shadow is rasterized. Keep the curved glyphs in the
+            // scene so a resize never magnifies a small texture of the time.
+            Loader {
+                anchors.fill: parent
+                transform: Translate { y: 2 }
+                active: Config.options.background.widgets.enableShadows ?? false
+                sourceComponent: MultiEffect {
+                    source: glyphs
+                    brightness: -1
+                    blurEnabled: true
+                    blur: 0.35
+                    opacity: Appearance.colors.colShadow.a
+                }
             }
 
-            Text {
-                id: meridiemText
-                visible: root.meridiemString !== ""
-                anchors.left: timeText.right
-                anchors.leftMargin: clockRow.meridiemGap
-                anchors.baseline: timeText.baseline
-                text: root.meridiemString
-                color: root.colSubText
-                font.family: root.clockFamily
-                font.pixelSize: root.fittedPixelSize * 0.38
-                font.weight: root.clockMeta.weight
-                font.italic: root.clockMeta.italic
-                font.letterSpacing: 0.06 * root.fittedPixelSize
-                renderType: Text.QtRendering
+            Item {
+                id: glyphs
+                anchors.fill: parent
+                Text {
+                    id: timeText
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.timeString
+                    color: root.colMainText
+                    font.family: root.clockFamily
+                    font.pixelSize: root.fittedPixelSize
+                    font.weight: root.clockWeight
+                    font.variableAxes: ({ wght: root.clockWeight })
+                    font.letterSpacing: -0.02 * root.fittedPixelSize
+                    renderType: Text.CurveRendering
+                }
+
+                Text {
+                    id: meridiemText
+                    visible: root.meridiemString !== ""
+                    anchors.left: timeText.right
+                    anchors.leftMargin: clockRow.meridiemGap
+                    anchors.baseline: timeText.baseline
+                    text: root.meridiemString
+                    color: root.colSubText
+                    font.family: root.clockFamily
+                    font.pixelSize: root.fittedPixelSize * 0.38
+                    font.weight: root.clockWeight
+                    font.variableAxes: ({ wght: root.clockWeight })
+                    font.letterSpacing: 0.06 * root.fittedPixelSize
+                    renderType: Text.CurveRendering
+                }
             }
         }
-    }
-
-    StyledDropShadow {
-        target: clockRow
-        visible: Config.options.background.widgets.enableShadows ?? false
     }
 }

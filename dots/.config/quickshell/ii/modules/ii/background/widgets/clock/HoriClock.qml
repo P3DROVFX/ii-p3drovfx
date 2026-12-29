@@ -17,6 +17,10 @@ AbstractBackgroundWidget {
     implicitWidth: 320 * contentScale
     implicitHeight: 200 * contentScale
 
+    // Render the opacity masks at the displayed resolution.
+    readonly property real dialWidth: width * renderScale
+    readonly property real dialHeight: height * renderScale
+
     // ── Time extraction (same approach as FlexClock) ──
     readonly property string hour:   DateTime.time.split(":")[0].padStart(2, "0")
     readonly property string minute: DateTime.time.split(":")[1].split(" ")[0].padStart(2, "0")
@@ -32,21 +36,21 @@ AbstractBackgroundWidget {
     readonly property color tintBold: WidgetColorScheme.accentColor
 
     // ── Layout geometry (horizontal, 320×200) ──
-    readonly property real tileW:      root.width  * 0.22
-    readonly property real tileH:      root.height * 0.72
-    readonly property real glyphSize:  root.height * 0.60
-    readonly property real posY:       root.height * 0.14
+    readonly property real tileW:      root.dialWidth  * 0.22
+    readonly property real tileH:      root.dialHeight * 0.72
+    readonly property real glyphSize:  root.dialHeight * 0.60
+    readonly property real posY:       root.dialHeight * 0.14
 
-    readonly property real pos0X:      root.width  * 0.00
-    readonly property real pos1X:      root.width  * 0.17
-    readonly property real pos2X:      root.width  * 0.48
-    readonly property real pos3X:      root.width  * 0.65
+    readonly property real pos0X:      root.dialWidth  * 0.00
+    readonly property real pos1X:      root.dialWidth  * 0.17
+    readonly property real pos2X:      root.dialWidth  * 0.48
+    readonly property real pos3X:      root.dialWidth  * 0.65
 
-    readonly property real colonX:     root.width  * 0.43
-    readonly property real colonDotSize: root.height * 0.07
-    readonly property real colonGap:   root.height * 0.08
+    readonly property real colonX:     root.dialWidth  * 0.43
+    readonly property real colonDotSize: root.dialHeight * 0.07
+    readonly property real colonGap:   root.dialHeight * 0.08
 
-    readonly property real fringeSize: root.height * 0.02
+    readonly property real fringeSize: root.dialHeight * 0.02
 
     // ── Fringe / stroke samples (PixelClock style) ──
     function ringSamples(count, radius) {
@@ -67,11 +71,13 @@ AbstractBackgroundWidget {
     }
 
     // ── Main stage ──
-    Item {
+    Supersampled {
         id: glyphStage
+        factor: root.renderScale
         anchors.fill: parent
 
         component GlyphTile: Text {
+            renderType: Text.CurveRendering
             width: root.tileW
             height: root.tileH
             font {

@@ -117,15 +117,6 @@ Singleton {
         root.errorMessage = ""
         root.enqueue("up", root.buildUpCommand(), null)
     }
-    /// Brings a logged-in but stopped Tailscale up, without the polkit prompt that
-    /// starting the daemon would need (ii tools' remote access calls it unattended).
-    function ensureUp(): void {
-        if (!root.enabled || !root.available || root.loading || root.backendState !== "Stopped")
-            return
-        root.loading = true
-        root.errorMessage = ""
-        root.enqueue("up", root.buildUpCommand(), null)
-    }
     function disconnectTailscale(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.statusText = Translation.tr("Disconnecting…"); root.errorMessage = ""; root.enqueue("down", ["tailscale", "down"], null) }
     function logout(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.errorMessage = ""; root.enqueue("logout", ["tailscale", "logout"], null) }
     function openLoginUrl(): void { if (root.loginUrl) Quickshell.execDetached(["xdg-open", root.loginUrl]); else root.setError(Translation.tr("No Tailscale login URL is available")) }
@@ -151,10 +142,10 @@ Singleton {
     function pingPeer(peerIp: string, callback: var): void { if (!peerIp || !root.available) return; root.loading = true; root.enqueue("ping", ["tailscale", "ping", "-c", "1", peerIp], { peer: peerIp, callback: callback }) }
     function refreshDiagnostics(): void { root.netcheck() }
     function parseLoginUrl(text: string): string { const match = String(text || "").match(/https?:\/\/[^\s\"']+/); return match ? match[0].replace(/[).,]+$/, "") : "" }
-    function parseStatus(out: string, err: string, exitCode: int): void {
+    function parseStatus(out: string, err: string, exitCode: int): bool {
         let data = null; const combined = String(out || "").trim()
         try { if (combined) data = JSON.parse(combined) } catch (e) { data = null }
-        if (!data) { const url = root.parseLoginUrl(out + "\n" + err); if (url) { root.loginUrl = url; root.backendState = "NeedsLogin"; root.active = false; root.statusText = Translation.tr("Needs Login"); root.permissionState = "needs-login"; root.loginRequired(url) } else if (exitCode !== 0) { root.permissionState = /permission|access denied|root/i.test(err) ? "permission-denied" : "unknown"; root.backendState = "Stopped"; root.active = false; root.statusText = Translation.tr("Status unavailable"); root.errorMessage = err.trim() } return }
+        if (!data) { const url = root.parseLoginUrl(out + "\n" + err); if (url) { root.loginUrl = url; root.backendState = "NeedsLogin"; root.active = false; root.statusText = Translation.tr("Needs Login"); root.permissionState = "needs-login"; root.loginRequired(url) } else if (exitCode !== 0) { root.permissionState = /permission|access denied|root/i.test(err) ? "permission-denied" : "unknown"; root.backendState = "Stopped"; root.active = false; root.statusText = Translation.tr("Status unavailable"); root.errorMessage = err.trim() } return false }
         root.backendState = String(data.BackendState || "NoState")
         root.active = root.backendState === "Running"
         root.loginUrl = String(data.AuthURL || "")
@@ -168,7 +159,7 @@ Singleton {
         if (!selectedExit && Config.ready && Config.options.tailscale.exitNode) Config.options.tailscale.exitNode = ""
         const health = JSON.stringify(data.Health || ""); root.permissionState = /permission|root|access denied/i.test(health) ? "permission-denied" : (root.backendState === "NeedsLogin" ? "needs-login" : "ok")
         if (root.backendState === "Running") root.statusText = root.nodeName || Translation.tr("Connected"); else if (root.backendState === "NeedsLogin") root.statusText = Translation.tr("Needs Login"); else if (root.backendState === "Stopped") root.statusText = Translation.tr("Stopped"); else root.statusText = root.backendState
-        root.statusUpdated()
+        return true
     }
 
     Process {
@@ -179,8 +170,8 @@ Singleton {
             const op = root.currentOperation; if (op === null) return; const out = String(commandStdout.text || ""); const err = String(commandStderr.text || ""); const kind = op.kind
             root.lastExitCode = exitCode; root.lastExitStatus = String(exitStatus); root.lastErrorOutput = err.trim()
             if (kind === "probe") { root.available = exitCode === 0 && out.trim().length > 0; if (root.available) root.enqueue("status", ["tailscale", "status", "--json"], null); else { root.backendState = "NoState"; root.statusText = Translation.tr("Unavailable"); root.refreshQueued = false; root.loading = false } }
-            else if (kind === "status") { root.parseStatus(out, err, exitCode); if (exitCode !== 0 && root.errorMessage && !root.loginUrl) root.errorOccurred(root.errorMessage); root.enqueue("finish", ["true"], null) }
-            else if (kind === "finish") { root.refreshQueued = false; root.loading = false; if (root.autoConnect && !root.autoConnectAttempted && !root.active && root.backendState !== "NeedsLogin") { root.autoConnectAttempted = true; root.connectTailscale() } }
+            else if (kind === "status") { const parsed = root.parseStatus(out, err, exitCode); if (exitCode !== 0 && root.errorMessage && !root.loginUrl) root.errorOccurred(root.errorMessage); root.enqueue("finish", ["true"], { emitStatus: parsed }) }
+            else if (kind === "finish") { root.refreshQueued = false; root.loading = false; if (op.data && op.data.emitStatus) root.statusUpdated(); if (!root.loading && root.autoConnect && !root.autoConnectAttempted && !root.active && root.backendState !== "NeedsLogin") { root.autoConnectAttempted = true; root.connectTailscale() } }
             else if (kind === "down") { if (exitCode !== 0) root.setError(root.operationError(err, Translation.tr("Tailscale down failed"))); else { if (root.stopDaemonWhenDisabled) root.requestDaemon("stop"); else root.refresh() } }
             else if (kind === "logout") { if (exitCode !== 0) root.setError(root.operationError(err, Translation.tr("Tailscale logout failed"))); else { root.loginUrl = ""; root.refresh() } }
             else if (kind === "up") { if (exitCode !== 0) { const url = root.parseLoginUrl(out + "\n" + err); if (url) { root.loginUrl = url; root.loginRequired(url) }; root.setError(root.operationError(err || out, Translation.tr("Tailscale up failed"))) } else root.refresh() }

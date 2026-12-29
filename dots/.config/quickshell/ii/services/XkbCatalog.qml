@@ -54,6 +54,7 @@ Singleton {
         { "code": "dk", "label": "Dansk" },
         { "code": "fi", "label": "Suomi" },
         { "code": "gr", "label": "Ελληνικά" },
+        { "code": "ara", "label": "العربية" },
         { "code": "il", "label": "עברית" },
         { "code": "jp", "label": "日本語" },
         { "code": "kr", "label": "한국어" },

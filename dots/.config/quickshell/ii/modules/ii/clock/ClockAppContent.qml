@@ -330,6 +330,8 @@ FocusScope {
 
                     Item {
                         id: pageHost
+                        visible: !settingsLoader.active
+                        enabled: visible
                         anchors.fill: parent
                         transform: Translate {
                             id: pageTranslate

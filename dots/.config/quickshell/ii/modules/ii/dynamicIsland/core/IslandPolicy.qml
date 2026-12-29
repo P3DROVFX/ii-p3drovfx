@@ -44,7 +44,9 @@ Singleton {
     readonly property bool barAllowsFloatingIsland: Config.ready && (!GlobalStates.barEnabled || Config.options.bar.vertical || Config.options.bar.bottom)
 
     readonly property bool enabled: {
-        if (!Config.ready)
+        // Only the ii family loads the island. Left on in the others, it kept owning the
+        // session menu (and every popup below) with nothing on screen to draw them.
+        if (!Config.ready || !PanelFamily.isIi)
             return false;
         if (root.modern)
             return root.modern.enable === true;

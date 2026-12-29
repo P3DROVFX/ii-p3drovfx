@@ -56,7 +56,7 @@ Singleton {
     // rects have to lose it. Taken from the shell rather than from Hyprland,
     // because the shell is what pushes the value and Hyprland briefly reports
     // the config file's own number after a reload.
-    readonly property int hyprBorderSize: Appearance.borderless ? 0 : (Appearance.borderWidth ?? 0)
+    readonly property int hyprBorderSize: Appearance.hyprlandBorderSize
     readonly property var gaps: {
         const configured = root.options?.gaps ?? null;
         if (configured?.followHyprland ?? true)

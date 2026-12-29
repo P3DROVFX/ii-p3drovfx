@@ -154,8 +154,41 @@ def test_bridge_safe_art_url():
     assert mpris.safe_art_url("https://[::1]:8096/Items/1/Images/Primary") == "https://[::1]:8096/Items/1/Images/Primary"
 
 
+def test_scrobbler_names_what_is_missing():
+    """`status` must tell a missing dependency apart from a missing mpris-scrobbler."""
+    script = APPS / "scripts/ytmusic/scrobbler.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        home, tools = Path(tmp, "home"), Path(tmp, "bin")
+        stubs = Path(tmp, "stubs")
+        for path in (home, tools, stubs):
+            path.mkdir()
+
+        def status(**extra):
+            env = {"HOME": str(home), "XDG_DATA_HOME": str(home), "PATH": str(tools), **extra}
+            result = subprocess.run([sys.executable, script, "status"], env=env,
+                                    capture_output=True, text=True, timeout=10, check=True)
+            return json.loads(result.stdout)
+
+        def add(name):
+            (tools / name).write_text("#!/bin/sh\n")
+            (tools / name).chmod(0o700)
+
+        assert status()["missing"] == ["mpris-scrobbler", "dbus-daemon"]
+        add("mpris-scrobbler")
+        assert "mpris-scrobbler" in status()["missing"], "signon is needed too"
+        add("mpris-scrobbler-signon")
+        assert status()["missing"] == ["dbus-daemon"]
+        add("dbus-daemon")
+        result = status()
+        assert result["available"] and result["missing"] == [], result
+        (stubs / "dbus.py").write_text("raise ImportError")
+        result = status(PYTHONPATH=str(stubs))
+        assert not result["available"] and result["missing"] == ["python-dbus"], result
+
+
 def main():
     test_bridge_safe_art_url()
+    test_scrobbler_names_what_is_missing()
     assert os.getenv("DBUS_SESSION_BUS_ADDRESS", "").startswith("unix:path=/tmp/")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

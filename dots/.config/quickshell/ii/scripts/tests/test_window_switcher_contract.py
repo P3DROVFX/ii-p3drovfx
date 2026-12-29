@@ -299,6 +299,12 @@ class StructureTests(unittest.TestCase):
         self.assertIn("if (!peekLoader.active)\n                root.redim();", peek)
         self.assertIn("Component.onDestruction: root.redim()", peek)
 
+    def test_peek_backs_transparent_clients_inside_the_corner_mask(self):
+        peek = read(PEEK)
+        backing = peek.split("maskSource: cornerMask", 1)[1].split("delegate: ScreencopyView", 1)[0]
+        self.assertIn("visible: win.hasContent ? win.alpha > 0 : win.main", backing)
+        self.assertIn("Qt.rgba(surface.r, surface.g, surface.b, 1)", backing)
+
     def test_peek_hides_the_screen_being_left(self):
         # A dim over the current screen let the window being left show through a
         # translucent one: the backdrop is the target workspace's, full screen and opaque.

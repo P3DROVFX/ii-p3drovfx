@@ -96,8 +96,6 @@ Item {
         const isBottom = (value & 1) !== 0;
         if (!isVertical && !isBottom && barConfigRoot.bar.floatingNotch.enable)
             barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Floating Dynamic Island is not supported with the bar at the Top. It was automatically disabled."));
-        if (!isVertical && barConfigRoot.bar.cornerStyle === 3 && Config.options.sidebar.sidebarStyle === "connect")
-            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default."));
         ShellModePolicy.setBarPosition(value);
     }
 

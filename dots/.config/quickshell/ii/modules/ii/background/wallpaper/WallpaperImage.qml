@@ -450,6 +450,10 @@ Item {
     // these items instead of recomputing it. Numbers only; nothing is
     // reparented across the two windows.
     readonly property alias depthContentItem: wallpaperContent
+    // The menu scales the entire widgets window, including the cutout and
+    // parallax copy. A folder only moves the wallpaper and its depth layers.
+    readonly property var widgetMenuZoom: zoomWidgets ? menuZoom : null
+    readonly property var depthMenuZoom: zoomWidgets ? null : menuZoom
     readonly property alias depthParallaxTranslate: parallaxTranslate
     readonly property alias depthFramedItem: framedContent
 
@@ -556,6 +560,9 @@ Item {
     readonly property bool desktopZoomActive: (desktopMenuShown || desktopGroupOpen)
         && !Appearance.reducedMotion && !videoEffectsDisabled && !lockLook && !mediaModeOpen
         && !overviewAnimationVisible && !scrollingOverviewZoomOut && editProgress <= 0
+    // Keep the owner through the return animation, after the menu is gone.
+    property bool zoomWidgets: false
+    onDesktopZoomActiveChanged: if (desktopZoomActive) zoomWidgets = desktopMenuShown
     property real desktopZoomProgress: desktopZoomActive ? 1 : 0
     Behavior on desktopZoomProgress {
         enabled: !Appearance.reducedMotion
@@ -1093,6 +1100,7 @@ Item {
                         }
                     },
                     DesktopMenuZoom {
+                        id: menuZoom
                         progress: wallpaperImageRoot.desktopZoomProgress
                         viewportWidth: wallpaperImageRoot.screen.width
                         viewportHeight: wallpaperImageRoot.screen.height

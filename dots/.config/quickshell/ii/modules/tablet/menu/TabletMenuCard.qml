@@ -7,6 +7,7 @@ import Quickshell.Widgets
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.dock
 import qs.modules.common.widgets
 
 /**
@@ -23,13 +24,22 @@ import qs.modules.common.widgets
 Rectangle {
     id: root
 
-    /// One entry per row: `{ symbol, label, checked, destructive, trigger }`.
+    /// One entry per row: `{ symbol | iconPath | appId, label, checked, destructive, trigger }`.
     property var actions: []
     property string headerText: ""
     property string headerIconPath: ""
+    /// The app the menu is about, drawn the way the dock draws it. Built-in apps have no
+    /// icon in the theme, so a path cannot stand for them.
+    property string headerAppId: ""
     property string headerSymbol: ""
 
     signal actionTriggered
+
+    component AppIcon: DockIcon {
+        implicitWidth: Appearance.font.pixelSize.huge
+        implicitHeight: Appearance.font.pixelSize.huge
+        desktopEntry: TaskbarApps.getCachedDesktopEntry(appId)
+    }
 
     // Rows are the whole target. The minimum touch target is a floor here, not the size:
     // a menu of rows exactly one fingertip tall is a menu you mis-tap. Callers may size
@@ -85,6 +95,12 @@ Rectangle {
                 Layout.preferredHeight: root.headerText.length > 0 ? root.rowHeight * 0.72 : 0
                 visible: root.headerText.length > 0
                 spacing: 12
+
+                Loader {
+                    active: root.headerAppId.length > 0
+                    visible: active
+                    sourceComponent: AppIcon { appId: root.headerAppId }
+                }
 
                 IconImage {
                     visible: root.headerIconPath.length > 0
@@ -172,8 +188,14 @@ Rectangle {
                             }
                         }
 
+                        Loader {
+                            active: String(actionButton.modelData.appId ?? "").length > 0
+                            visible: active
+                            sourceComponent: AppIcon { appId: actionButton.modelData.appId }
+                        }
+
                         MaterialSymbol {
-                            visible: String(actionButton.modelData.iconPath ?? "").length === 0
+                            visible: !actionButton.modelData.iconPath && !actionButton.modelData.appId
                             text: actionButton.modelData.symbol ?? "chevron_right"
                             iconSize: Appearance.font.pixelSize.huge
                             color: actionButton.contentColor

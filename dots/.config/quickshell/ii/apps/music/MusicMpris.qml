@@ -10,6 +10,8 @@ Singleton {
     id: root
     property bool started: false
     property bool available: false
+    // Packages the helper reported as absent; empty until the first check answers.
+    property var missing: []
     property bool connected: false
     property bool paused: false
     property bool pending: false
@@ -40,6 +42,7 @@ Singleton {
                 const result = JSON.parse(line);
                 if (result.available !== undefined) {
                     root.available = result.available;
+                    root.missing = result.missing;
                     root.connected = result.connected;
                     root.paused = result.paused;
                     root.pending = result.pending;

@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Effects
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
@@ -73,25 +72,15 @@ Item {
                         : MaterialShape.Shape.Cookie9Sided
                     color: Appearance.colors.colPrimary
 
-                    Image {
-                        id: brandLogoSrc
+                    CustomIcon {
                         anchors.centerIn: parent
                         width: 24
                         height: 24
-                        source: Config.appIconUrl("gallery") || Qt.resolvedUrl("../../assets/icons/ii-gallery-symbolic.svg")
-                        sourceSize: Qt.size(64, 64)
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                        mipmap: true
-                        visible: Config.appIconUrl("gallery") !== ""
-                    }
-
-                    MultiEffect {
-                        anchors.fill: brandLogoSrc
-                        visible: !brandLogoSrc.visible
-                        source: brandLogoSrc
-                        colorization: 1.0
-                        colorizationColor: Appearance.colors.colOnPrimary
+                        readonly property string overrideUrl: Config.appIconUrl("gallery")
+                        iconFolder: ""
+                        source: overrideUrl || Qt.resolvedUrl("../assets/icons/ii-gallery-symbolic.svg")
+                        colorize: !overrideUrl
+                        color: Appearance.colors.colOnPrimary
                     }
                 }
             }

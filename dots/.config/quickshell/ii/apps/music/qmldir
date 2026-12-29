@@ -18,6 +18,7 @@ MixEditorSession 1.0 mix/MixEditorSession.qml
 MixFiles 1.0 mix/MixFiles.qml
 MixPlayback 1.0 mix/MixPlayback.qml
 MixPreview 1.0 mix/MixPreview.qml
+singleton MusicDownloads 1.0 MusicDownloads.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicFamiliar 1.0 MusicFamiliar.qml
 MusicText 1.0 controls/MusicText.qml
@@ -122,11 +123,16 @@ MusicFeatureCard 1.0 blocks/MusicFeatureCard.qml
 MoodsPage 1.0 pages/MoodsPage.qml
 MoodCategoryPage 1.0 pages/MoodCategoryPage.qml
 MusicGenreTile 1.0 blocks/MusicGenreTile.qml
+DownloadOptionsForm 1.0 blocks/DownloadOptionsForm.qml
+MusicDownloadActiveCard 1.0 blocks/MusicDownloadActiveCard.qml
 MusicSuggestions 1.0 overlays/MusicSuggestions.qml
 SearchPage 1.0 pages/SearchPage.qml
 LibraryPage 1.0 pages/LibraryPage.qml
 MusicNewPlaylistTile 1.0 blocks/MusicNewPlaylistTile.qml
 LikedPage 1.0 pages/LikedPage.qml
+DownloadsPage 1.0 pages/DownloadsPage.qml
+DownloadsPrefsPane 1.0 pages/DownloadsPrefsPane.qml
+HistoryPage 1.0 pages/HistoryPage.qml
 UploadsPage 1.0 pages/UploadsPage.qml
 PlaylistPage 1.0 pages/PlaylistPage.qml
 AlbumPage 1.0 pages/AlbumPage.qml
@@ -139,6 +145,7 @@ RecapPage 1.0 pages/RecapPage.qml
 MusicSideSheet 1.0 overlays/MusicSideSheet.qml
 MusicSheetHost 1.0 overlays/MusicSheetHost.qml
 MusicDialog 1.0 overlays/MusicDialog.qml
+MusicDownloadDialog 1.0 overlays/MusicDownloadDialog.qml
 PlaylistEditSheet 1.0 sheets/PlaylistEditSheet.qml
 AddToPlaylistSheet 1.0 sheets/AddToPlaylistSheet.qml
 AddSongsSheet 1.0 sheets/AddSongsSheet.qml

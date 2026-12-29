@@ -43,12 +43,14 @@ MusicPane {
         || errorCode === "token_expired"
         || errorCode === "login_required"
         || status === "rejected"
-    readonly property bool showNotice: errorCode.length > 0
-        || status === "authRequired"
-        || status === "rejected"
-        || status === "lastfm_not_configured"
-        || status === "keyring_unavailable"
-        || status === "invalid_credentials"
+    // The missing-keys notice no longer applies once mpris-scrobbler can sign in without them.
+    readonly property bool showNotice: !(notConfigured && external)
+        && (errorCode.length > 0
+            || status === "authRequired"
+            || status === "rejected"
+            || status === "lastfm_not_configured"
+            || status === "keyring_unavailable"
+            || status === "invalid_credentials")
 
     readonly property var notice: {
         switch (root.effectiveCode) {
@@ -73,7 +75,7 @@ MusicPane {
                 tone: "info",
                 symbol: "key",
                 title: Translation.tr("Last.fm needs setup"),
-                body: Translation.tr("The app API keys are missing. Run this command in a terminal, then try again."),
+                body: Translation.tr("Install mpris-scrobbler to sign in without personal API keys, or run this command in a terminal to configure your own Last.fm API keys, then try again."),
                 command: root.setupCommand
             };
         case "invalid_credentials":
@@ -366,11 +368,37 @@ MusicPane {
         onClicked: MusicMpris.auth("logout")
     }
 
+    // Name what the optional mpris-scrobbler path still needs.
+    MusicFormRow {
+        Layout.fillWidth: true
+        visible: !root.external && !root.connected && !root.awaiting && !root.enabledWithoutUser
+        first: true
+        last: false
+        symbol: "radio"
+        title: "mpris-scrobbler"
+        description: MusicMpris.failed
+            ? Translation.tr("Could not check mpris-scrobbler. Try again.")
+            : Translation.tr("Install %1 to sign in from your browser with no personal Last.fm API key.")
+                .arg(MusicMpris.missing.length > 0 ? MusicMpris.missing.join(", ") : "mpris-scrobbler")
+
+        MusicButton {
+            kind: "tonal"
+            size: MusicStyle.iconButtonMedium
+            symbol: "refresh"
+            label: Translation.tr("Check again")
+            busy: MusicMpris.busy
+            isEnabled: MusicMpris.started && !MusicMpris.busy
+            onClicked: MusicMpris.auth("status")
+        }
+    }
+
     // Native integration remains available without the optional helper.
     MusicFormRow {
         Layout.fillWidth: true
         visible: !root.external && !root.connected && !root.awaiting && !root.enabledWithoutUser
-        symbol: root.notConfigured ? "key" : (root.keysUnavailable ? "cloud_off" : "radio")
+        first: false
+        last: true
+        symbol: root.notConfigured ? "key" : (root.keysUnavailable ? "cloud_off" : "key")
         title: root.notConfigured
             ? Translation.tr("Setup required")
             : (root.keysUnavailable ? Translation.tr("Unavailable") : Translation.tr("Not connected"))
@@ -378,7 +406,7 @@ MusicPane {
             ? ""
             : (root.isSilent
                 ? Translation.tr("Sign-in is disabled in silent mode.")
-                : Translation.tr("Authorize in your browser."))
+                : Translation.tr("Authorize directly in your browser using your own Last.fm API key."))
 
         MusicButton {
             kind: root.keysUnavailable ? "tonal" : "filled"

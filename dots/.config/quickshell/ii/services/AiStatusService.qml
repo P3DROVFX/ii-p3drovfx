@@ -93,23 +93,79 @@ Singleton {
     function toolLabel(tool): string {
         switch (tool) {
         case "Bash": case "BashOutput": case "KillShell":
+        case "run_command": case "shell": case "exec_command": case "command_status":
             return Translation.tr("Running a command");
         case "Read": case "NotebookRead":
+        case "read_file": case "view_file": case "view_file_outline": case "view_code_item":
             return Translation.tr("Reading files");
         case "Grep": case "Glob": case "LS":
+        case "grep_search": case "find_by_name": case "list_dir":
             return Translation.tr("Searching files");
         case "Edit": case "MultiEdit": case "Write": case "NotebookEdit":
+        case "edit_file": case "write_file": case "write_to_file":
+        case "replace_file_content": case "multi_replace_file_content": case "apply_patch":
             return Translation.tr("Editing files");
         case "WebSearch": case "WebFetch":
+        case "search_web": case "read_url_content":
             return Translation.tr("Searching the web");
-        case "Task": case "Agent":
+        case "Task": case "Agent": case "invoke_subagent":
             return Translation.tr("Running subagents");
+        case "AskUserQuestion": case "ask_question":
+            return Translation.tr("Waiting for your answer");
         case "":
             return Translation.tr("Running a tool");
         }
         // mcp__server__tool
         const name = tool.startsWith("mcp__") ? tool.split("__")[1].replace(/^claude_ai_/, "").replace(/_/g, " ") : tool;
         return Translation.tr("Running %1").arg(name);
+    }
+
+    /** Specific file, command or pattern the agent is touching right now (or just touched). */
+    function toolDetailFor(agent): string {
+        if (!agent)
+            return "";
+        const pending = root.pendingRequestFor(agent);
+        if (pending && pending.detail)
+            return String(pending.detail);
+        const metrics = root.metricsFor(agent);
+        if (metrics.toolDetail)
+            return String(metrics.toolDetail);
+        if ((agent.state === "working" || agent.state === "thinking") && metrics.lastToolDetail) {
+            return Translation.tr("Last: %1").arg(metrics.lastToolDetail);
+        }
+        return "";
+    }
+
+    // Track requests already answered from the UI so buttons update immediately before
+    // the next monitor sample arrives.
+    property var _answeredRequests: ({})
+
+    function pendingRequestFor(agent) {
+        const pending = agent?.pendingRequest;
+        if (!pending || !pending.id)
+            return null;
+        if (root._answeredRequests[pending.id])
+            return null;
+        return pending;
+    }
+
+    function respondToRequest(agent, action, answers): bool {
+        const pending = root.pendingRequestFor(agent);
+        if (!pending)
+            return false;
+        const reqId = String(pending.id);
+        const next = Object.assign({}, root._answeredRequests);
+        next[reqId] = true;
+        root._answeredRequests = next;
+
+        const args = ["python3", `${Directories.scriptPath}/ai/ai_status_respond.py`, reqId, String(action)];
+        if (answers && typeof answers === "object")
+            args.push(JSON.stringify(answers));
+        Quickshell.execDetached(args);
+
+        if (action === "terminal")
+            root.openAgent(agent);
+        return true;
     }
 
     /**
@@ -178,7 +234,7 @@ Singleton {
     function agentsSignature(list) {
         return list.map(agent => [
             agent.id, agent.state, agent.tool ?? "", agent.requiresAttention === true, agent.name,
-            agent.announce === true
+            agent.announce === true, agent.pendingRequest?.id ?? ""
         ].join(":")).join("|");
     }
 
@@ -195,7 +251,10 @@ Singleton {
      */
     property var agentMetrics: ({})
 
-    readonly property var emptyMetrics: ({ tokensIn: 0, tokensOut: 0, model: "", tool: "", cwd: "" })
+    readonly property var emptyMetrics: ({
+        tokensIn: 0, tokensOut: 0, model: "", tool: "", cwd: "",
+        toolDetail: "", lastTool: "", lastToolDetail: ""
+    })
 
     function metricsFor(agent) {
         if (!agent || !agent.id)
@@ -212,7 +271,10 @@ Singleton {
                 tokensOut: agent.tokensOut ?? 0,
                 model: agent.model ?? "",
                 tool: agent.tool ?? "",
-                cwd: agent.cwd ?? ""
+                cwd: agent.cwd ?? "",
+                toolDetail: agent.toolDetail ?? "",
+                lastTool: agent.lastTool ?? "",
+                lastToolDetail: agent.lastToolDetail ?? ""
             };
         }
         root.agentMetrics = next;

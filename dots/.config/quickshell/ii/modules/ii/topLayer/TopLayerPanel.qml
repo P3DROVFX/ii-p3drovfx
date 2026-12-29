@@ -127,17 +127,15 @@ PanelWindow {
 
     readonly property bool isDynamicIslandTop: !topPanel.barVertical && !topPanel.barBottom && BarInteraction.cornerStyle === 3 && hasBarOnThisMonitor
     readonly property bool isDynamicIslandBottom: !topPanel.barVertical && topPanel.barBottom && BarInteraction.cornerStyle === 3 && hasBarOnThisMonitor
-    // A pinned dock on the top or bottom edge is a separate surface under nothing here: the
-    // sidebars, the vertical bar and the wrapped frame ran on beneath it. Its exclusive zone
-    // is treated as part of that edge instead - they stop where the windows do.
+    // The compositor reserves a whole edge even for a centred island. The
+    // connected sidebars can use the space beside it. A full-width tray,
+    // pinned or not, instead shares its animated boundary with the panels.
     readonly property var dockInset: GlobalStates.dockInsets[topPanel.screen.name] ?? null
     readonly property bool dockShapesShell: GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate
-    readonly property real dockTopZone: (dockShapesShell && dockInset && dockInset.side === "top") ? (dockInset.reserved ?? 0) : 0
-    readonly property real dockBottomZone: (dockShapesShell && dockInset && dockInset.side === "bottom") ? (dockInset.reserved ?? 0) : 0
-    // The frame's band under the dock: the reserved zone, or a full-width tray while it shows.
-    // It follows the tray's reveal slide, which is what the dock no longer paints.
-    // Only a full-width dock joins the frame: `shown` is its tray while it shows. Any other
-    // style keeps its own design and only gets pushed.
+    readonly property real dockReservedHeight: dockShapesShell && !dockInset?.shown && Config.options.dock.dockStyle !== "dynamic_island"
+        ? (dockInset?.reserved ?? 0) : 0
+    readonly property real dockTopZone: dockTopBand > 0 ? dockTopBand : (dockInset?.side === "top" ? dockReservedHeight : 0)
+    readonly property real dockBottomZone: dockBottomBand > 0 ? dockBottomBand : (dockInset?.side === "bottom" ? dockReservedHeight : 0)
     readonly property real dockTopBandTarget: (dockShapesShell && dockInset && dockInset.side === "top") ? (dockInset.shown ?? 0) : 0
     readonly property real dockBottomBandTarget: (dockShapesShell && dockInset && dockInset.side === "bottom") ? (dockInset.shown ?? 0) : 0
     readonly property real dockLeftBandTarget: (dockShapesShell && dockInset && dockInset.side === "left") ? (dockInset.shown ?? 0) : 0
@@ -664,7 +662,7 @@ PanelWindow {
                             bottom: undefined
                         }
                         height: Appearance.rounding.screenRounding
-                        active: hBarItem.showBarBackground && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
+                        active: hBarItem.showBarBackground && Config.options.bar.barBackgroundStyle !== 3 && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
 
                         states: State {
                             name: "bottom"
@@ -876,10 +874,9 @@ PanelWindow {
                             bottom: parent.bottom
                             left: undefined
                             right: undefined
-                            // The column ends at a top/bottom dock and the frame's band carries
-                            // on under it; without the frame there is no band, so it runs on.
-                            topMargin: (topPanel.usingWrappedFrame && topPanel.dockTopZone > 0) ? topPanel.dockTopZone + topPanel.ringThickness : 0
-                            bottomMargin: (topPanel.usingWrappedFrame && topPanel.dockBottomZone > 0) ? topPanel.dockBottomZone + topPanel.ringThickness : 0
+                            // The full-width band owns both corners, with or without a frame.
+                            topMargin: topPanel.usingWrappedFrame ? topPanel.sidebarTopOffset : topPanel.dockTopBand
+                            bottomMargin: topPanel.usingWrappedFrame ? topPanel.sidebarBottomOffset : topPanel.dockBottomBand
                         }
 
                         x: {
@@ -904,13 +901,13 @@ PanelWindow {
                     Loader {
                         id: roundDecorators
                         anchors {
-                            top: parent.top
-                            bottom: parent.bottom
+                            top: barContent.top
+                            bottom: barContent.bottom
                             left: barContent.right
                             right: undefined
                         }
                         width: Appearance.rounding.screenRounding
-                        active: vBarItem.showBarBackground && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
+                        active: vBarItem.showBarBackground && Config.options.bar.barBackgroundStyle !== 3 && BarInteraction.cornerStyle === 0 && !topPanel.usingWrappedFrame
 
                         states: State {
                             name: "right"
@@ -918,8 +915,8 @@ PanelWindow {
                             AnchorChanges {
                                 target: roundDecorators
                                 anchors {
-                                    top: parent.top
-                                    bottom: parent.bottom
+                                    top: barContent.top
+                                    bottom: barContent.bottom
                                     left: undefined
                                     right: barContent.left
                                 }
@@ -1025,7 +1022,7 @@ PanelWindow {
     // The dock's tray without the wrapped frame: painted here, like the frame's band, so it
     // blurs with the sidebars instead of on its own surface, rides on a sidebar pushing the
     // dock in the same frames, and leaves the screen corners above it (the dock's own tray
-    // covered them). It starts past the bar's zone on that edge, as the dock's window does.
+    // covered them). A horizontal band spans the screen below or above the vertical bar.
     readonly property bool barHoldsZones: hasBarOnThisMonitor && GlobalStates.barOpen
         && !(Config.options.bar.autoHide.enable && !Config.options.bar.autoHide.pushWindows)
     readonly property real hBarZone: (barHoldsZones && !barVertical) ? Math.max(0, Appearance.sizes.baseBarHeight + (BarInteraction.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0) - hBarHiddenAmount) : 0
@@ -1052,11 +1049,11 @@ PanelWindow {
         color: Config.options.bar.expressiveColors ? topPanel.activeTheme.barBackground : Appearance.colors.colLayer0
         x: side === "left" ? zoneLeft + pushLeft
             : side === "right" ? topPanel.width - zoneRight - pushRight - band
-            : zoneLeft
+            : 0
         y: side === "top" ? zoneTop
             : side === "bottom" ? topPanel.height - zoneBottom - band
             : zoneTop
-        width: (side === "left" || side === "right") ? band : Math.max(0, topPanel.width - zoneLeft - zoneRight)
+        width: (side === "left" || side === "right") ? band : topPanel.width
         height: (side === "left" || side === "right") ? Math.max(0, topPanel.height - zoneTop - zoneBottom) : band
     }
 
@@ -1068,6 +1065,11 @@ PanelWindow {
             required property int index
             readonly property string pos: dockBandPlain.side
             readonly property bool startEnd: index === 0
+            // The bar and sidebars draw their own joins at their inner edges.
+            // A second corner at the screen edge would paint over their content.
+            visible: pos === "left" || pos === "right" || (startEnd
+                ? dockBandPlain.pushLeft === 0 && (dockBandPlain.zoneLeft === 0 || BarInteraction.cornerStyle === 3)
+                : dockBandPlain.pushRight === 0 && (dockBandPlain.zoneRight === 0 || BarInteraction.cornerStyle === 3))
             implicitSize: Math.max(1, topPanel.dockInset?.concave ?? 0)
             color: dockBandPlain.color
             corner: pos === "top" ? (startEnd ? RoundCorner.CornerEnum.TopLeft : RoundCorner.CornerEnum.TopRight)
@@ -1103,7 +1105,7 @@ PanelWindow {
         width: topPanel.floatSidebarCards ? Math.round(GlobalStates.animatedLeftSidebarWidth) : Math.round(Math.max(topPanel.leftContentWidth, GlobalStates.animatedLeftSidebarWidth))
         height: Math.max(0, Math.round(parent.height - topPanel.sidebarTopOffset - topPanel.sidebarBottomOffset - 2 * topPanel.floatSidebarGap))
         color: topPanel.floatSidebarCards ? (topPanel.leftSidebarFusesBar ? "transparent" : topPanel.floatSidebarColor) : (topPanel.leftSidebarWeldedToBar ? "transparent" : (Config.options.bar.expressiveColors ? activeTheme.barBackground : Appearance.colors.colLayer0))
-        clip: topPanel.floatSidebarCards
+        clip: topPanel.floatSidebarCards || topPanel.dockTopBand > 0 || topPanel.dockBottomBand > 0
         readonly property bool isConnectDynamicIslandTop: GlobalStates.connectModeActive && topPanel.isDynamicIslandTop
         readonly property bool isConnectDynamicIslandBottom: GlobalStates.connectModeActive && topPanel.isDynamicIslandBottom
         readonly property bool connectSheet: GlobalStates.connectModeActive && !topPanel.floatSidebarCards
@@ -1229,7 +1231,7 @@ PanelWindow {
         width: topPanel.floatSidebarCards ? Math.round(GlobalStates.animatedRightSidebarWidth) : Math.round(Math.max(topPanel.rightContentWidth, GlobalStates.animatedRightSidebarWidth))
         height: Math.max(0, Math.round(parent.height - topPanel.sidebarTopOffset - topPanel.sidebarBottomOffset - 2 * topPanel.floatSidebarGap))
         color: topPanel.floatSidebarCards ? (topPanel.rightSidebarFusesBar ? "transparent" : topPanel.floatSidebarColor) : (topPanel.rightSidebarWeldedToBar ? "transparent" : (Config.options.bar.expressiveColors ? activeTheme.barBackground : Appearance.colors.colLayer0))
-        clip: topPanel.floatSidebarCards
+        clip: topPanel.floatSidebarCards || topPanel.dockTopBand > 0 || topPanel.dockBottomBand > 0
         readonly property bool isConnectDynamicIslandTop: GlobalStates.connectModeActive && topPanel.isDynamicIslandTop
         readonly property bool isConnectDynamicIslandBottom: GlobalStates.connectModeActive && topPanel.isDynamicIslandBottom
         readonly property bool connectSheet: GlobalStates.connectModeActive && !topPanel.floatSidebarCards
