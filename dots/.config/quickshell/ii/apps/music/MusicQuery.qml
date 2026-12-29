@@ -23,6 +23,9 @@ QtObject {
     property bool cursorExpired: false
     property int serial: 0
     property string loadedKey: ""
+    // Kept by the replies on their way: a page that closed has no scope left to answer in.
+    readonly property var life: ({ over: false })
+    Component.onDestruction: life.over = true
 
     readonly property bool busy: status === "loading"
     readonly property bool ok: status === "ready" || status === "empty"
@@ -60,7 +63,7 @@ QtObject {
             reset();
             return;
         }
-        const id = ++serial;
+        const id = ++serial, life = root.life;
         const k = key();
         const keyChanged = k !== loadedKey;
         loadingMore = false;
@@ -83,7 +86,7 @@ QtObject {
         if (keyChanged || (!items.length && !hasData(data)) || status === "error" || status === "expired")
             status = "loading";
         MusicStore.backend.call(fresh ? Object.assign({}, params, { refresh: true }) : params, result => {
-            if (id !== serial) return;
+            if (life.over || id !== serial) return;
             if (!result.ok) {
                 error = result.error || "";
                 status = result.error === "expired" ? "expired" : "error";
@@ -97,11 +100,11 @@ QtObject {
 
     function more(): void {
         if (!cursor || loadingMore || !params) return;
-        const id = serial;
+        const id = serial, life = root.life;
         loadingMore = true;
         moreError = false;
         MusicStore.backend.call(Object.assign({}, params, { cursor: cursor }), result => {
-            if (id !== serial) return;
+            if (life.over || id !== serial) return;
             loadingMore = false;
             if (!result.ok) {
                 if (result.error === "cursor_expired" || result.error === "notFound") {

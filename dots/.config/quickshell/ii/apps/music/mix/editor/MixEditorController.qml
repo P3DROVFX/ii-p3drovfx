@@ -618,8 +618,13 @@ QtObject {
     function undo(): void { root.session.undo(); }
     function redo(): void { root.session.redo(); }
 
+    // The answer may come after the editor closed, when nothing here can be called any more.
+    readonly property var life: ({ over: false })
+    Component.onDestruction: life.over = true
     function save(cb): void {
+        const life = root.life;
         root.session.save(res => {
+            if (life.over) return;
             if (res?.ok) root.markClean();
             if (cb) cb(res);
         });
