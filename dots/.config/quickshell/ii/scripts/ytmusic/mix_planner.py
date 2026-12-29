@@ -73,6 +73,7 @@ RECIPES: dict[str, tuple[tuple[int, ...], bool, float | None, str]] = {
     "muffle_out":    ((2, 4, 8, 16), False, None, "scw"),
     "muffle_drop":   ((2, 4), False, 0.9, "cw"),
     "bass_tease":    ((2, 4), False, 0.9, "cw"),
+    "bass_takeover": ((2,), False, 0.5, "cw"),
     "door_open":     ((4, 8), True, None, "scw"),
     "bass_trade":    ((4,), True, None, "cw"),
     "voice_first":   ((2, 4, 8, 16), False, None, "scw"),
@@ -94,7 +95,7 @@ RECIPES: dict[str, tuple[tuple[int, ...], bool, float | None, str]] = {
 # How much of A keeps sounding in the tail of the effect after its fader has closed.
 RINGS = {"wash_out": 0.6, "freeze_out": 0.7, "dissolve": 0.6, "melt": 0.5, "echo_out": 0.3, "dub_out": 0.5,
          "echo_drop": 0.4, "impact_drop": 0.3, "swell_in": 0.4, "loop_out": 0.2, "afterglow": 0.4,
-         "muffle_drop": 0.8, "bass_tease": 0.8, "bridge": 1.0, "trail": 0.6}
+         "muffle_drop": 0.8, "bass_tease": 0.8, "bass_takeover": 0.5, "bridge": 1.0, "trail": 0.6}
 
 
 # What can trail behind a muffled song.
@@ -203,6 +204,12 @@ def _leaves(edge: Edge, end: float) -> float:
     """Length of the fade the song itself ends with."""
     there = edge.mean(end - 1.5 - np.arange(0, 24, STEP), 1.5, "loud") > ARRIVED * edge.body
     return float(np.argmax(there)) * STEP if there.any() else 0.0
+
+
+def _opening_strike(b: dict[str, Any], cue: float, bar: float) -> list[float] | None:
+    """The first bass of B, when it comes within a bar and hits hard."""
+    first = next((h for h in b.get("bassHits") or [] if h[0] >= cue - 0.02), None)
+    return first if first and first[0] <= cue + bar and first[1] >= 0.6 else None
 
 
 def _calm(edge: Edge, start: float, seconds: float, bpm: float) -> float:
@@ -345,6 +352,8 @@ def _fits(c: dict[str, Any]) -> dict[str, Any]:
         "bass_tease": apart * c["level_a"] * c["bass_a"] * opening * (0.4 + 0.6 * c["bass_b"]) * (1 - c["soft"]) * 1.7,
         "door_open": drums * loud * held * 1.0,
         "bass_trade": drums * basses * held * (1 - 0.5 * c["voice_a"]) * 1.35,
+        # `strike` is how hard both basses hit there. After a rest everybody waits for that hit.
+        "bass_takeover": c.get("strike", 0.0) * c["bass_b"] * (1 - c["soft"]) * (0.55 + 0.45 * fast) * 1.5,
         "fade": 0.10 + 0.25 * calm * (1 - loud),
         "slam": apart * drop * 0.6,
         "echo_drop": apart * drop * (0.7 + 0.3 * far) * 0.9,
@@ -499,6 +508,20 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
     ease = max(soft, 0.4 * clamp((arrival - 3) / 7))
     pickup = max(0.0, (grid_b[bisect_left(grid_b, cue - 0.05)] - cue)) if grid_b and bisect_left(grid_b, cue - 0.05) < len(grid_b) else 0.0
     pickup = pickup if pickup < 1.2 * 240 / max(40, bpm_b) else 0.0
+    strike_b = _opening_strike(b, cue, 240 / max(40, bpm_b))
+    if strike_b and strike_b[0] - cue < 30 / max(40, bpm_b):
+        # A song that opens on a big bass opens on the one, whatever beat the grid starts to count from.
+        pickup = strike_b[0] - cue
+    # Drops leave A at its own tempo, so nothing of B with a beat in it may start before A is gone:
+    # drums before the first bar line are not a pickup, and that B lands with its first beat.
+    lead_in = pickup
+    if pickup > 30 / max(40, bpm_b) and float(edge_b.mean(cue, pickup, "hit")) > 0.3:
+        beats_b = b.get("beats") or []
+        i = bisect_left(beats_b, cue - 0.05)
+        lead_in = min(pickup, max(0.0, beats_b[i] - cue)) if i < len(beats_b) else 0.0
+        lead_in = lead_in if lead_in < 60 / max(40, bpm_b) else 0.0
+    if strike_b and strike_b[0] - cue > 30 / max(40, bpm_b) and float(edge_b.mean(cue, strike_b[0] - cue, "hit")) > 0.3:
+        strike_b = None
     # The fade of A may be left out on top of that: B can take over before it.
     limit = min(MAX_CUT_SEC, 0.10 * end) + min(_leaves(edge_a, end), 0.12 * end) * (1 if ease > 0 or arrival > 1 else 0)
     # A whisper of an intro under A is not two songs at once: it does not count as overlap.
@@ -516,6 +539,13 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
         i, j = bisect_left(grid_a, earliest + offset), bisect_right(grid_a, latest + offset + 0.35 * bar)
         found = np.array([t - offset for t in grid_a[i:j] if t >= offset])
         return found if found.size else np.array([latest])
+
+    def strikes(seconds_a: float, offset: float) -> tuple[np.ndarray, np.ndarray]:
+        """Starts that put the first bass of B on a bass of A, and how much that strike is worth."""
+        found = [(t - offset, min(power, strike_b[1]) * (0.5 + 0.5 * clamp(rest / bar)))
+                 for t, power, rest in a.get("bassHits") or [] if power >= 0.6
+                 and max(2 * bar, end - seconds_a - limit) <= t - offset <= end - 0.75 * seconds_a]
+        return np.array([f[0] for f in found]), np.array([f[1] for f in found])
 
     level_b = float(edge_b.mean(cue, 2 * bar, "presence"))
     voice_b = float(np.max(edge_b.mean(cue + np.array([0.0, 1.5]), 2.0, "voice")))
@@ -536,12 +566,12 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
                 fresh, stays_a=np.maximum(edge_a.mean(moments, 2 * bar, "hit"), returns), hit_a=edge_a.mean(back, 2 * bar, "hit"), level_a=edge_a.mean(back, 2 * bar, "presence"),
                 voice_a=edge_a.mean(back, 2 * bar, "voice"), bass_a=np.clip(power[0] / edge_a.body_low, 0, 1),
                 bright_a=np.clip((_db(power[2] / np.maximum(1e-9, power[1])) + 20) / 14, 0, 1))
-            fit_cache[key] = {**_fits(here), "hit_a": here["hit_a"], "voice_a": here["voice_a"]}
+            fit_cache[key] = {**_fits(here), "heard": here, "hit_a": here["hit_a"], "voice_a": here["voice_a"]}
         return fit_cache[key]
 
     best = None
     for name, (lengths, locked, drop, styles) in RECIPES.items():
-        if taste[0] not in styles or (locked and not lockable):
+        if taste[0] not in styles or (locked and not lockable) or (name == "bass_takeover" and not strike_b):
             continue
         # Lock the beats of a free move too when the tempos allow it. Drops keep A as it is.
         mode = "ramp" if lockable and drop is None and name not in ("fade", "slam") else "off"
@@ -559,10 +589,15 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
             if drop is None:
                 delay, offset = 0.0, pickup * (matched_bpm / bpm_a if synced else 1.0)
             else:
-                delay = max(0.0, drop * seconds - pickup)
+                lead = strike_b[0] - cue if name == "bass_takeover" else lead_in
+                delay = max(0.0, drop * seconds - lead)
                 offset = drop * seconds_a
             offset = offset if synced or drop is not None or pulse_b > 0.2 else 0.0
             starts = exits(round(seconds_a, 4), round(offset, 4))
+            if name == "bass_takeover":
+                starts, strike = strikes(seconds_a, offset)
+                if not starts.size:
+                    continue
             quick = drop is None and not synced and voice_b > 0.45 and name in ("fade", "slam", "echo_out", "wash_out", "dub_out")
             shapes = [(-1.0, 0.5)]
             if quick:
@@ -576,6 +611,8 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
                 harm = _harm(edge_a, edge_b, gains, starts, seconds_a, seconds_b, seconds, delay, cue, end, synced, clash, loop, RINGS.get(name, 0), ease, 0.3 if name == "voice_first" else 1.0)
                 middle = starts + (turn if drop is None else drop) * seconds_a
                 fits = fits_at(middle)
+                if name == "bass_takeover":
+                    fits = {**fits, name: _fits({**fits["heard"], "strike": strike})[name]}
                 fit = np.broadcast_to(fits[name], starts.shape)
                 if name in HARD:
                     fit = np.where(np.maximum(fits["hit_a"], fresh["hit_b"]) < 0.25, -9.0, fit)
@@ -598,7 +635,7 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
 
     _, name, bars, start, mode, attack, seconds, delay, drop, middle, tuned, turn = best
     built = copy.deepcopy(_variant(name, attack, turn))
-    if drop is not None and pickup:
+    if drop is not None and (pickup or name == "bass_takeover"):
         # B starts early by its pickup, so its first beat still lands on the drop.
         opens = clamp(delay / seconds - 0.01, 0.0, 0.98)
         built["curves"].update(vol_b=[[0, 0], [opens, 0], [min(1.0, opens + 0.01), 1], [1, 1]])
@@ -610,6 +647,10 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
         turned = [[round(t * 2 * turn if t <= 0.5 else turn + (t - 0.5) * 2 * (1 - turn), 4), y] for t, y in points]
         built["fx_a"] = {"type": kind, "subdivision": 0.75}
         built["curves"]["fx_a"] = turned
+    if name == "bass_takeover" and gap > 0.06:
+        # Too far in tempo to stay together after the strike: only the echo of A is left there.
+        built["curves"]["vol_a"] = [[0, 1], [0.495, 1], [0.53, 0.5], [0.62, 0], [1, 0]]
+        built["volume_preset"] = "custom"
     _shape(built, name, WET[taste], level_a, edge_b, fresh, cue, seconds)
     voices = float(edge_a.mean(start, seconds, "voice") * edge_b.mean(cue, max(1.0, seconds - delay), "voice")) if drop is None else 0.0
     return result(name, bars, start, built, mode, cue - delay if delay else cue, tuned,

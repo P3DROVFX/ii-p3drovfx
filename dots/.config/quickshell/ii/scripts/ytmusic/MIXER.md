@@ -147,6 +147,13 @@ upgrades older rows in the background and keeps manual BPM corrections.
   (muffle, thinning, a cut bass, effects, loops) are preferred to plain blends, a little in
   Smooth and clearly in Club and Wild. `muffle_out`, `muffle_drop`, `bass_tease`, `door_open`
   and `bass_trade` exist for this. `SEASON` changes the effect behind `muffle_out` per pair.
+- `bass_takeover` puts the first bass of B where a bass of A would have hit, best after a rest
+  of A's bass. It goes by `bassHits` (`bass_hits` in `mix_analyzer.py`), the real strikes, and not
+  by the beat grid, which may count from another beat and runs some hundredths early. They are
+  read from the saved waveform at every `AnalysisStore.get`, so no song is analyzed again. A song
+  that opens on such a strike has its first beat there for every other move too.
+- In moves with a `drop`, B starts early only by a real pickup. Drums before the first bar line of
+  B are not one: they wait for A to leave (`lead_in` in `plan`), because the beats are not locked there.
 - `_sung` finds a B that opens with a bare voice. `voice_first` puts that voice in front from
   its first word and keeps A muffled under it. Without drums the analyzer cannot tell a voice
   from a pad, so a pad may get the same treatment.

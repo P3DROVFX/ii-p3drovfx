@@ -2848,7 +2848,7 @@ class DualDeckEngine:
             return {"ok": False, "updated": 0}
         keys = (
             "bpm", "beats", "downbeats", "downbeatIndex", "manualBpm", "camelot", "gainDb",
-            "introProfile", "outroProfile", "edges", "keyConfidence",
+            "introProfile", "outroProfile", "edges", "bassHits", "keyConfidence",
             "energyAvg", "energyIn", "energyOut", "firstActiveSec", "lastActiveSec",
             "defaultInCue", "defaultOutCue", "outroStartSec", "dropSec", "introEndSec",
             "energyProfilePerBar", "vocalPresencePerBar", "phraseBoundaries", "schemaVersion",

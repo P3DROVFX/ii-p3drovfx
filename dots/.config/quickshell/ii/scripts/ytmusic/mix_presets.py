@@ -386,6 +386,15 @@ EXTRA_EQ_SUBPRESETS: dict[str, dict[str, list[list[float]]]] = {
         "a_high": [[0.0, 0.5], [1.0, 0.5]],
         "b_high": [[0.0, 0.5], [1.0, 0.5]],
     },
+    # The bass of A stops right before the strike that B plays in its place
+    "bass_takeover": {
+        "a_low": [[0.0, 0.5], [0.465, 0.5], [0.485, 0.0], [1.0, 0.0]],
+        "a_mid": [[0.0, 0.5], [0.5, 0.45], [1.0, 0.25]],
+        "a_high": [[0.0, 0.5], [0.5, 0.45], [1.0, 0.25]],
+        "b_low": [[0.0, 0.5], [1.0, 0.5]],
+        "b_mid": [[0.0, 0.5], [1.0, 0.5]],
+        "b_high": [[0.0, 0.5], [1.0, 0.5]],
+    },
     # The two basses take turns, a bar each
     "bass_trade": {
         "a_low": [[0, 0.5], [0.245, 0.5], [0.255, 0], [0.495, 0], [0.505, 0.5], [0.745, 0.5], [0.755, 0], [1, 0]],
@@ -723,6 +732,20 @@ EXTRA_MACRO_PRESETS: dict[str, dict[str, Any]] = {
         "filter_a": [[0, 0.5], [0.45, 0.5], [0.88, 0.72], [1, 0.72]],
         "filter_b": [[0.0, 0.5], [1.0, 0.5]],
         "fx_a": {"type": "echo", "subdivision": 0.5, "curve": [[0, 0], [0.45, 0], [0.86, 0.75], [0.9, 0], [1, 0]]},
+        "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
+    },
+    # A strike of the bass of A never lands: the first one of B lands in its place, to the hundredth,
+    # and what is left of A leaves above it, thin and in echoes
+    "bass_takeover": {
+        "bars": 2,
+        "beatmatch": "off",
+        "vol_a": [[0, 1], [0.495, 1], [0.53, 0.6], [0.75, 0.3], [0.9, 0], [1, 0]],
+        "vol_b": [[0, 0], [0.485, 0], [0.495, 1], [1, 1]],
+        "vol_interp": "linear",
+        "eq_preset": "bass_takeover",
+        "filter_a": [[0, 0.5], [0.45, 0.5], [0.5, 0.66], [0.9, 0.84], [1, 0.84]],
+        "filter_b": [[0.0, 0.5], [1.0, 0.5]],
+        "fx_a": {"type": "echo", "subdivision": 0.5, "curve": [[0, 0], [0.3, 0], [0.49, 0.6], [0.6, 0.35], [0.9, 0], [1, 0]]},
         "fx_b": {"type": "none", "curve": [[0.0, 0.0], [1.0, 0.0]]},
     },
     # B is heard from the next room until its bass takes the place of A's
@@ -1067,6 +1090,7 @@ PRESET_META: dict[str, dict[str, str]] = {
     "muffle_drop": {"label": "Muffle Drop", "description": "A is muffled more and more until B hits"},
     "bass_tease": {"label": "Bass Tease", "description": "The bass of A is pulled out and comes back with B"},
     "door_open": {"label": "Next Room", "description": "B is heard muffled under A, then opens with its bass"},
+    "bass_takeover": {"label": "Bass Takeover", "description": "The first bass of B hits in place of a bass of A"},
     "bass_trade": {"label": "Bass Trade", "description": "The two songs take turns on the bass"},
     "handoff": {"label": "Handoff", "description": "A darkens and leaves in echoes while B comes in without bass"},
     "dub_out": {"label": "Dub Out", "description": "A dissolves in tape echo while B takes the groove"},

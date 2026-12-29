@@ -40,6 +40,7 @@ Singleton {
         { id: "muffle_out",    label: Translation.tr("Undertow"), about: Translation.tr("A sinks under water while B takes over the top") },
         { id: "muffle_drop",   label: Translation.tr("Muffle Drop"), about: Translation.tr("A is muffled more and more until B hits") },
         { id: "bass_tease",    label: Translation.tr("Bass Tease"), about: Translation.tr("The bass of A is pulled out and comes back with B") },
+        { id: "bass_takeover", label: Translation.tr("Bass Takeover"), about: Translation.tr("The first bass of B hits in place of a bass of A") },
         { id: "door_open",     label: Translation.tr("Next Room"), about: Translation.tr("B plays muffled under A, then opens with its bass") },
         { id: "bass_trade",    label: Translation.tr("Bass Trade"), about: Translation.tr("The two songs take turns on the bass") },
         { id: "handoff",       label: Translation.tr("Handoff"), about: Translation.tr("A darkens and leaves in echoes while B comes in without bass") },

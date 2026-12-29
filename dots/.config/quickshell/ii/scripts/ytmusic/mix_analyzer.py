@@ -77,6 +77,7 @@ LEVEL_TARGET_LUFS = -14.0
 # Longer than this it is a set or an album in one file, not a song to blend: it plays, with a plain
 # fade. The analysis holds the whole song in memory, and a mix of seven hours froze the computer.
 MAX_SONG_SEC = 1200.0
+BASS_INTRO_SEC, BASS_OUTRO_SEC = 12.0, 64.0     # where bass_hits looks
 LEVEL_MAX_SEC = 600           # enough of a long file to know its level
 UNMEASURED_GAIN_DB = -5.0     # what most released music needs, until the song was measured
 
@@ -1021,6 +1022,7 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         "waveformMid": [round(float(v), 3) for v in wf_mid],
         "waveformHigh": [round(float(v), 3) for v in wf_high],
         "waveformFps": WAVEFORM_FPS,
+        "bassHits": bass_hits(wf_low, WAVEFORM_FPS),        # not saved: AnalysisStore.get reads it again
     }
 
 
@@ -1035,6 +1037,33 @@ def _unpack_waveform(blob: bytes) -> list[float]:
     raw = zlib.decompress(blob)
     arr = np.frombuffer(raw, dtype=np.uint8).astype(np.float32) / 255.0
     return [round(float(v), 3) for v in arr]
+
+
+def bass_hits(low, fps: float) -> list[list[float]]:
+    """Where the bass strikes near both ends of a song: [second, strength 0..1, seconds it had rested].
+
+    Read from the waveform, 150 times a second: the beat grid may name the wrong beat as the first
+    of the bar and is some hundredths early, too much for one bass to take the place of another."""
+    e = np.asarray(low, dtype=np.float32)
+    n, look = len(e), 8
+    if n < 4 * look:
+        return []
+    padded = np.concatenate([np.zeros(look, np.float32), e, np.zeros(look, np.float32)])
+    around = np.lib.stride_tricks.sliding_window_view(padded, look)
+    before, ahead = around[:n].mean(axis=1), around[look:look + n].max(axis=1)
+    # The strike is in the `ahead` window and this frame is still quiet.
+    quiet = np.concatenate([[0.0], e[:-1]])
+    waits = (ahead >= 0.45) & (np.maximum(before, quiet) <= 0.4 * ahead)
+    waits[int(BASS_INTRO_SEC * fps):max(int(BASS_INTRO_SEC * fps), n - int(BASS_OUTRO_SEC * fps))] = False
+    last = np.flatnonzero(waits & ~np.append(waits[1:], False))
+    hits: list[list[float]] = []
+    for i in last:
+        if hits and i / fps - hits[-1][0] < 0.12:
+            continue
+        loud = np.flatnonzero(e[:i] > 0.4 * ahead[i])
+        rested = (i - loud[-1]) / fps if loud.size else i / fps
+        hits.append([round(float(i / fps), 3), round(float(ahead[i]), 2), round(float(rested), 2)])
+    return hits
 
 
 def _pack_bands(lo: list[float], mi: list[float], hi: list[float]) -> bytes:
@@ -1214,6 +1243,13 @@ class AnalysisStore:
             "downbeats": json.loads(row[14]),
             "waveformFps": float(row[17]),
         }
+        res["bassHits"] = []
+        if row[16]:
+            try:
+                bands = np.frombuffer(zlib.decompress(row[16]), dtype=np.uint8).reshape(3, -1)
+                res["bassHits"] = bass_hits(bands[0] / 255.0, res["waveformFps"])
+            except (ValueError, zlib.error):
+                pass
         if include_waveform:
             res["waveform"] = _unpack_waveform(row[15])
             bands = _unpack_bands(row[16]) if row[16] else None

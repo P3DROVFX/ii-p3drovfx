@@ -8,11 +8,12 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 import mix_planner
-from mix_analyzer import AnalysisWorker, analyze_audio_file
+from mix_analyzer import AnalysisWorker, analyze_audio_file, bass_hits
 from mix_daemon import MixDaemon
 from mix_dsp import DeckDSP, DualDeckEngine, SpecialFXUnit, WetTail
 from mix_exporter import export_mixed_audio
@@ -250,6 +251,68 @@ class AutoMix(unittest.TestCase):
         points = tr["curves"]["vol_b"]
         self.assertEqual(tr["resolved_preset"], "voice_first", tr["resolved_preset"])
         self.assertGreaterEqual(max(y for t, y, *_ in points if t <= 0.1), 0.9)
+
+    def test_a_bass_takes_the_place_of_another(self):
+        # The strikes come from the waveform: sharp in time, silent under a steady bass.
+        low = np.full(40 * 150, 0.02)
+        for start, stop in ((0.1, 6), (30, 33), (36.38, 39)):
+            low[round(start * 150):round(stop * 150)] = 0.9
+        hits = bass_hits(low, 150)
+        self.assertEqual(len(hits), 3)
+        for (time, power, rest), (due, waited) in zip(hits, ((0.1, 0.1), (30, 24), (36.38, 3.38))):
+            self.assertAlmostEqual(time, due, delta=0.011)
+            self.assertAlmostEqual(rest, waited, delta=0.03)
+            self.assertAlmostEqual(power, 0.9, delta=0.01)
+
+        # A, like the song this move was made for: bass and drums rest for three seconds, one last bass
+        # comes back off the grid and dies away. B opens on its own bass, two beats before the first
+        # bar line of its grid, at a tempo that cannot be locked to A.
+        a, b = track(0.95, bpm=150), track(0.95, bpm=124)
+        a["downbeats"] = [i * 1.6 for i in range(110)]
+        b["downbeats"] = [0.9 + i * 240 / 124 for i in range(100)]
+        n, strike = 248, 213
+        outro = dict(lo=[-7.0] * n, mi=[-9] * n, hi=[-22] * n, hit=[35] * n, voc=[15] * n)
+        for i in range(strike - 13, n):
+            down = 0 if strike <= i < strike + 8 else 25 if i < strike else 0.8 * (i - strike - 8)
+            for band in ("lo", "mi", "hi"):
+                outro[band][i] -= down
+            outro["hit"][i] = 35 if strike <= i < strike + 8 else 0
+        a["edges"] = dict(step=0.25, outro=dict(start=116, **outro))
+        b["edges"] = dict(step=0.25, intro=dict(start=0, lo=[-9] * 160, mi=[-15] * 160, hi=[-28] * 160,
+                                                hit=[70] * 160, voc=[5] * 160))
+        a["bassHits"], b["bassHits"] = [[169.33, 0.95, 3.2]], [[0.107, 1.0, 0.1]]
+
+        def only(name, style):
+            """The plan when this move competes with nothing but the plain fade."""
+            few = {k: mix_planner.RECIPES[k] for k in (name, "fade")}
+            with mock.patch.object(mix_planner, "RECIPES", few):
+                return compute_auto_transition("a", "b", a, b, style=style)
+
+        def at(points, moment):
+            return float(np.interp(moment, *zip(*[p[:2] for p in points])))
+
+        for style in ("club", "wild"):
+            t = only("bass_takeover", style)
+            self.assertEqual(t["resolved_preset"], "bass_takeover")
+            self.assertAlmostEqual(t["out_start_sec"] - t["in_start_sec"] + 0.107, 169.33, delta=0.005)
+            # B is open at its strike, the bass of A is gone, and until then A was alone.
+            hit = (169.33 - t["out_start_sec"]) / transition_duration_sec(t["bars"], 150, 124, "off")
+            self.assertEqual((at(t["curves"]["vol_b"], hit), at(t["curves"]["a_low"], hit)), (1, 0))
+            self.assertEqual((at(t["curves"]["vol_b"], hit - 0.06), at(t["curves"]["a_low"], hit - 0.06)), (0, 0.5))
+        for missing in (a, b):
+            kept = missing.pop("bassHits")
+            self.assertEqual(only("bass_takeover", "club")["resolved_preset"], "fade")
+            missing["bassHits"] = kept
+
+        # Without that strike the drums of B still open the song, and its grid still starts two beats
+        # late. They wait for A to leave, whatever the drop.
+        b["bassHits"], b["beats"] = [], [0.1 + i * 60 / 124 for i in range(400)]
+        for name in ("bass_tease", "muffle_drop"):
+            t = only(name, "club")
+            self.assertEqual(t["resolved_preset"], name)
+            opens = next(p[0] for p in t["curves"]["vol_b"] if p[1] > 0.5)
+            shut = next(m for m in np.arange(0, 1, 0.005) if at(t["curves"]["vol_a"], m) < 0.5)
+            self.assertLess((shut - opens) * transition_duration_sec(t["bars"], 150, 124, "off"), 60 / 124 / 2)
 
     def test_variety_limits_and_repeatability(self):
         a, b = track(0.9), track(0.9, bpm=124)
