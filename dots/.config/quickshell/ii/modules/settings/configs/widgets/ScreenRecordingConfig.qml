@@ -172,7 +172,7 @@ Item {
                 Layout.fillWidth: true
                 visible: Config.options.screenRecord.service === "gpu-screen-recorder" && subPageRoot.gsrChecked && !subPageRoot.gsrAvailable
                 materialIcon: "warning"
-                text: Translation.tr("GPU Screen Recorder is not installed. Install the \"gpu-screen-recorder\" package (e.g. pacman -S gpu-screen-recorder) or the Flatpak \"com.dec05eba.gpu_screen_recorder\" from Flathub.")
+                text: Translation.tr("GPU Screen Recorder is not installed.\n• Fedora: sudo dnf copr enable brycensranch/gpu-screen-recorder-git && sudo dnf install gpu-screen-recorder\n• Arch: sudo pacman -S gpu-screen-recorder\n• Flatpak: flatpak install --system flathub com.dec05eba.gpu_screen_recorder")
             }
 
             NoticeBox {

@@ -1044,7 +1044,7 @@ if [[ -n "$OBS_CMD" ]]; then
     exit 0
 elif [[ "$REC_SERVICE" == "gpu-screen-recorder" ]]; then
     if ! gsr_command; then
-        notify-send "GPU Screen Recorder not found" "Install gpu-screen-recorder or Flatpak com.dec05eba.gpu_screen_recorder." -a 'Recorder' &
+        notify-send "GPU Screen Recorder not found" "Fedora: sudo dnf copr enable brycensranch/gpu-screen-recorder-git && sudo dnf install gpu-screen-recorder | Arch: sudo pacman -S gpu-screen-recorder | Flatpak: com.dec05eba.gpu_screen_recorder" -a 'Recorder' &
         updatestate false
         exit 1
     fi

@@ -7,7 +7,8 @@ repos = [
   "avengemedia/danklinux",
   "deltacopy/darkly",
   "alternateved/eza",
-  "atim/starship"
+  "atim/starship",
+  "brycensranch/gpu-screen-recorder-git"
 ]
 
 # Fedora dependencies list
@@ -180,7 +181,8 @@ packages = [
   "tesseract",
   "tesseract-langpack-eng",
   "tesseract-langpack-chi_sim",
-  "wf-recorder"
+  "wf-recorder",
+  "gpu-screen-recorder"
 ]
 
 # Toolkit
