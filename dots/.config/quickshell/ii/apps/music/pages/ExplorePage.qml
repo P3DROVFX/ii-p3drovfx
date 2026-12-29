@@ -23,6 +23,13 @@ MusicPage {
         params: MusicSources.online ? ({ op: "explore" }) : null
         extract: d => Array.isArray(d) ? d : d?.sections || []
     }
+    // Shares the cache entry with ChartsPage so opening Charts reuses the reply.
+    MusicQuery {
+        id: chartsQuery
+        params: MusicSources.online ? ({ op: "charts" }) : null
+        extract: d => d?.sections || []
+    }
+    readonly property string chartsCountry: chartsQuery.data?.countries?.selected?.text || ""
     model: MusicSources.online && query.ok ? sections : []
     spacing: MusicStyle.gapLarge
 
@@ -56,7 +63,7 @@ MusicPage {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     title: Translation.tr("Charts")
-                    subtitle: Translation.tr("Brazil and Global")
+                    subtitle: Translation.tr("%1 and Global").arg(root.chartsCountry || Translation.tr("My country"))
                     symbol: "trending_up"
                     shape: "Sunny"
                     fill: MusicStyle.colTertiaryContainer
