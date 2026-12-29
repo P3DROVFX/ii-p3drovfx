@@ -193,10 +193,23 @@ MixCollectionPage {
         return grid.rows(root.activeItems);
     }
 
-    model: root.localNoFolders ? [] : root.mixEnabled ? root.rowsModel : root.listTab ? root.activeItems : root.gridRows
-    spacing: root.mixEnabled ? MusicStyle.mixGroupGap : root.listTab ? MusicStyle.listRowGap : 0
+    // The rows and what draws them change together, with the list empty in between. Bound to the
+    // Mix, the delegate changed with rows on screen, in the middle of the bindings that follow a
+    // change of folder or of page, and Qt read rows it had just thrown away: a crash.
+    property bool mixRows: false
+    readonly property var rows: root.localNoFolders ? [] : root.mixRows ? root.rowsModel : root.listTab ? root.activeItems : root.gridRows
+    function takeRows(): void {
+        root.model = [];
+        root.mixRows = root.mixEnabled;
+        root.delegate = root.mixRows ? root.mixRow : libraryCell;
+        root.model = Qt.binding(() => root.rows);
+    }
+    onMixEnabledChanged: if (root.mixRows !== root.mixEnabled) root.takeRows()
+    model: []
+    spacing: root.mixRows ? MusicStyle.mixGroupGap : root.listTab ? MusicStyle.listRowGap : 0
 
     Component.onCompleted: {
+        root.takeRows();
         if (root.pendingY <= 0)
             Qt.callLater(() => root.positionViewAtBeginning());
     }
@@ -209,7 +222,7 @@ MixCollectionPage {
         }
     }
 
-    delegate: root.mixEnabled ? root.mixRow : libraryCell
+    delegate: libraryCell
     Component {
         id: libraryCell
         Loader {

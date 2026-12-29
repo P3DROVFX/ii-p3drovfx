@@ -15,6 +15,8 @@ ApplicationWindow {
     color: "#1c1410"
     property int stage: 0
     property int waited: 0
+    property int swaps: 0
+    property int swapsWithRows: 0
     function check(label, ok) {
         if (!ok) {
             console.error("FAIL " + label);
@@ -54,6 +56,7 @@ ApplicationWindow {
             } else if (win.stage === 1 && MusicMix.available && page && page.count > 0) {
                 win.check("Mix in an open folder", !!pill && pill.visible && pill.width > 0);
                 win.check("files of this folder only", page.count === 2 && !page.mixEnabled);
+                page.delegateChanged.connect(() => { win.swaps++; if (page.count > 0) win.swapsWithRows++; });
                 pill.toggled(true);
                 win.stage++;
             } else if (win.stage === 2 && page.mixEnabled && page.count === 5) {
@@ -98,12 +101,21 @@ ApplicationWindow {
                 win.stage++;
             } else if (win.stage === 8 && ++win.waited > 3) {
                 win.check("the first folder kept its set", page.mixEnabled && page.count === 5 && page.tracks[0].videoId === "mix_t4");
+                // Another page takes the route away from this one while its mixed rows are on screen.
+                MusicNav.go("preferences");
+                win.check("leaves with Mix on", !page.mixEnabled);
+                MusicNav.back();
+                win.waited = 0;
+                win.stage++;
+            } else if (win.stage === 9 && ++win.waited > 6) {
+                win.check("and comes back to it", page.mixEnabled && page.count === 5 && page.tracks[0].videoId === "mix_t4");
                 pill.toggled(false);
                 win.waited = 0;
                 win.stage++;
-            } else if (win.stage === 9 && ++win.waited > 3) {
+            } else if (win.stage === 10 && ++win.waited > 3) {
                 win.check("back to the files", !page.mixEnabled && page.count === 2);
                 page.tab = "albums";
+                win.check("rows only change their looks while the list is empty", win.swaps > 4 && win.swapsWithRows === 0);
                 win.check("no set in other tabs", page.mixPlaylistId === "" && page.raw.length === 0);
                 console.info("ALL PASS");
                 Qt.quit();
