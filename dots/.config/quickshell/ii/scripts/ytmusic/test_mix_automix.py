@@ -168,6 +168,68 @@ class AutoMix(unittest.TestCase):
                 used = {tr[k]["type"] for k in ("fx_a", "fx_b", "fx_a_2", "fx_b_2")}
                 self.assertFalse(used & loud_fx, (tr["resolved_preset"], used))
 
+    def slow_pair(self, silent_intro=0):
+        """Two soft songs around 75 BPM; B may open with some seconds of next to nothing."""
+        def cells(n, level, hit):
+            return dict(lo=[level] * n, mi=[level] * n, hi=[level - 12] * n, hit=[hit] * n, voc=[10] * n)
+        a, b = track(0.3, bpm=76), track(0.3, bpm=74)
+        for meta in (a, b):
+            beat = 60 / meta["bpm"]
+            meta.update(beats=[i * beat for i in range(int(180 / beat))])
+            meta["downbeats"] = meta["beats"][::4]
+        a["edges"] = dict(step=0.25, outro=dict(start=114, **cells(256, -16, 8)))
+        quiet, body = cells(silent_intro * 4, -48, 0), cells(160 - silent_intro * 4, -16, 8)
+        b["edges"] = dict(step=0.25, intro=dict(start=0, **{k: quiet[k] + body[k] for k in body}))
+        return a, b
+
+    def test_slow_songs_get_time_to_change_places(self):
+        a, b = self.slow_pair()
+        for style in MIX_STYLES:
+            for i in range(12):
+                tr = compute_auto_transition(f"s{i}", "t", a, b, style=style)
+                seconds = transition_duration_sec(tr["bars"], 76, 74, tr["beatmatch_mode"])
+                self.assertGreater(seconds, 5, tr["resolved_preset"])
+                self.assertLess(seconds, 33)
+
+    def test_a_silent_intro_is_covered_by_the_song_before(self):
+        a, b = self.slow_pair(silent_intro=9)
+        for i in range(8):
+            tr = compute_auto_transition(f"s{i}", "t", a, b, style="smooth")
+            seconds = transition_duration_sec(tr["bars"], 76, 74, tr["beatmatch_mode"])
+            self.assertGreater(seconds, 9, tr["resolved_preset"])
+            self.assertLessEqual(tr["in_start_sec"], 0)
+            for second in range(1, 8):
+                self.assertGreater(evaluate_transition(tr, second / seconds)["gainA"], 0.6, tr["resolved_preset"])
+
+    def test_beats_that_wander_are_not_locked(self):
+        a, b = self.slow_pair()
+        for style in MIX_STYLES:
+            modes = {compute_auto_transition(f"s{i}", "t", a, b, style=style)["beatmatch_mode"] for i in range(12)}
+            self.assertIn("ramp", modes)
+        rng = np.random.default_rng(4)
+        a["beats"] = np.cumsum(60 / 76 * (1 + 0.14 * rng.standard_normal(len(a["beats"])))).tolist()
+        for style in MIX_STYLES:
+            for i in range(12):
+                self.assertEqual(compute_auto_transition(f"s{i}", "t", a, b, style=style)["beatmatch_mode"], "off")
+
+    def test_fast_songs_get_dj_moves(self):
+        from mix_planner import _craft
+        a, b = track(0.9, bpm=128), track(0.9, bpm=132)
+        for style in ("club", "wild"):
+            moves = [compute_auto_transition(str(i), "b", a, b, style=style)["resolved_preset"] for i in range(40)]
+            self.assertGreater(sum(_craft(m) >= 0.25 for m in moves), 32, moves)
+
+    def test_a_bare_voice_is_in_front_from_its_first_word(self):
+        a, b = self.slow_pair()
+        edge = b["edges"]["intro"]
+        cells = 48
+        for key, value in (("voc", 85), ("hit", 0), ("lo", -60)):
+            edge[key] = [value] * cells + list(edge[key][cells:])
+        tr = compute_auto_transition("a", "b", a, b, style="smooth")
+        points = tr["curves"]["vol_b"]
+        self.assertEqual(tr["resolved_preset"], "voice_first", tr["resolved_preset"])
+        self.assertGreaterEqual(max(y for t, y, *_ in points if t <= 0.1), 0.9)
+
     def test_variety_limits_and_repeatability(self):
         a, b = track(0.9), track(0.9, bpm=124)
         b["downbeats"] = [1.1 + x for x in b["downbeats"]]

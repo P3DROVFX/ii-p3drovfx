@@ -92,7 +92,24 @@ upgrades older rows in the background and keeps manual BPM corrections.
   same move, because `autoPlans` announces what will play.
 - The overlap is at most 16 s, and at most 12 s (or 10% of A) of the ending can
   be left out. Drums that stop and come back are a break, not the end.
-- Smooth uses only blends, reverbs and the reversed swell. Moves in `HARD` never
+- `ease` (0 to 1) says how much time a pair has: slow or soft at both edges. It adds up to
+  10 s of overlap (more under a whispered intro), charges for hurrying, forgives a little of
+  the songs' own fades and lets keys be matched without locked beats. `drift`, `bridge`,
+  `trail` and `melt` live on `soft`, the part of it that comes from the songs and not from a
+  whispered intro.
+- `_arrives` finds when a quiet intro turns into the song and `_variant(name, attack, turn)`
+  moves the middle of a free move there, so A holds until B is really present.
+- `CRAFT` and `_craft` are the other side: when a pair is not calm, moves that work the desk
+  (muffle, thinning, a cut bass, effects, loops) are preferred to plain blends, a little in
+  Smooth and clearly in Club and Wild. `muffle_out`, `muffle_drop`, `bass_tease`, `door_open`
+  and `bass_trade` exist for this. `SEASON` changes the effect behind `muffle_out` per pair.
+- `_sung` finds a B that opens with a bare voice. `voice_first` puts that voice in front from
+  its first word and keeps A muffled under it. Without drums the analyzer cannot tell a voice
+  from a pad, so a pad may get the same treatment.
+- Beats are locked only if both grids stay within `GRID_SLIP` of a constant tempo for four
+  bars, which is what the engine assumes. Live drummers and guessed grids get free moves.
+- Bars are still counted in four beats. The analyzer does not know 3/4 or 6/8.
+- Smooth uses only blends, reverbs, held chords, echoes and the reversed swell. Moves in `HARD` never
   join two calm songs. To add a move, write its macro in `mix_presets.py`, then
   its line in `RECIPES` and its liking in `_fits`.
 - Songs still on an older analysis use their bar profiles, and unknown ones a

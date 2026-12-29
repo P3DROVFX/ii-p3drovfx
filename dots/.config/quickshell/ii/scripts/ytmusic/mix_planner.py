@@ -31,15 +31,20 @@ from mix_presets import (
 STEP = 0.25
 POINTS = 48
 MAX_OVERLAP_SEC = 16.0
+CALM_OVERLAP_SEC = 10.0     # what two calm songs may add to it
 MAX_CUT_SEC = 12.0
 SYNC_GAP = 0.095
+ARRIVED = 0.3               # power of a song that is there, against its own body
+GRID_SLIP = 0.10            # beats the grid may wander within four bars and still be locked
 LOST = 0.55                 # a second of music thrown away against a second of silence
 LOUD = np.array([0.5, 1.0, 1.6])[:, None]      # rough loudness weight of bass, mids and highs
 CENTERS = np.array([90.0, 800.0, 5000.0])[:, None]
 
 # How much a move asks for itself against the seconds of harm it causes, and how much luck counts.
 FIT_WEIGHT = {"smooth": 1.8, "club": 2.6, "wild": 3.2}
-LUCK = {"smooth": 0.9, "club": 1.4, "wild": 1.8}
+LUCK = {"smooth": 0.9, "club": 1.8, "wild": 2.3}
+# How much a move that works the desk (muffle, bass, effects) is worth when the songs are not calm.
+CRAFT = {"smooth": 0.4, "club": 1.1, "wild": 1.5}
 WET = {"smooth": 0.55, "club": 0.85, "wild": 1.0}
 
 # name: (bars to try, needs the beats locked, where B drops or None for a blend, styles)
@@ -63,8 +68,17 @@ RECIPES: dict[str, tuple[tuple[int, ...], bool, float | None, str]] = {
     "wash_out":      ((1, 2, 4), False, None, "scw"),
     "freeze_out":    ((2, 4), False, None, "scw"),
     "dissolve":      ((2, 4), False, None, "scw"),
-    "melt":          ((2, 4, 8), False, None, "scw"),
-    "afterglow":     ((2, 4, 8), False, None, "scw"),
+    "melt":          ((2, 4, 8, 16), False, None, "scw"),
+    "afterglow":     ((2, 4, 8, 16), False, None, "scw"),
+    "muffle_out":    ((2, 4, 8, 16), False, None, "scw"),
+    "muffle_drop":   ((2, 4), False, 0.9, "cw"),
+    "bass_tease":    ((2, 4), False, 0.9, "cw"),
+    "door_open":     ((4, 8), True, None, "scw"),
+    "bass_trade":    ((4,), True, None, "cw"),
+    "voice_first":   ((2, 4, 8, 16), False, None, "scw"),
+    "drift":         ((2, 4, 8, 16), False, None, "scw"),
+    "bridge":        ((2, 4), False, None, "scw"),
+    "trail":         ((2, 4), False, None, "scw"),
     "fade":          ((1, 2, 4), False, None, "scw"),
     "slam":          ((1,), False, None, "cw"),
     "echo_drop":     ((2,), False, 0.5, "cw"),
@@ -79,7 +93,13 @@ RECIPES: dict[str, tuple[tuple[int, ...], bool, float | None, str]] = {
 
 # How much of A keeps sounding in the tail of the effect after its fader has closed.
 RINGS = {"wash_out": 0.6, "freeze_out": 0.7, "dissolve": 0.6, "melt": 0.5, "echo_out": 0.3, "dub_out": 0.5,
-         "echo_drop": 0.4, "impact_drop": 0.3, "swell_in": 0.4, "loop_out": 0.2, "afterglow": 0.4}
+         "echo_drop": 0.4, "impact_drop": 0.3, "swell_in": 0.4, "loop_out": 0.2, "afterglow": 0.4,
+         "muffle_drop": 0.8, "bass_tease": 0.8, "bridge": 1.0, "trail": 0.6}
+
+
+# What can trail behind a muffled song.
+SEASON = (("echo_34_out_end", [[0, 0], [0.4, 0], [0.8, 0.6], [1, 0.7]]), ("phaser", [[0, 0], [0.3, 0.7], [0.9, 0.9], [1, 0]]),
+          ("dub_echo", [[0, 0], [0.35, 0.3], [0.7, 0.7], [0.9, 0.3], [1, 0]]))
 
 
 # Moves with drums, noise or a machine in them have no place between two calm songs.
@@ -107,6 +127,8 @@ class Edge:
         body = np.sort(self.loud)[-max(4, len(self.loud) // 2):]
         self.body = float(np.median(body)) + 1e-9
         self.body_low = float(np.median(np.sort(self.low)[-max(4, len(self.low) // 2):])) + 1e-9
+        # A voice is followed at a level where a band would only be a murmur.
+        self.murmur = np.clip(1 + _db(self.loud / self.body) / 36, 0, 1)
         self.presence = np.clip(1 + _db(self.loud / self.body) / 16, 0, 1)
 
     def at(self, times: np.ndarray, name: str) -> np.ndarray:
@@ -154,6 +176,41 @@ def _edge(meta: dict[str, Any], incoming: bool, cue: float, end: float) -> Edge 
     return Edge(start, low * 0.05, mid * 0.04, high * 0.002, hit, voice)
 
 
+def _slip(meta: dict[str, Any], start: float, stop: float) -> float:
+    """How far the beats wander from a constant tempo within four bars, in beats.
+
+    The engine counts on a constant tempo, so a live drummer or a grid that was guessed
+    drifts out of step however close the two tempos are."""
+    beats = np.array(meta.get("beats") or [], dtype=float)
+    if not beats.size:
+        return 0.0
+    beats = beats[(beats >= start) & (beats <= stop)]
+    if len(beats) < 17:
+        return 1.0
+    steps = np.arange(17)
+    windows = np.stack([beats[i:i + 17] for i in range(0, len(beats) - 16, 4)]) - steps * 60 / max(40, float(meta["bpm"]))
+    error = np.abs(windows - np.median(windows, axis=1, keepdims=True))
+    return float(np.median(np.percentile(error, 80, axis=1))) * float(meta["bpm"]) / 60
+
+
+def _arrives(edge: Edge, cue: float) -> float:
+    """Seconds from the cue until B is really there. Many slow songs open almost in silence."""
+    there = edge.mean(cue + np.arange(0, 22, STEP), 1.5, "loud") > ARRIVED * edge.body
+    return float(np.argmax(there)) * STEP if there.any() else 0.0
+
+
+def _leaves(edge: Edge, end: float) -> float:
+    """Length of the fade the song itself ends with."""
+    there = edge.mean(end - 1.5 - np.arange(0, 24, STEP), 1.5, "loud") > ARRIVED * edge.body
+    return float(np.argmax(there)) * STEP if there.any() else 0.0
+
+
+def _calm(edge: Edge, start: float, seconds: float, bpm: float) -> float:
+    """0 for a driving end, 1 for a soft or slow one. A slow beat counts, but less than no beat."""
+    still = clamp(1 - float(edge.mean(start, seconds, "hit")) / 0.35) * (1 - 0.5 * clamp((bpm - 108) / 20))
+    return 1 - (1 - still) * (1 - 0.8 * clamp((118 - bpm) / 35))
+
+
 # ── The curves on paper ─────────────────────────────────────────────────────
 
 def _sample(points, interp: str, p: np.ndarray) -> np.ndarray:
@@ -190,8 +247,8 @@ P = (np.arange(POINTS) + 0.5) / POINTS
 
 
 @lru_cache(maxsize=256)
-def _macro_gains(name: str, handover: float) -> tuple[np.ndarray, np.ndarray]:
-    curves = _macro(name)["curves"] if handover < 0 else _shaped(name, handover)["curves"]
+def _macro_gains(name: str, handover: float, turn: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    curves = _variant(name, handover, turn)["curves"]
     return _band_gain(curves, "a", P), _band_gain(curves, "b", P)
 
 
@@ -204,6 +261,29 @@ def _shaped(name: str, attack: float) -> dict[str, Any]:
                   vol_b=[[0, 0], [attack * 0.5, 0.75], [attack, 1], [1, 1]], vol_interp="smooth",
                   a_low=[[0, 0.5], [attack, 0], [1, 0]], b_low=[[0, 0], [attack, 0.5], [1, 0.5]],
                   b_mid=[[0, 0.5], [1, 0.5]], filter_b=[[0, 0.5], [1, 0.5]])
+    built.update(volume_preset="custom", eq_preset="custom", filter_preset="custom")
+    return built
+
+
+@lru_cache(maxsize=512)
+def _variant(name: str, attack: float, turn: float) -> dict[str, Any]:
+    """The macro, starting at once if B must be heard, or with its middle moved to `turn`."""
+    if attack >= 0:
+        return _shaped(name, attack)
+    if turn == 0.5:
+        return _macro(name)
+    built = copy.deepcopy(_macro(name))
+    curves = built["curves"]
+    for key, points in curves.items():
+        if key == "vol_interp":
+            continue
+        if key.startswith("vol") and curves["vol_interp"] == "cosine":
+            # Three points of a cosine cannot be bent: draw it.
+            points = [[t, float(_sample(points, "cosine", np.array([t]))[0])] for t in np.linspace(0, 1, 9)]
+        curves[key] = [[round(q[0] * 2 * turn if q[0] <= 0.5 else turn + (q[0] - 0.5) * 2 * (1 - turn), 4),
+                        round(q[1], 4), *q[2:]] for q in points]
+    if curves["vol_interp"] == "cosine":
+        curves["vol_interp"] = "linear"
     built.update(volume_preset="custom", eq_preset="custom", filter_preset="custom")
     return built
 
@@ -253,8 +333,18 @@ def _fits(c: dict[str, Any]) -> dict[str, Any]:
         "wash_out": c["level_a"] * (0.45 + 0.55 * np.maximum(tonal, settle)) * (1 - 0.4 * c["hit_b"]) * 0.62 * apart,
         "freeze_out": c["level_a"] * tonal * (1 - 0.4 * c["voice_a"]) * keys * 1.15,
         "dissolve": c["level_a"] * (0.4 + 0.6 * settle) * (1 - 0.5 * c["hit_b"]) * 0.85,
-        "melt": calm * keys * (0.4 + 0.6 * settle) * 1.2,
+        "melt": c["soft"] * keys * (0.4 + 0.6 * settle) * 1.1,
         "afterglow": calm * (0.6 + 0.3 * keys),
+        # Long moves for songs that have time. `soft` says how much this pair has.
+        "drift": c["soft"] * (0.45 + 0.55 * keys) * (0.6 + 0.4 * calm),
+        "voice_first": c["sung"] * keys * (1 - 0.4 * c["voice_a"]) * 1.6,
+        "bridge": c["soft"] * tonal * c["level_a"] * (1 - 0.5 * c["voice_a"]) * (0.3 + 0.7 * keys) * 1.4,
+        "trail": c["soft"] * c["level_a"] * (0.45 + 0.55 * alive) * 0.75,
+        "muffle_out": c["level_a"] * (0.5 + 0.5 * np.maximum(c["hit_a"], c["hit_b"])) * (1 - 0.6 * c["soft"]) * 0.42,
+        "muffle_drop": apart * c["level_a"] * opening * (0.5 + 0.5 * strike) * (1 - c["soft"]) * 0.95,
+        "bass_tease": apart * c["level_a"] * c["bass_a"] * opening * (0.4 + 0.6 * c["bass_b"]) * (1 - c["soft"]) * 1.7,
+        "door_open": drums * loud * held * 1.0,
+        "bass_trade": drums * basses * held * (1 - 0.5 * c["voice_a"]) * 1.35,
         "fade": 0.10 + 0.25 * calm * (1 - loud),
         "slam": apart * drop * 0.6,
         "echo_drop": apart * drop * (0.7 + 0.3 * far) * 0.9,
@@ -269,13 +359,36 @@ def _fits(c: dict[str, Any]) -> dict[str, Any]:
     return {name: fit if name == "fade" else np.maximum(fit, 0) ** 0.7 for name, fit in fits.items()}
 
 
+@lru_cache(maxsize=128)
+def _craft(name: str) -> float:
+    """How much of a DJ's hands is in a move: closed or opened filters, a bass that is cut, effects, loops."""
+    built = _macro(name)
+    curves = built["curves"]
+
+    def reach(key):
+        return max(abs(q[1] - 0.5) for q in curves[key])
+
+    muffle = max(0.5 - min(q[1] for q in curves[f"filter_{d}"]) for d in "ab") > 0.2
+    sweep = max(reach("filter_a"), reach("filter_b")) > 0.14
+    cut = min(min(q[1] for q in curves[f"{d}_low"]) for d in "ab") < 0.1
+    kinds = {built[slot]["type"] for slot in ("fx_a", "fx_b", "fx_a_2", "fx_b_2")}
+    played = bool(kinds - {"none"} - {k for k in kinds if k.startswith("reverb")})
+    return min(1.0, 0.3 * muffle + 0.2 * sweep + 0.25 * cut + 0.4 * played + 0.3 * bool(built["loop_a_beats"] or built["loop_b_beats"]))
+
+
 def _luck(from_id: str, to_id: str, name: str) -> float:
     return zlib.crc32(f"{from_id}>{to_id}:{name}".encode()) / 0xFFFFFFFF
 
 
 # ── The search ──────────────────────────────────────────────────────────────
 
-def _harm(a: Edge, b: Edge, gains, starts, seconds_a, seconds_b, seconds, delay, cue, end, synced, clash, loop, rings):
+def _sung(edge: Edge, cue: float) -> float:
+    """How much a song opens with a bare voice, 0 to 1. Without drums `voice` never goes above 0.45."""
+    voice, hit = edge.mean(cue, 5.0, "voice"), edge.mean(cue, 5.0, "hit")
+    return clamp((float(voice) - 0.32) / 0.08) * clamp(1 - float(hit) / 0.25)
+
+
+def _harm(a: Edge, b: Edge, gains, starts, seconds_a, seconds_b, seconds, delay, cue, end, synced, clash, loop, rings, ease=0.0, bed=1.0):
     """Seconds of trouble for every start at once."""
     gain_a, gain_b = gains
     dt = seconds / POINTS
@@ -288,7 +401,10 @@ def _harm(a: Edge, b: Edge, gains, starts, seconds_a, seconds_b, seconds, delay,
     total = ((pow_a + pow_b) * LOUD).sum(axis=1)
     floor, ceiling = min(a.body, b.body), max(a.body, b.body)
     low_floor = min(a.body_low, b.body_low)
-    hole = np.clip((_db(floor / np.maximum(total, 1e-9)) - 1.5) / 10, 0, 1.2).sum(axis=1) * dt
+    # A song that fades by itself is not a hole. Between calm songs only what the mix takes away counts.
+    own = np.maximum(a.at(time_a, "loud"), b.at(time_b, "loud") * b_on)
+    level = floor ** (1 - 0.3 * ease) * np.minimum(floor, np.maximum(own, floor * 1e-3)) ** (0.3 * ease)
+    hole = np.clip((_db(level / np.maximum(total, 1e-9)) - 1.5 - ease) / 10, 0, 1.2).sum(axis=1) * dt
     low = pow_a[:, 0] + pow_b[0]
     thin = np.clip((_db(low_floor / np.maximum(low, 1e-9)) - 4) / 12, 0, 1).sum(axis=1) * dt
     crowd = np.clip((_db(total / ceiling) - 2) / 4, 0, 1.5).sum(axis=1) * dt
@@ -299,13 +415,23 @@ def _harm(a: Edge, b: Edge, gains, starts, seconds_a, seconds_b, seconds, delay,
     voice_a, voice_b = a.at(time_a, "voice"), b.at(time_b, "voice")
     hit_a, hit_b = a.at(time_a, "hit"), b.at(time_b, "hit")
     both = heard_a * there_a * heard_b * there_b
-    voices = (both * voice_a * voice_b).sum(axis=1) * dt
+    voices = (heard_a * heard_b * a.at(time_a, "murmur") * b.at(time_b, "murmur") * voice_a * voice_b).sum(axis=1) * dt
     drums = (both * hit_a * hit_b).sum(axis=1) * dt
     notes = (both * np.sqrt((1 - 0.8 * hit_a) * (1 - 0.8 * hit_b))).sum(axis=1) * dt
     lost = (1 - heard_a) * there_a * (0.35 + 0.5 * voice_a + 0.35 * hit_a)
     lost = lost.sum(axis=1) * seconds_a / POINTS * (1 - 0.5 * rings)
+    # Calm songs need time to change places. Count the seconds in which both are really there.
+    # What rings on after A is half of being there.
+    shared = np.where(heard_a > 0.3, 1.0, 0.5 * rings * (along > 0.3 * seconds_a))[heard_b > 0.3].sum() * dt
+    hurry = 3.0 * ease * max(0.0, 1 - shared / (4 + 4 * ease))
     hole, thin = hole * (1 - 0.5 * rings), thin * (1 - 0.3 * rings)
-    hidden = (np.where(b_on, 1 - heard_b, 0) * there_b * (0.25 + 1.1 * voice_b)).sum() * seconds_b / POINTS
+    # A song that opens with nothing but a voice: its first words must not come up slowly from under A.
+    sung = _sung(b, cue)
+    words = np.maximum(there_b, sung * voice_b * b.at(time_b, "murmur"))
+    hidden = (np.where(b_on, 1 - heard_b, 0) * words * (0.25 + (1.1 + 2 * sung) * voice_b)).sum() * seconds_b / POINTS
+    # `bed` is below 1 for the move that keeps A muffled under the voice on purpose.
+    voices, lost = voices * bed, lost * (0.5 + 0.5 * bed)
+    under = bed * sung * (heard_a * there_a * (b_on * voice_b)).sum(axis=1) * dt
 
     # The rest of A that is never played, and the level before and after the overlap.
     grid = np.arange(starts.min(), end, STEP)
@@ -325,9 +451,12 @@ def _harm(a: Edge, b: Edge, gains, starts, seconds_a, seconds_b, seconds, delay,
     still = np.arange(cue + max(0.0, seconds_b - delay), cue + 20, STEP)
     alone = 0.5 * gap(b, still).sum()
 
-    return (1.5 * hole + waited + alone + 0.45 * thin + 0.5 * crowd
-            + (0.7 if synced else 1.3) * mud + 1.6 * voices + (0.08 if synced else 1.5) * drums
-            + 0.7 * clash * notes + LOST * lost + 0.45 * hidden)
+    waited, alone, lost = waited * (1 - 0.5 * ease), alone * (1 - 0.6 * ease), lost * (1 - 0.35 * ease)
+    # A quiet intro is music, but next to nothing after a song sounds like the player stopped.
+    alone = alone + 1.0 * (b.at(still, "loud") < 0.03 * floor).sum() * STEP
+    return (hurry + 1.5 * hole + waited + alone + 0.45 * thin + 0.5 * crowd
+            + (0.7 if synced else 1.3) * mud + (1.6 + 1.6 * ease) * voices + (0.08 if synced else 1.5) * drums
+            + (0.7 + 0.5 * ease) * clash * notes + LOST * lost + 0.45 * hidden + 0.35 * under)
 
 
 def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: str | None = None,
@@ -345,8 +474,8 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
     distance = camelot_distance(a.get("camelot"), b.get("camelot"))
     grid_a, grid_b = a.get("downbeats") or [], b.get("downbeats") or []
 
-    def result(name, bars, start, built=None, mode="off", in_cue=cue, **metrics):
-        shift, left = key_match(a, b) if mode != "off" else (0, distance)
+    def result(name, bars, start, built=None, mode="off", in_cue=cue, tuned=False, **metrics):
+        shift, left = key_match(a, b) if mode != "off" or tuned else (0, distance)
         built = built or copy.deepcopy(_macro(name))
         return dict(name=name, bars=bars, start=max(0.0, start), cue=in_cue, mode=mode, shift=shift, built=built,
                     metrics={"bpm_diff_pct": round(gap, 4), "camelot_dist": left, "energy_a": 0.5, "energy_b": 0.5,
@@ -361,11 +490,19 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
         return result("fade", 1, end - bar)
 
     pulse_b = edge_b.mean(cue, 8.0, "hit")
-    lockable = gap <= SYNC_GAP and bool(grid_a and grid_b)
+    lockable = (gap <= SYNC_GAP and bool(grid_a and grid_b)
+                and max(_slip(a, end - 48, end), _slip(b, cue, cue + 32)) < GRID_SLIP)
+    ease = math.sqrt(_calm(edge_a, end - 24, 24, bpm_a) * _calm(edge_b, cue, 12, bpm_b))
+    arrival = _arrives(edge_b, cue)
+    # A whispered intro gives time too, whatever A is: nothing in it can get in the way.
+    soft = clamp((ease - 0.3) / 0.5)
+    ease = max(soft, 0.4 * clamp((arrival - 3) / 7))
     pickup = max(0.0, (grid_b[bisect_left(grid_b, cue - 0.05)] - cue)) if grid_b and bisect_left(grid_b, cue - 0.05) < len(grid_b) else 0.0
     pickup = pickup if pickup < 1.2 * 240 / max(40, bpm_b) else 0.0
-    limit = min(MAX_CUT_SEC, 0.10 * end)
-    budget = min(MAX_OVERLAP_SEC, 0.35 * end, 0.35 * (dur_b - cue))
+    # The fade of A may be left out on top of that: B can take over before it.
+    limit = min(MAX_CUT_SEC, 0.10 * end) + min(_leaves(edge_a, end), 0.12 * end) * (1 if ease > 0 or arrival > 1 else 0)
+    # A whisper of an intro under A is not two songs at once: it does not count as overlap.
+    budget = min(MAX_OVERLAP_SEC + CALM_OVERLAP_SEC * ease + min(9.0, 0.7 * arrival) * (ease > 0), 0.35 * end, 0.35 * (dur_b - cue))
     sections = [x["time"] for x in a.get("phraseBoundaries") or [] if isinstance(x, dict) and "time" in x]
 
     @lru_cache(maxsize=None)
@@ -384,7 +521,7 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
     voice_b = float(np.max(edge_b.mean(cue + np.array([0.0, 1.5]), 2.0, "voice")))
     fresh = dict(hit_b=float(edge_b.mean(cue, 2 * bar, "hit")), level_b=level_b, voice_b=voice_b,
                  bass_b=float(np.clip(edge_b.mean(cue, 2 * bar, "low") / edge_b.body_low, 0, 1)),
-                 gap=gap, bpm=bpm_a, distance=distance)
+                 gap=gap, bpm=bpm_a, distance=distance, soft=soft, sung=_sung(edge_b, cue))
 
     fit_cache: dict[tuple, dict[str, Any]] = {}
 
@@ -399,7 +536,7 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
                 fresh, stays_a=np.maximum(edge_a.mean(moments, 2 * bar, "hit"), returns), hit_a=edge_a.mean(back, 2 * bar, "hit"), level_a=edge_a.mean(back, 2 * bar, "presence"),
                 voice_a=edge_a.mean(back, 2 * bar, "voice"), bass_a=np.clip(power[0] / edge_a.body_low, 0, 1),
                 bright_a=np.clip((_db(power[2] / np.maximum(1e-9, power[1])) + 20) / 14, 0, 1))
-            fit_cache[key] = {**_fits(here), "hit_a": here["hit_a"]}
+            fit_cache[key] = {**_fits(here), "hit_a": here["hit_a"], "voice_a": here["voice_a"]}
         return fit_cache[key]
 
     best = None
@@ -409,13 +546,15 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
         # Lock the beats of a free move too when the tempos allow it. Drops keep A as it is.
         mode = "ramp" if lockable and drop is None and name not in ("fade", "slam") else "off"
         synced = mode == "ramp"
-        shift, left = key_match(a, b) if synced else (0, distance)
-        clash = {0: 0.0, 1: 0.1, 2: 0.3}.get(left, 1.0)
         for bars in lengths:
             seconds = transition_duration_sec(bars, bpm_a, bpm_b, mode)
             seconds_a = bars * bar
             if bars > 1 and max(seconds, seconds_a) > budget:
                 continue
+            # A long overlap without drums is all harmony, so its keys are matched too.
+            tuned = synced or (drop is None and ease > 0.3 and seconds >= 5)
+            shift, left = key_match(a, b) if tuned else (0, distance)
+            clash = {0: 0.0, 1: 0.1, 2: 0.3}.get(left, 1.0)
             seconds_b = seconds_a * bpm_a / matched_bpm if synced else seconds
             if drop is None:
                 delay, offset = 0.0, pickup * (matched_bpm / bpm_a if synced else 1.0)
@@ -425,11 +564,17 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
             offset = offset if synced or drop is not None or pulse_b > 0.2 else 0.0
             starts = exits(round(seconds_a, 4), round(offset, 4))
             quick = drop is None and not synced and voice_b > 0.45 and name in ("fade", "slam", "echo_out", "wash_out", "dub_out")
-            for attack in ((round(min(0.3, 0.45 / seconds), 3), -1.0) if quick else (-1.0,)):
-                gains = _macro_gains(name, attack)
+            shapes = [(-1.0, 0.5)]
+            if quick:
+                shapes.append((round(min(0.3, 0.45 / seconds), 3), 0.5))
+            if drop is None and not locked and 0.25 * seconds < arrival < 0.78 * seconds:
+                # A holds until B is there, and leaves after it.
+                shapes += [(-1.0, round(clamp(arrival / seconds + late, 0.5, 0.88), 3)) for late in (0.08, 0.18)]
+            for attack, turn in shapes:
+                gains = _macro_gains(name, attack, turn)
                 loop = _macro(name)["loop_a_beats"] * bar / 4
-                harm = _harm(edge_a, edge_b, gains, starts, seconds_a, seconds_b, seconds, delay, cue, end, synced, clash, loop, RINGS.get(name, 0))
-                middle = starts + (0.5 if drop is None else drop) * seconds_a
+                harm = _harm(edge_a, edge_b, gains, starts, seconds_a, seconds_b, seconds, delay, cue, end, synced, clash, loop, RINGS.get(name, 0), ease, 0.3 if name == "voice_first" else 1.0)
+                middle = starts + (turn if drop is None else drop) * seconds_a
                 fits = fits_at(middle)
                 fit = np.broadcast_to(fits[name], starts.shape)
                 if name in HARD:
@@ -439,27 +584,35 @@ def plan(from_id: str, to_id: str, a: dict[str, Any], b: dict[str, Any], style: 
                 if sections:
                     into = middle - np.array([max([s for s in sections if s <= m + 0.2], default=0.0) for m in middle])
                     phrase = 0.12 * (np.abs(into / bar / 4 - np.round(into / bar / 4)) > 0.08)
+                # In a calm song that place is where the voice rests.
+                phrase = phrase + 0.5 * ease * fits["voice_a"]
                 # Two grooves running together are the point of a mix, not only a lack of trouble.
                 together = 0.7 * np.minimum(fits["hit_a"], fresh["hit_b"]) if locked and synced else 0.0
                 score = (harm + phrase - together + 25 * abs(gap) * synced * 0.06 + 0.1 * abs(shift)
-                         + 8 * np.maximum(0, 0.15 - fit) - FIT_WEIGHT[taste] * fit - LUCK[taste] * _luck(from_id, to_id, name))
+                         + 8 * np.maximum(0, 0.15 - fit) - FIT_WEIGHT[taste] * fit - (1 - soft) * CRAFT[taste] * _craft(name) - LUCK[taste] * _luck(from_id, to_id, name))
                 k = int(np.argmin(score))
                 if explain is not None:
                     explain.append((float(score[k]), name, bars, round(float(starts[k]), 2), round(float(harm[k]), 2), round(float(fit[k]), 2)))
                 if best is None or score[k] < best[0]:
-                    best = (float(score[k]), name, bars, float(starts[k]), mode, attack, seconds, delay, drop, middle[k])
+                    best = (float(score[k]), name, bars, float(starts[k]), mode, attack, seconds, delay, drop, middle[k], tuned, turn)
 
-    _, name, bars, start, mode, attack, seconds, delay, drop, middle = best
-    built = copy.deepcopy(_macro(name) if attack < 0 else _shaped(name, attack))
+    _, name, bars, start, mode, attack, seconds, delay, drop, middle, tuned, turn = best
+    built = copy.deepcopy(_variant(name, attack, turn))
     if drop is not None and pickup:
         # B starts early by its pickup, so its first beat still lands on the drop.
         opens = clamp(delay / seconds - 0.01, 0.0, 0.98)
         built["curves"].update(vol_b=[[0, 0], [opens, 0], [min(1.0, opens + 0.01), 1], [1, 1]])
         built["volume_preset"] = "custom"
     level_a = float(edge_a.mean(middle - 2 * bar, 2 * bar, "presence"))
+    if name == "muffle_out" and taste != "smooth" and soft < 0.5:
+        # The same dive never sounds twice the same: what trails behind it depends on the pair.
+        kind, points = SEASON[int(_luck(from_id, to_id, "season") * len(SEASON)) % len(SEASON)]
+        turned = [[round(t * 2 * turn if t <= 0.5 else turn + (t - 0.5) * 2 * (1 - turn), 4), y] for t, y in points]
+        built["fx_a"] = {"type": kind, "subdivision": 0.75}
+        built["curves"]["fx_a"] = turned
     _shape(built, name, WET[taste], level_a, edge_b, fresh, cue, seconds)
     voices = float(edge_a.mean(start, seconds, "voice") * edge_b.mean(cue, max(1.0, seconds - delay), "voice")) if drop is None else 0.0
-    return result(name, bars, start, built, mode, cue - delay if delay else cue,
+    return result(name, bars, start, built, mode, cue - delay if delay else cue, tuned,
                   energy_a=round(level_a, 3), energy_b=round(level_b, 3), vocal_clash=round(voices, 3))
 
 
