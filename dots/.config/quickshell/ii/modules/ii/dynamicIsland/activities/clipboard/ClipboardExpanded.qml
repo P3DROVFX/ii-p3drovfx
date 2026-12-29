@@ -275,6 +275,15 @@ Item {
                     height: root.headHeight
                     radius: Appearance.rounding.large
                     color: Appearance.colors.colSurfaceContainerHighest
+                    // Until the picture is there, and when it cannot be read at all.
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        visible: !picture.ready
+                        text: "photo"
+                        fill: 1
+                        iconSize: 38
+                        color: Appearance.colors.colOnSurfaceVariant
+                    }
                     // Its shorter side fills the tile; the rest is cut.
                     CliphistImage {
                         id: picture
