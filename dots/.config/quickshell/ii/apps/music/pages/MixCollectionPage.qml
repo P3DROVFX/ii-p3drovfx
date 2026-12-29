@@ -4,7 +4,8 @@ import qs.services
 import qs.music
 import "../MusicMixLogic.js" as MixLogic
 
-// Both source and YouTube collections use the same ordered rows, drag targets and editor.
+// Source and YouTube collections, and the folders of the library, use the same ordered rows,
+// drag targets and editor.
 MusicPage {
     id: root
     property string title
@@ -21,7 +22,7 @@ MusicPage {
     signal removeRequested(var track)
     property bool album: false
     readonly property string collectionId: args.id || ""
-    readonly property string mixPlaylistId: !root.album ? (root.collectionId || "") : ""
+    property string mixPlaylistId: !root.album ? (root.collectionId || "") : ""
     readonly property bool mixEnabled: root.mixPlaylistId.length > 0 && MusicMix.isMixEnabled(root.mixPlaylistId)
     readonly property var progress: root.mixPlaylistId.length > 0 ? MusicMix.analysis.progressOf(root.mixPlaylistId) : null
     readonly property bool isAnalyzing: {
@@ -76,12 +77,17 @@ MusicPage {
         MusicMix.setMixEnabled(root.mixPlaylistId, true, root.raw);
     }
 
-    onMixPlaylistIdChanged: if (root.mixPlaylistId) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
-    onRawChanged: if (root.mixPlaylistId && root.raw.length > 0) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw)
+    // Later: another folder changes both, and one would arrive with the songs of the other.
+    function loadMix() {
+        if (root.mixPlaylistId) MusicMix.ensurePlaylistLoaded(root.mixPlaylistId, root.raw);
+    }
+    onMixPlaylistIdChanged: Qt.callLater(root.loadMix)
+    onRawChanged: if (root.raw.length > 0) Qt.callLater(root.loadMix)
 
     spacing: root.mixEnabled ? MusicStyle.mixGroupGap : MusicStyle.listRowGap
 
-    delegate: Column {
+    delegate: root.mixRow
+    readonly property Component mixRow: Column {
         id: rowWrap
         readonly property var modelData: root.rowData[index] ?? ({})
         readonly property var nextTrack: (index + 1 < root.raw.length) ? root.tracks[index + 1] : null

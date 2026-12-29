@@ -11,6 +11,12 @@ function normalizePath(p) {
     return s;
 }
 
+// A folder as a set to mix; the prefix tells its source, like every other id.
+function folderSetId(sourceId, path) {
+    const clean = normalizePath(path);
+    return clean ? String(sourceId || "local") + ":folder:" + clean : "";
+}
+
 function basename(p) {
     const clean = normalizePath(p);
     if (!clean) return "";

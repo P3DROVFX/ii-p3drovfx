@@ -1488,7 +1488,7 @@ Singleton {
         const slots = [], rows = [];
         for (let i = 0; i < queueModel.count; ++i) {
             const row = queueModel.get(i);
-            if (row.sourceId !== pid || (row.sourcePage !== "playlist" && row.sourcePage !== "liked")
+            if (row.sourceId !== pid || !["playlist", "liked", "folder"].includes(row.sourcePage)
                 || root._placed[row.uid] || root._autoRows[row.uid] || root.recommendationUids[row.uid]) continue;
             slots.push(i);
             rows.push({ videoId: row.videoId, index: i });
@@ -1519,6 +1519,8 @@ Singleton {
             if (root.shuffled || root._placed[uid]) return false;
             if (root._autoRows[uid] || root.recommendationUids[uid]) return true;
             if (row.sourcePage === "playlist" || row.sourcePage === "liked") return false;
+            // The page of a folder has an order of its own only with its Mix on.
+            if (row.sourcePage === "folder" && MusicMix.isMixEnabled(row.sourceId)) return false;
             return MusicStore.mixOrder && !state.orderByHand;
         };
         if (root.currentIndex < 0) return;

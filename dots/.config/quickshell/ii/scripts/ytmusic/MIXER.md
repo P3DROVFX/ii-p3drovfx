@@ -67,8 +67,10 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
   order on the page. `syncPlaylistOrder()` preserves the active UID, shuffled
   queues and manually placed rows, and waits for a running transition to end.
 - `MixCollectionPage` supplies the shared playlist delegate and editor to
-  `PlaylistPage` and `SourceCollectionView`. Unavailable source entries remain
-  removable below the playable set.
+  `PlaylistPage`, `SourceCollectionView` and an open folder of `SourceLibraryView`.
+  Unavailable source entries remain removable below the playable set.
+- A folder is the set `<source>:folder:<path>` with the songs of its subfolders, and its rows in
+  the queue have `sourcePage` "folder". `MusicNav.go("folder", {id})` opens it.
 - `MusicStore.mixAlways` makes Mix a mode, like shuffle: `wantsMix` takes over whatever
   plays, even a single song. The Mix button in Now Playing and in the queue is this
   switch. Turning Mix off in one playlist only marks that playlist (`mixOff`).

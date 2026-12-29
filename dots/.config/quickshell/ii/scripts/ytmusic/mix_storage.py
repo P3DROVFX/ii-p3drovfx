@@ -6,6 +6,7 @@ Saves each mixed playlist atomically to:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,9 @@ _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 def safe_playlist_filename(playlist_id: str) -> str:
     cleaned = _SAFE_ID_RE.sub("_", str(playlist_id or "default")).strip("._")
+    if ":folder:" in str(playlist_id):
+        # Paths are long and in any alphabet: cut and cleaned, two folders would share a file.
+        return cleaned[:80] + "-" + hashlib.sha1(str(playlist_id).encode("utf-8", "surrogatepass")).hexdigest()[:16] + ".json"
     return (cleaned[:120] or "default") + ".json"
 
 

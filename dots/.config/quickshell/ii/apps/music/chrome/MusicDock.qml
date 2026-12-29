@@ -33,7 +33,7 @@ ColumnLayout {
         const id = String(cur.sourceId || "").trim();
         const label = root.sourceText;
         if (!id || !label) return null;
-        if (page !== "album" && page !== "playlist" && page !== "artist") return null;
+        if (!["album", "playlist", "artist", "folder"].includes(page)) return null;
         return { page: page, id: id, title: label };
     }
     readonly property string actionSourceLabel: root.sourceDiffers && root.playingSourceLabel.length > 0

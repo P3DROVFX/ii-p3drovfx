@@ -45,6 +45,7 @@ ListView {
     onListRowsChanged: syncRows()
     onRowsKeyChanged: syncRows()
     ListModel { id: rowModel }
+    readonly property ListModel rowsModel: rowModel
     model: rowModel
 
     function checkMore() {

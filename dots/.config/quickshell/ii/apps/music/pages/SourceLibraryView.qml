@@ -8,7 +8,8 @@ import "SourceHelpers.js" as SH
 
 // Library view for Local and Server sources, matching 07 · Biblioteca — Pastas (Local).
 // Tabs: songs, playlists, albums, artists, folders (server only when tracks have folder paths).
-MusicPage {
+// An open folder can be mixed: the set is what "Play folder" plays, with its subfolders.
+MixCollectionPage {
     id: root
     readonly property string srcId: MusicSources.current
     readonly property var allTracks: {
@@ -125,6 +126,25 @@ MusicPage {
     }
 
     readonly property var playableFolderTracks: root.folderRecursiveTracks.filter(t => MusicSources.isTrackPlayable(t))
+    readonly property string folderName: root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name
+    readonly property string folderSetId: root.foldersTab ? SH.folderSetId(root.srcId, root.currentFolder) : ""
+
+    sourceCollection: true
+    title: root.folderName
+    mixPlaylistId: root.folderSetId
+    raw: root.folderSetId ? root.playableFolderTracks : []
+    tracks: root.mixEnabled ? MusicMix.orderedTracks(root.mixPlaylistId, root.raw) : []
+    listRows: root.tracks
+    rowsKey: root.mixPlaylistId
+    onPlayFromIndex: idx => root.playFolder(root.tracks, idx)
+
+    function playFolder(list, index) {
+        if (list.length === 0) return;
+        if (root.mixEnabled)
+            MusicPlayer.playMixedCollection(root.mixPlaylistId, list, index, root.folderName, "folder", null);
+        else
+            MusicPlayer.playCollection(list, index, root.folderName, root.folderSetId ? "folder" : "", root.folderSetId);
+    }
 
     function playableTracksOf(list) {
         return (list || []).filter(t => MusicSources.isTrackPlayable(t));
@@ -173,8 +193,8 @@ MusicPage {
         return grid.rows(root.activeItems);
     }
 
-    model: root.localNoFolders ? [] : root.listTab ? root.activeItems : root.gridRows
-    spacing: root.listTab ? MusicStyle.listRowGap : 0
+    model: root.localNoFolders ? [] : root.mixEnabled ? root.rowsModel : root.listTab ? root.activeItems : root.gridRows
+    spacing: root.mixEnabled ? MusicStyle.mixGroupGap : root.listTab ? MusicStyle.listRowGap : 0
 
     Component.onCompleted: {
         if (root.pendingY <= 0)
@@ -189,49 +209,55 @@ MusicPage {
         }
     }
 
-    delegate: Loader {
-        id: cell
-        required property var modelData
-        required property int index
-        width: root.width
-        sourceComponent: root.listTab ? trackRow : cardRow
-        Component {
-            id: trackRow
-            MusicTrackRow {
-                item: cell.modelData
-                itemIndex: cell.index
-                count: root.activeItems.length
-                numbered: root.foldersTab
-                showCover: true
-                showAlbum: true
-                badge: cell.modelData?.localCopy ? Translation.tr("Local") : ""
-                metaText: root.foldersTab ? String(cell.modelData?.format || "") : ""
-                titleBadge: root.foldersTab ? root.trackWarningBadge(cell.modelData) : ""
-                onActivated: {
-                    const playIdx = root.playableIndexFor(root.activeItems, cell.index);
-                    if (playIdx < 0) {
-                        MusicStore.toast(
-                            cell.modelData?.available === false
-                                ? Translation.tr("This song is not available")
-                                : Translation.tr("Unavailable while offline"),
-                            "cloud_off", "info", "", null
-                        );
-                        return;
+    delegate: root.mixEnabled ? root.mixRow : libraryCell
+    Component {
+        id: libraryCell
+        Loader {
+            id: cell
+            required property var modelData
+            required property int index
+            width: root.width
+            sourceComponent: root.listTab ? trackRow : cardRow
+            Component {
+                id: trackRow
+                MusicTrackRow {
+                    item: cell.modelData
+                    itemIndex: cell.index
+                    count: root.activeItems.length
+                    numbered: root.foldersTab
+                    showCover: true
+                    showAlbum: true
+                    badge: cell.modelData?.localCopy ? Translation.tr("Local") : ""
+                    metaText: root.foldersTab ? String(cell.modelData?.format || "") : ""
+                    titleBadge: root.foldersTab ? root.trackWarningBadge(cell.modelData) : ""
+                    onActivated: {
+                        const playIdx = root.playableIndexFor(root.activeItems, cell.index);
+                        if (playIdx < 0) {
+                            MusicStore.toast(
+                                cell.modelData?.available === false
+                                    ? Translation.tr("This song is not available")
+                                    : Translation.tr("Unavailable while offline"),
+                                "cloud_off", "info", "", null
+                            );
+                            return;
+                        }
+                        if (root.foldersTab)
+                            root.playFolder(root.playableTracksOf(root.activeItems), playIdx);
+                        else
+                            MusicPlayer.playCollection(root.playableTracksOf(root.activeItems), playIdx, MusicSources.name);
                     }
-                    const srcName = root.foldersTab && root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name;
-                    MusicPlayer.playCollection(root.playableTracksOf(root.activeItems), playIdx, srcName);
                 }
             }
-        }
-        Component {
-            id: cardRow
-            MusicCardRow {
-                items: cell.modelData.items
-                offset: cell.modelData.offset
-                leadingNew: !!cell.modelData.leadingNew
-                list: root.activeItems
-                cardWidth: grid.cellWidth
-                sourceName: MusicSources.name
+            Component {
+                id: cardRow
+                MusicCardRow {
+                    items: cell.modelData.items
+                    offset: cell.modelData.offset
+                    leadingNew: !!cell.modelData.leadingNew
+                    list: root.activeItems
+                    cardWidth: grid.cellWidth
+                    sourceName: MusicSources.name
+                }
             }
         }
     }
@@ -431,10 +457,14 @@ MusicPage {
                     isEnabled: root.playableFolderTracks.length > 0
                     size: MusicStyle.buttonHeightSmall
                     label: Translation.tr("Play folder")
-                    onClicked: {
-                        if (root.playableFolderTracks.length === 0) return;
-                        MusicPlayer.playCollection(root.playableFolderTracks, 0, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name);
-                    }
+                    onClicked: root.playFolder(root.mixEnabled ? root.tracks : root.playableFolderTracks, 0)
+                }
+                MixPlaylistPill {
+                    visible: MusicMix.enabled && root.folderSetId.length > 0 && (root.raw.length > 1 || root.mixEnabled)
+                    height: MusicStyle.buttonHeightSmall
+                    compact: true
+                    checked: root.mixEnabled
+                    onToggled: root.toggleMixState()
                 }
                 MusicIconButton {
                     visible: root.folderRecursiveTracks.length > 1
@@ -445,10 +475,11 @@ MusicPage {
                     size: MusicStyle.buttonHeightSmall
                     onClicked: {
                         if (root.playableFolderTracks.length <= 1) return;
-                        MusicPlayer.playShuffled(root.playableFolderTracks, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name);
+                        MusicPlayer.playShuffled(root.playableFolderTracks, root.folderName, root.folderSetId ? "folder" : "", root.folderSetId);
                     }
                 }
                 MusicIconButton {
+                    visible: !root.mixEnabled
                     symbol: "view_list"
                     label: Translation.tr("List view")
                     kind: root.folderViewMode === "list" ? "filled" : "tonal"
@@ -456,12 +487,35 @@ MusicPage {
                     onClicked: root.folderViewMode = "list"
                 }
                 MusicIconButton {
+                    visible: !root.mixEnabled
                     symbol: "grid_view"
                     label: Translation.tr("Grid view")
                     kind: root.folderViewMode === "grid" ? "filled" : "tonal"
                     size: MusicStyle.buttonHeightSmall
                     onClicked: root.folderViewMode = "grid"
                 }
+            }
+
+            MixStatusBanners {
+                id: mixBanners
+                width: parent.width
+                visible: root.folderSetId.length > 0 && (root.mixEnabled || root.mixWantedUnavailable)
+                playlistId: root.mixPlaylistId
+                tracks: root.raw
+                own: false
+                mixWanted: root.mixEnabled || root.mixWantedUnavailable
+                showDepsCard: !MusicMix.available && (root.mixEnabled || root.mixWantedUnavailable)
+                showNeed2: root.mixEnabled && MusicMix.available && root.raw.length < 2
+                onMixerReady: root.mixerBecameReady()
+            }
+
+            MixToolbar {
+                width: parent.width
+                visible: root.mixEnabled && MusicMix.available && root.raw.length >= 2 && !root.isAnalyzing && !mixBanners.analysisShown
+                playlistId: root.mixPlaylistId
+                playlistTitle: root.folderName
+                tracks: root.raw
+                compact: root.width < 680
             }
 
             // Subfolders section
@@ -585,9 +639,12 @@ MusicPage {
 
             MusicSectionHead {
                 width: parent.width
-                visible: root.folderTracks.length > 0
-                title: Translation.tr("Files in this folder")
+                visible: root.mixEnabled ? root.raw.length > 0 : root.folderTracks.length > 0
+                title: root.mixEnabled ? Translation.tr("Songs") : Translation.tr("Files in this folder")
                 subtitle: {
+                    // With the songs of the subfolders.
+                    if (root.mixEnabled)
+                        return root.raw.length === 1 ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(root.raw.length);
                     const base = root.folderTracks.length === 1
                         ? Translation.tr("1 file")
                         : Translation.tr("%1 files").arg(root.folderTracks.length);
@@ -615,7 +672,7 @@ MusicPage {
         // Empty state for empty tabs (not folders when subfolders exist)
         MusicEmptyState {
             width: parent.width
-            visible: !root.localNoFolders && !MusicSources.loading && root.activeItems.length === 0
+            visible: !root.localNoFolders && !MusicSources.loading && !root.mixEnabled && root.activeItems.length === 0
                 && !(root.foldersTab && root.subfolders.length > 0)
                 && !(MusicSources.isServer && MusicSources.currentOffline && !MusicSources.hasCatalogCache)
             kind: "empty"

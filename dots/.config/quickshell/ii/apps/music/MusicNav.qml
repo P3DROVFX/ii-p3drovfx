@@ -65,7 +65,7 @@ Singleton {
         const page = String(item.sourcePage || "").trim();
         const rawId = String(item.sourceId || "").trim();
         const label = String(item.source || "").trim();
-        if ((page === "album" || page === "playlist" || page === "artist")
+        if (["album", "playlist", "artist", "folder"].includes(page)
             && rawId && root.idBelongsToSource(rawId, kind)) {
             return { page: page, id: rawId, title: label };
         }
@@ -228,6 +228,11 @@ Singleton {
     }
 
     function go(page: string, args): void {
+        if (page === "folder") {
+            const id = String(args?.id || "");
+            root.go("library", { tab: "folders", folder: id.slice(id.indexOf(":folder:") + 8) });
+            return;
+        }
         root.resolveSeq++;
         const nextArgs = args ?? ({});
         if (sameRoute(root.current, page, nextArgs)) return;

@@ -114,13 +114,7 @@ Item {
                     enabled: root.np?.canOpenOrigin ?? false
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        const target = MusicNav.sourceTargetOf(root.np?.cur);
-                        if (target) {
-                            MusicStore.nowPlayingOpen = false;
-                            MusicNav.go(target.page, target.params || {});
-                        }
-                    }
+                    onClicked: MusicNav.openPlayingSource(root.np?.cur)
                 }
             }
 
