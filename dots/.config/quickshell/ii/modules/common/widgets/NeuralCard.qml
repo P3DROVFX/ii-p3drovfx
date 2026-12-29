@@ -24,11 +24,13 @@ NeuralGroup {
 
     // Makes the background itself a button.
     property bool interactive: false
+    property bool requireReleaseInside: false
     property string accessibleName: ""
     signal clicked()
 
     property real radius: Appearance.rounding.verylarge
     // Room beside the card before an ancestor clips it.
+    property alias paintMargin: artwork.margin
     property alias sideFade: artwork.sideFade
     property color colSurface: defaultSurface
     readonly property color defaultSurface: Appearance.m3colors.darkmode
@@ -185,6 +187,7 @@ NeuralGroup {
             enabled: !neuralCard.busy && !neuralCard.sweeping
             opacity: 1
             Accessible.name: neuralCard.accessibleName
+            requireReleaseInside: neuralCard.requireReleaseInside
             interactionScale: 1
             animationsEnabled: !Appearance.reducedMotion
             buttonRadius: neuralCard.radius

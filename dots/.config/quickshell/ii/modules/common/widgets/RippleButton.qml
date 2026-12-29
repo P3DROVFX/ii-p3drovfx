@@ -41,6 +41,8 @@ Button {
     property var pressedAction
     property var positionChangedAction
     property var canceledAction
+    // Opt in for controls where dragging off the button cancels the command.
+    property bool requireReleaseInside: false
 
     property bool useDynamicRadius: false
 
@@ -280,6 +282,11 @@ Button {
             // Fade first: an action that closes the page destroys this button
             if (root.rippleEnabled && root.animationsEnabled)
                 root.fadeRipple();
+            if (root.requireReleaseInside && !root.contains(Qt.point(event.x, event.y))) {
+                if (root.canceledAction)
+                    root.canceledAction(event);
+                return;
+            }
             if (longPressTimer.fired) {
                 // Run the alt action on release, not when the timer fires. Opening a dialog
                 // while the finger is still down put its scrim under that finger, and the
@@ -425,8 +432,6 @@ Button {
                     opacity: 0
                     visible: root.animationsEnabled && ripple.rippling
                     readonly property bool rippling: opacity > 0 && width > 0 && height > 0
-                    property real implicitWidth: 0
-                    property real implicitHeight: 0
                     Behavior on opacity {
                         enabled: root.animationsEnabled
                         animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)

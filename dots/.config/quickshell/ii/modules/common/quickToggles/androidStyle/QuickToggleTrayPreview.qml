@@ -23,6 +23,15 @@ AndroidWidgetTileBase {
 
     /** Icon and name per widget type; a type not listed falls back to a generic one. */
     readonly property var meta: ({
+        neuralClockWidget: { icon: "schedule", label: Translation.tr("Neural Clock") },
+        neuralMediaWidget: { icon: "album", label: Translation.tr("Neural Media") },
+        neuralWeatherWidget: { icon: "partly_cloudy_day", label: Translation.tr("Neural Weather") },
+        neuralTimerWidget: { icon: "timer", label: Translation.tr("Neural Timer") },
+        neuralPomodoroWidget: { icon: "filter_vintage", label: Translation.tr("Neural Pomodoro") },
+        neuralResourcesWidget: { icon: "data_usage", label: Translation.tr("Neural Resources") },
+        neuralSportsWidget: { icon: "scoreboard", label: Translation.tr("Neural Sports") },
+        neuralCalendarWidget: { icon: "date_range", label: Translation.tr("Neural Calendar") },
+        neuralCountdownWidget: { icon: "hourglass_top", label: Translation.tr("Neural Countdown") },
         mediaWidget: { icon: "music_note", label: Translation.tr("Media") },
         mediaCircleWidget: { icon: "album", label: Translation.tr("Media Circle") },
         expressiveMediaWidget: { icon: "graphic_eq", label: Translation.tr("Expressive Media") },

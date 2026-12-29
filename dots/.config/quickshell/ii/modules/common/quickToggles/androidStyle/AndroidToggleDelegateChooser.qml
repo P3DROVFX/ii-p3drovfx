@@ -6,6 +6,7 @@ import QtQuick
 import qs.modules.common.quickToggles.androidStyle.battery
 import qs.modules.common.quickToggles.androidStyle.calendar
 import qs.modules.common.quickToggles.androidStyle.media
+import qs.modules.common.quickToggles.androidStyle.neural
 import qs.modules.common.quickToggles.androidStyle.resources
 import qs.modules.common.quickToggles.androidStyle.sports
 import qs.modules.common.quickToggles.androidStyle.weather
@@ -115,6 +116,15 @@ Loader {
         "systemSounds": { file: "AndroidSystemSoundsToggle.qml" },
         "soundcoreAnc": { file: "AndroidSoundcoreAncToggle.qml" },
         "localSend": { file: "AndroidLocalSendToggle.qml", menu: "openLocalSendDialog" },
+        "neuralClockWidget": { file: "neural/AndroidNeuralClockToggle.qml" },
+        "neuralMediaWidget": { file: "neural/AndroidNeuralMediaToggle.qml" },
+        "neuralWeatherWidget": { file: "neural/AndroidNeuralWeatherToggle.qml" },
+        "neuralTimerWidget": { file: "neural/AndroidNeuralTimerToggle.qml" },
+        "neuralPomodoroWidget": { file: "neural/AndroidNeuralPomodoroToggle.qml" },
+        "neuralResourcesWidget": { file: "neural/AndroidNeuralResourcesToggle.qml" },
+        "neuralSportsWidget": { file: "neural/AndroidNeuralSportsToggle.qml" },
+        "neuralCalendarWidget": { file: "neural/AndroidNeuralCalendarToggle.qml" },
+        "neuralCountdownWidget": { file: "neural/AndroidNeuralCountdownToggle.qml" },
         "mediaWidget": { file: "AndroidMediaWidgetToggle.qml" },
         "mediaCircleWidget": { file: "media/AndroidMediaCircleToggle.qml" },
         "expressiveMediaWidget": { file: "media/AndroidExpressiveMediaToggle.qml" },

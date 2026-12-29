@@ -219,9 +219,9 @@ var TOGGLE_TYPES = {
         families: ["island", "tablet", "ii"]
     },
     fullTasksWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
-    fullTimerWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
-    fullCountdownWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
-    fullPomodoroWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
+    fullTimerWidget: { kind: "fullDashboardWidget", variantGroup: "timer", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
+    fullCountdownWidget: { kind: "fullDashboardWidget", variantGroup: "countdown", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
+    fullPomodoroWidget: { kind: "fullDashboardWidget", variantGroup: "pomodoro", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
     fullNotesWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
     fullRemindersWidget: { kind: "fullDashboardWidget", defaultSize: [2, 2], allowedSizes: [[2, 2], [2, 4], [4, 2]], families: ["island", "tablet", "ii"] },
 
@@ -273,6 +273,18 @@ var TOGGLE_TYPES = {
     weatherCircle: { kind: "widget", variantGroup: "weather", defaultSize: [2, 2], maxHeight: 8, families: ["island", "tablet", "ii"] },
     weatherTypography: { kind: "widget", variantGroup: "weather", defaultSize: [2, 2], maxHeight: 8, families: ["island", "tablet", "ii"] },
     weatherForecast: { kind: "widget", variantGroup: "weather", defaultSize: [2, 2], maxHeight: 8, families: ["island", "tablet", "ii"] },
+
+    // Neural Expressive. Keep the existing designs first in each tray group.
+    // All nine reflow continuously from 1x1 up to the full width of the panel.
+    neuralClockWidget: { kind: "widget", variantGroup: "clock", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralMediaWidget: { kind: "widget", variantGroup: "media", defaultSize: [3, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralWeatherWidget: { kind: "widget", variantGroup: "weather", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralTimerWidget: { kind: "widget", variantGroup: "timer", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralPomodoroWidget: { kind: "widget", variantGroup: "pomodoro", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralResourcesWidget: { kind: "widget", variantGroup: "resources", defaultSize: [3, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralSportsWidget: { kind: "widget", variantGroup: "sports", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
+    neuralCalendarWidget: { kind: "widget", variantGroup: "calendar", defaultSize: [3, 3], maxHeight: 8, families: ["island", "ii"] },
+    neuralCountdownWidget: { kind: "widget", variantGroup: "countdown", defaultSize: [2, 2], maxHeight: 8, families: ["island", "ii"] },
 
     // The Dynamic Island dashboard's own toolbar (edit, reload, settings, session). It is
     // the only way into that grid's edit mode, so it is permanent: it can be moved and

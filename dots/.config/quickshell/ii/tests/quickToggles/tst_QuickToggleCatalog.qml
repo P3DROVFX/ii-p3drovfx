@@ -28,11 +28,11 @@ TestCase {
     }
 
     function test_calendar_designs_share_one_variant_group() {
-        // One entry in the tray, five designs behind its arrows: the complete dashboard
+        // One entry in the tray, six designs behind its arrows: the complete dashboard
         // calendar, the ported desktop date, the ported month grid, the ported list of the
-        // next three days, and the month card that grows into one.
+        // next three days, the month card and the interactive Neural week.
         const designs = ["fullCalendarWidget", "calendarMinimalWidget", "calendarMonthGridWidget",
-            "calendarUpcomingWidget", "calendarMonthAgendaWidget"];
+            "calendarUpcomingWidget", "calendarMonthAgendaWidget", "neuralCalendarWidget"];
         for (let index = 0; index < designs.length; index++) {
             compare(Catalog.variantGroup(designs[index]), "calendar", designs[index] + " is in the group");
             verify(Catalog.availableForFamily(designs[index], "island"), designs[index] + " is on the island");
@@ -74,6 +74,30 @@ TestCase {
         // the edit controller refuses to shrink a grid below what its tiles need, so the
         // tile is never placed at it.
         compare(Catalog.normalizeSize("calendarMonthGridWidget", 4, 3, 2), [2, 1]);
+    }
+
+    function test_neural_designs_are_free_form_dashboard_variants() {
+        const names = ["Clock", "Media", "Weather", "Timer", "Pomodoro", "Resources", "Sports", "Calendar", "Countdown"];
+        for (const name of names) {
+            const type = "neural" + name + "Widget";
+            const group = name.toLowerCase();
+            compare(Catalog.variantGroup(type), group);
+            const variants = Catalog.variantsOf(group);
+            verify(variants.indexOf(type) > 0, type + " leaves the original design first");
+            verify(Catalog.usesTrayPreview(type));
+            verify(Catalog.availableForFamily(type, "island"));
+            verify(Catalog.availableForFamily(type, "ii"));
+            verify(!Catalog.availableForFamily(type, "tablet"));
+            compare(Catalog.category(type), "widgets");
+            for (let w = 1; w <= 8; ++w) {
+                for (let h = 1; h <= 8; ++h) {
+                    verify(Catalog.isSizeAllowed(type, w, h, 8));
+                    compare(Catalog.normalizeSize(type, w, h, 8), [w, h]);
+                }
+            }
+            compare(Catalog.normalizeSize(type, 7, 9, 4), [4, 8]);
+            compare(Catalog.normalizeSize(type, 0, 0, 4), [1, 1]);
+        }
     }
 
     function test_slider_vertical_and_horizontal_sizes() {
