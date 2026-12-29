@@ -82,8 +82,9 @@ UtilityTile {
             + (tile.showClock ? tile.clockWidth : 0) + Math.max(0, count - 1) * tile.gap;
     }
 
-    // The click is the dashboard's: hovering the tile has no panel to prepare.
-    warmsPanel: false
+    // Warm the tray popup whenever the tray button is shown, so clicking it
+    // opens on an already-mapped surface instead of hitting Hyprland's fadePopups.
+    warmsPanel: tile.showTray
     panelTitle: Translation.tr("System tray")
     panelSubtitle: tile.trayItems.length === 1 ? Translation.tr("1 app") : Translation.tr("%1 apps").arg(tile.trayItems.length)
     panelSymbol: "apps"

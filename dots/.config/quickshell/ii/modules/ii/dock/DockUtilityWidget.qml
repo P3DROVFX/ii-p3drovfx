@@ -112,7 +112,8 @@ Item {
     function warmPanel(pointerInside) {
         if (!root.hasPanel)
             return;
-        const warms = pointerInside && (root.tile?.warmsPanel ?? true);
+        const inside = pointerInside || panelWarmHover.hovered;
+        const warms = inside && (root.tile?.warmsPanel ?? true);
         if (!panelLoaderHost.item) {
             if (!warms)
                 return;
@@ -122,11 +123,16 @@ Item {
         }
         if (warms)
             panelLoaderHost.item.warm();
-        else if (!pointerInside)
+        else if (!inside)
             panelLoaderHost.item.cool();
     }
     property bool _panelWarmOnly: false
-    onHoveredChanged: root.warmPanel(root.hovered)
+    // HoverHandler stays true across child MouseAreas (e.g. DashboardTile's
+    // tray arrow or FavoritesTile's site buttons), where `interaction.containsMouse` drops.
+    HoverHandler {
+        id: panelWarmHover
+        onHoveredChanged: root.warmPanel(hovered)
+    }
 
     function openWidgetMenu() {
         if (widgetMenuLoader.item) {
