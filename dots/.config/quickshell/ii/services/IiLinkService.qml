@@ -116,6 +116,8 @@ Singleton {
         if (!root.pcMediaEnabled) {
             root._clearPcLyricsWatchers();
             root._pcQueueWatchers = ({});
+            root._pcMixDev = "";
+            root._pcMixPending = null;
         }
     }
     readonly property bool lookEnabled: root.opts?.look?.enable ?? true
@@ -777,7 +779,7 @@ Singleton {
         .concat(root.voiceEnabled ? ["voice"] : [])
         .concat(root.perfEnabled ? ["perf"] : [])
         .concat(root.mediaEnabled ? ["media"] : [])
-        .concat(root.pcMediaEnabled ? ["pcMedia", "pcLyrics", "pcQueue"] : [])
+        .concat(root.pcMediaEnabled ? ["pcMedia", "pcLyrics", "pcQueue", "pcMix"] : [])
         .concat(root.filesEnabled ? ["files"] : [])
         .concat(root.galleryEnabled ? ["gallery"] : [])
         .concat(root.touchpadEnabled ? ["touchpad"] : [])
@@ -3249,7 +3251,9 @@ Singleton {
             // The page being played (browsers, YouTube…): lets the phone continue it.
             url: root.playerUrl(p),
             // This player shares its queue: the phone may ask for it (`pcQueue`).
-            queue: root._pcQueuePath !== ""
+            queue: root._pcQueuePath !== "",
+            // ii-music has its DJ mixer enabled: the phone can open the Transition Editor (`pcMix`).
+            mix: Boolean(p.metadata?.["ii:mix"])
         };
     }
 
@@ -3682,12 +3686,15 @@ Singleton {
     property var _pcQueue: null
     property var _pcQueueCovers: ({})
     property Socket _pcQueueSocket: null
+    /// Device currently running a remote DJ mixer session, if any.
+    property string _pcMixDev: ""
+    property var _pcMixPending: null
 
     on_PcQueueAfterChanged: root._askPcQueue()
     on_PcQueuePathChanged: root._dropPcQueue()
 
     Variants {
-        model: root._pcQueueAfter >= 0 && root._pcQueuePath !== "" ? [root._pcQueuePath] : []
+        model: (root._pcQueueAfter >= 0 || root._pcMixDev !== "") && root._pcQueuePath !== "" ? [root._pcQueuePath] : []
         Socket {
             id: pcQueueSocket
             required property string modelData
@@ -3700,6 +3707,11 @@ Singleton {
                 if (pcQueueSocket.connected) {
                     root._pcQueueSocket = pcQueueSocket;
                     root._askPcQueue();
+                    if (root._pcMixPending) {
+                        const p = root._pcMixPending;
+                        root._pcMixPending = null;
+                        root._tellPcQueue(p);
+                    }
                 } else if (root._pcQueueSocket === pcQueueSocket) {
                     root._pcQueueSocket = null;
                     root._dropPcQueue();
@@ -3737,6 +3749,15 @@ Singleton {
         } catch (e) {
             return;
         }
+        if (q?.mixEvent) {
+            if (root._pcMixDev !== "" && root._isLive(root._pcMixDev)) {
+                const ev = Object.assign({ t: "pcMix" }, q);
+                ev.event = String(q.mixEvent);
+                delete ev.mixEvent;
+                root.sendTo(root._pcMixDev, ev);
+            }
+            return;
+        }
         if (!Array.isArray(q?.rows))
             return;
         const covers = ({});
@@ -3745,20 +3766,62 @@ Singleton {
             const art = cover !== "" ? Qt.md5(cover) : "";
             if (art !== "")
                 covers[art] = cover;
-            return { id: String(r.id ?? ""), title: String(r.title ?? ""), artist: String(r.artist ?? ""), length: Number(r.length ?? 0), art: art };
+            const row = { id: String(r.id ?? ""), title: String(r.title ?? ""), artist: String(r.artist ?? ""), length: Number(r.length ?? 0), art: art };
+            if (r.tr)
+                row.tr = r.tr;
+            return row;
         });
         root._pcQueueCovers = covers;
-        root._pcQueue = { t: "pcQueue", on: true, index: q.index, total: q.total, start: q.start, more: q.more === true, items: items };
+        root._pcQueue = {
+            t: "pcQueue",
+            on: true,
+            index: q.index,
+            total: q.total,
+            start: q.start,
+            more: q.more === true,
+            mix: q.mix === true,
+            playlistId: String(q.playlistId ?? ""),
+            items: items
+        };
         Object.keys(root._pcQueueWatchers).forEach(root._sendPcQueue);
     }
 
     function _releasePcQueueDev(dev): void {
+        if (root._pcMixDev === dev) {
+            root._pcMixDev = "";
+            root._pcMixPending = null;
+            root._tellPcQueue({ op: "mixClose" });
+        }
         if (root._pcQueueWatchers[dev] === undefined)
             return;
         const next = Object.assign({}, root._pcQueueWatchers);
         delete next[dev];
         root._pcQueueWatchers = next;
         root._pcQueueArtJobs = root._pcQueueArtJobs.filter(j => j.dev !== dev);
+    }
+
+    /// Remote DJ Transition Editor commands forwarded to ii-music's queue socket.
+    function _runPcMix(dev, arg): string {
+        if (root._pcQueuePath === "")
+            return "not_found";
+        const a = String(arg?.a ?? "");
+        const map = { open: "mixOpen", auto: "mixAuto", preview: "mixPreview", save: "mixSave", bpm: "mixBpm", close: "mixClose" };
+        const op = map[a];
+        if (!op)
+            return "bad_arg";
+        if (op === "mixClose") {
+            if (root._pcMixDev === dev)
+                root._pcMixDev = "";
+            root._pcMixPending = null;
+            root._tellPcQueue({ op: "mixClose" });
+            return "";
+        }
+        root._pcMixDev = dev;
+        const msg = Object.assign({}, arg, { op: op });
+        delete msg.a;
+        if (!root._tellPcQueue(msg))
+            root._pcMixPending = msg;
+        return "";
     }
 
     /// The queue on the phone: {a: "watch", on, after} | {a: "select", id} | {a: "art", keys}.
@@ -5991,6 +6054,8 @@ Singleton {
                 why = root.pcMediaEnabled ? root._runPcLyrics(dev, m.arg) : "disabled";
             else if (action === "pcQueue")
                 why = root.pcMediaEnabled ? root._runPcQueue(dev, m.arg) : "disabled";
+            else if (action === "pcMix")
+                why = root.pcMediaEnabled ? root._runPcMix(dev, m.arg) : "disabled";
             else if (action === "clip")
                 why = !root.clipEnabled ? "disabled" : (GlobalStates.screenLocked ? "locked" : root._clipFromPhone(dev, m.arg));
             else if (action === "clipPull") {
@@ -6850,6 +6915,8 @@ Singleton {
             root.pairing = null;
             root._clearPcLyricsWatchers();
             root._pcQueueWatchers = ({});
+            root._pcMixDev = "";
+            root._pcMixPending = null;
             IiWebService.onHelperExited();
             if (root._restartPending) {
                 root._restartPending = false;

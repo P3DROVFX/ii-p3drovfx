@@ -110,6 +110,7 @@ Singleton {
         loopStatus: root.loopStatusOf(MusicPlayer.repeatMode),
         shuffle: Boolean(MusicPlayer.shuffled),
         queue: queueLink.address,
+        mix: Boolean(MusicMix.enabled && MusicMix.available),
         external: available && connected && !paused && !prefs.lastfm && !failed
     })
     onSnapshotChanged: Qt.callLater(publish)

@@ -96,6 +96,8 @@ class Player(service.Object):
             # own runtime folder, so the queue itself never goes on the bus.
             if data.get("queue"):
                 meta["ii:queue"] = data["queue"]
+            if data.get("mix"):
+                meta["ii:mix"] = True
         pos = round(data["position"] * 1000)
         jumped = active and meta == self.props["Metadata"] and abs(self.position() - pos) > 1500000
         # Loading is over: clients that counted from the metadata start counting now.
