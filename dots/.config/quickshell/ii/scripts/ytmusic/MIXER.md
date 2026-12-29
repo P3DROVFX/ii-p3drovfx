@@ -48,7 +48,8 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 - `AudioCache.prefetch` takes a priority: 0 to 2 for the songs about to play, up to
   5 for the rest of the queue ahead, 10 for long lists (one at a time). A long playlist
   keeps 60 songs waiting at once, the next joining as each is done, and `drop_batches` cancels
-  the rest of the list left behind.
+  the rest of the list left behind. A file over 20 minutes (`MAX_SONG_SEC`) is not analysed: it is
+  a set, not a song, and the analysis holds the whole file in memory. It plays with a plain fade.
 - `mix_cache.pin(path)` / `unpin(path)` count who holds a file open. `StreamDeckSource`
   does it for deck A, deck B and the preview, and `_evict_lru` skips what is pinned. `.part`
   files go when the process that wrote them is gone or after five quiet minutes.

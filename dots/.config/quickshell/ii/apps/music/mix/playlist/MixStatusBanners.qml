@@ -40,7 +40,9 @@ ColumnLayout {
         for (let i = 0; i < list.length; i++) {
             const t = list[i];
             const vid = String(t?.videoId || "");
-            if (vid && MusicMix.analysis.errorOf(vid).length > 0) out.push(t);
+            // A set of an hour is left out on purpose: trying again would not help.
+            const error = vid ? MusicMix.analysis.errorOf(vid) : "";
+            if (error && error !== "too_long") out.push(t);
         }
         return out;
     }

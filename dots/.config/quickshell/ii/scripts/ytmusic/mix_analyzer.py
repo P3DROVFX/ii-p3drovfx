@@ -74,6 +74,9 @@ def _lower_current_thread_priority(nice_val: int = 10) -> None:
 
 
 LEVEL_TARGET_LUFS = -14.0
+# Longer than this it is a set or an album in one file, not a song to blend: it plays, with a plain
+# fade. The analysis holds the whole song in memory, and a mix of seven hours froze the computer.
+MAX_SONG_SEC = 1200.0
 LEVEL_MAX_SEC = 600           # enough of a long file to know its level
 UNMEASURED_GAIN_DB = -5.0     # what most released music needs, until the song was measured
 
@@ -112,13 +115,35 @@ def level_gain_db(video_id: str, lufs: float, peak_db: float) -> float:
     return round(max(-20.0, min(12.0, gain)), 2)
 
 
+class TooLong(RuntimeError):
+    """The file is no song to analyse; `duration` is how long it is, in seconds."""
+
+    def __init__(self, duration: float):
+        super().__init__("too_long")
+        self.duration = duration
+
+
+def _listed_duration(audio_path: Path) -> float:
+    """What the file says about its length, without decoding it. 0 = it does not say."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(audio_path)],
+                             capture_output=True, text=True, timeout=15, check=False).stdout
+        return float(out.strip() or 0.0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0.0
+
+
 def _decode_mono_22k(audio_path: Path, low_priority: bool = False) -> tuple[np.ndarray, tuple[float, float] | None]:
     """Decode audio file to mono 22050 Hz float32 numpy array, measuring its loudness on the way."""
+    listed = _listed_duration(audio_path)
+    if listed > MAX_SONG_SEC:
+        raise TooLong(listed)
     cmd = [
         "ffmpeg",
         "-hide_banner", "-nostdin", "-nostats",
         "-i", str(audio_path),
         "-vn",
+        "-t", str(MAX_SONG_SEC + 5.0),      # a file that lies about its length
         "-af", "ebur128=peak=sample:framelog=quiet",
         "-ac", "1",
         "-ar", str(SAMPLE_RATE),
@@ -143,7 +168,10 @@ def _decode_mono_22k(audio_path: Path, low_priority: bool = False) -> tuple[np.n
     if proc.returncode != 0 or len(proc.stdout) < 4096:
         err = log.strip()[-160:]
         raise RuntimeError(f"ffmpeg_decode_failed:{err or proc.returncode}")
-    return np.frombuffer(proc.stdout, dtype=np.float32).copy(), _parse_loudness(log)
+    seconds = len(proc.stdout) / 4.0 / SAMPLE_RATE
+    if seconds > MAX_SONG_SEC:
+        raise TooLong(seconds)
+    return np.frombuffer(proc.stdout, dtype=np.float32), _parse_loudness(log)
 
 
 def _split_3band_and_waveform(
@@ -208,37 +236,44 @@ def _detect_active_bounds_and_loudness(samples: np.ndarray, sr: int = SAMPLE_RAT
     return round(first_active, 3), round(last_active, 3), round(loudness_db, 2), round(energy_avg, 3)
 
 
+def _stft_pieces(samples: np.ndarray, sr: int, n_fft: int, hop: int, frames: int = 2048):
+    """The magnitudes of signal.stft, some seconds at a time: whole, they take 60 MB a minute."""
+    total = max(1, (len(samples) - n_fft) // hop + 1)
+    for first in range(0, total, frames):
+        last = min(total, first + frames)
+        _f, _t, z = signal.stft(samples[first * hop:(last - 1) * hop + n_fft], fs=sr, window="hann", nperseg=n_fft,
+                                noverlap=n_fft - hop, boundary=None, padded=False)
+        yield np.abs(z).astype(np.float32)
+
+
 def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Compute STFT onset envelope, low-band energy, spectral flux, vocal ratio, and vocal stability."""
     n_fft = 1024
     hop = 256
     fps = sr / hop  # 86.1328125 Hz
 
-    freqs, _times, Zxx = signal.stft(
-        samples,
-        fs=sr,
-        window="hann",
-        nperseg=n_fft,
-        noverlap=n_fft - hop,
-        boundary=None,
-        padded=False,
-    )
-    mag = np.abs(Zxx).astype(np.float32)
-    power = (mag * mag).astype(np.float64)
-    log_mag = np.log1p(10.0 * mag)
-
-    diff = np.maximum(0.0, np.diff(log_mag, axis=1, prepend=log_mag[:, :1]))
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / sr)
     bass_mask = (freqs >= 25.0) & (freqs < 260.0)
     mid_mask = (freqs >= 260.0) & (freqs < 4500.0)
     hi_mask = freqs >= 4500.0
     vocal_mask = (freqs >= 300.0) & (freqs <= 3000.0)
 
-    flux_bass = np.mean(diff[bass_mask], axis=0) if np.any(bass_mask) else np.zeros(diff.shape[1])
-    flux_mid = np.mean(diff[mid_mask], axis=0) if np.any(mid_mask) else np.zeros(diff.shape[1])
-    flux_hi = np.mean(diff[hi_mask], axis=0) if np.any(hi_mask) else np.zeros(diff.shape[1])
+    parts, before = [], None
+    for mag in _stft_pieces(samples, sr, n_fft, hop):
+        power = (mag * mag).astype(np.float64)
+        log_mag = np.log1p(10.0 * mag)
+        step = np.diff(log_mag, axis=1, prepend=log_mag[:, :1] if before is None else before)
+        before = log_mag[:, -1:].copy()
+        diff = np.maximum(0.0, step)
+        parts.append((np.mean(diff[bass_mask], axis=0), np.mean(diff[mid_mask], axis=0), np.mean(diff[hi_mask], axis=0),
+                      np.mean(diff, axis=0), np.mean(mag[bass_mask], axis=0), np.sum(power, axis=0),
+                      np.sum(power[vocal_mask], axis=0), np.mean(np.abs(step[vocal_mask]), axis=0),
+                      np.mean(log_mag[vocal_mask], axis=0)))
+    (flux_bass, flux_mid, flux_hi, flux, bass_mag, tot_pow, voc_pow, voc_flux,
+     voc_mag) = (np.concatenate(p) for p in zip(*parts))
 
     raw_onset = (1.65 * flux_bass + 1.0 * flux_mid + 0.45 * flux_hi).astype(np.float64)
-    total_flux = np.mean(diff, axis=0).astype(np.float64)
+    total_flux = flux.astype(np.float64)
 
     win = max(5, int(round(fps * 0.40)))
     kernel = np.ones(win, dtype=np.float64) / win
@@ -249,15 +284,11 @@ def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[
     if std > 1e-8:
         onset = onset / std
 
-    low_energy = np.mean(mag[bass_mask], axis=0).astype(np.float64) if np.any(bass_mask) else np.zeros(mag.shape[1])
+    low_energy = bass_mag.astype(np.float64)
 
     # Per-frame vocal band ratio (300 Hz - 3 kHz) & spectral stability (lower flux variation = sustained vocal)
-    tot_pow = np.sum(power, axis=0) + 1e-12
-    voc_pow = np.sum(power[vocal_mask], axis=0) if np.any(vocal_mask) else np.zeros_like(tot_pow)
-    vocal_ratio = np.clip(voc_pow / tot_pow, 0.0, 1.0)
-    voc_flux = np.mean(np.abs(np.diff(log_mag[vocal_mask], axis=1, prepend=log_mag[vocal_mask, :1])), axis=0) if np.any(vocal_mask) else np.zeros_like(tot_pow)
-    voc_mag_mean = np.mean(log_mag[vocal_mask], axis=0) + 1e-6 if np.any(vocal_mask) else np.ones_like(tot_pow)
-    vocal_stability = np.clip(1.0 - (voc_flux / (voc_mag_mean * 1.15)), 0.0, 1.0)
+    vocal_ratio = np.clip(voc_pow / (tot_pow + 1e-12), 0.0, 1.0)
+    vocal_stability = np.clip(1.0 - (voc_flux / ((voc_mag + 1e-6) * 1.15)), 0.0, 1.0)
 
     return onset, fps, low_energy, total_flux, vocal_ratio, vocal_stability
 
@@ -504,10 +535,7 @@ def _compute_chroma_and_key(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple
     hop = 2048
     chroma_fps = sr / hop
 
-    freqs, _times, Zxx = signal.stft(
-        samples, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop, boundary=None, padded=False
-    )
-    power = (np.abs(Zxx) ** 2).astype(np.float64)
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / sr)
 
     proj = np.zeros((12, len(freqs)), dtype=np.float64)
     for bi, f in enumerate(freqs):
@@ -522,14 +550,19 @@ def _compute_chroma_and_key(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple
         proj[lo, bi] += w * (1.0 - frac)
         proj[hi, bi] += w * frac
 
-    chroma = proj @ np.log1p(25.0 * power)
+    parts = []
+    for mag in _stft_pieces(samples, sr, n_fft, hop, 512):
+        power = (mag * mag).astype(np.float64)
+        parts.append((proj @ np.log1p(25.0 * power), np.sum(power, axis=0)))
+    chroma = np.concatenate([p[0] for p in parts], axis=1)
+    loud = np.concatenate([p[1] for p in parts])
     norms = np.linalg.norm(chroma, axis=0, keepdims=True) + 1e-9
     chroma_norm = chroma / norms
 
     nf = chroma_norm.shape[1]
     start = int(nf * 0.10)
     end = max(start + 1, int(nf * 0.90))
-    frame_energy = np.sum(power, axis=0)[start:end]
+    frame_energy = loud[start:end]
     if frame_energy.size == 0 or np.sum(frame_energy) <= 1e-9:
         avg_chroma = np.mean(chroma_norm, axis=1)
     else:
@@ -1415,6 +1448,10 @@ class AnalysisWorker:
         if older:
             older["isFallback"] = True
             return older
+        return self._unknown(video_id, duration)
+
+    def _unknown(self, video_id: str, duration: float) -> dict[str, Any]:
+        """What the engine plays a song by when there is no analysis of it."""
         dur = max(10.0, float(duration or 180.0))
         level = self.store.level(video_id)
         return {
@@ -1465,7 +1502,10 @@ class AnalysisWorker:
         manual_bpm = float(prev["bpm"]) if (prev and prev.get("manualBpm")) else 0.0
 
         audio_path = self.cache.ensure(video_id, local_path)
-        data = analyze_audio_file(video_id, audio_path, low_priority=False)
+        try:
+            data = analyze_audio_file(video_id, audio_path, low_priority=False)
+        except TooLong as exc:
+            return self._unknown(video_id, exc.duration)
         data = self._store_keeping_bpm(data, manual_bpm)
         self._emit({"event": "analysisReady", "videoId": video_id, "summary": self._strip_heavy(data)})
         if not include_waveform:

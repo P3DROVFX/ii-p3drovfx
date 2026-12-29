@@ -5,9 +5,11 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 
 import mix_cache
+import mix_analyzer
 from mix_analyzer import BATCH_WINDOW, AnalysisStore, AnalysisWorker
 from mix_cache import AudioCache
 
@@ -97,6 +99,32 @@ class CacheTest(unittest.TestCase):
             self.assertEqual(set(asked), {s["videoId"] for s in songs})
             last = [e for e in events if e["event"] == "analysisProgress"][-1]
             self.assertEqual((last["done"], last["total"], last["active"]), (len(songs), len(songs), False))
+        finally:
+            worker.close()
+            store.close()
+
+    def test_a_set_of_hours_is_not_analysed(self):
+        # Seven hours decoded into memory froze the computer. It still plays, with a plain fade.
+        song = self.dir / "set.wav"
+        with wave.open(str(song), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(1)
+            out.setframerate(1000)
+            out.writeframes(bytes([128, 140]) * int(1000 * (mix_analyzer.MAX_SONG_SEC + 60) / 2))
+        with self.assertRaises(mix_analyzer.TooLong):
+            mix_analyzer.analyze_audio_file("set", song)
+        events, store = [], AnalysisStore(self.dir / "analysis.db")
+        worker = AnalysisWorker(self.cache, store, on_event=events.append)
+        try:
+            meta = worker.ensure_sync("set", str(song))
+            self.assertTrue(meta["isFallback"])
+            self.assertAlmostEqual(meta["duration"], mix_analyzer.MAX_SONG_SEC + 60, delta=1)
+            worker.enqueue_playlist("A", [{"videoId": "set", "localPath": str(song)}])
+            until = time.time() + 10
+            while time.time() < until and worker._batches:
+                time.sleep(0.05)
+            self.assertIn({"event": "analysisError", "videoId": "set", "error": "too_long"}, events)
+            self.assertFalse(worker._batches)
         finally:
             worker.close()
             store.close()
