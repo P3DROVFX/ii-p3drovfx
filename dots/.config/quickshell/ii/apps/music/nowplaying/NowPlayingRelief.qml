@@ -68,6 +68,7 @@ Item {
             && (root.going || terrain.settling || seek.settling || slide.running || lyricsSlide.running || turn.turning || glide.running)
         onRunningChanged: root.takeRatio()
         onTriggered: {
+            if (turn.driven && turn.turning) turn.advance();
             terrain.step();
             seek.step();
             root.takeRatio();
@@ -116,6 +117,8 @@ Item {
         id: turn
         np: root.np
         shown: root.shown
+        // A mix is slow: it moves with the map, which would be drawn twice as often on its own.
+        driven: beat.running && paired && aim < 1
         onTicked: terrain.apply()
     }
     Component.onDestruction: if (MusicStyle.reliefTurn === turn) MusicStyle.reliefTurn = null

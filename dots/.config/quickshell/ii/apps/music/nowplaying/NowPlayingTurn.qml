@@ -175,22 +175,26 @@ Item {
         function onTransitionProgressChanged() { if (root.turning && root.paired) root.sync(); }
     }
 
+    property bool driven: false            // the page calls advance() with its own drawing
     property real last: 0
     onTurningChanged: root.last = Date.now()
+    function advance(): void {
+        const now = Date.now(), dt = Math.min(100, now - root.last);
+        root.last = now;
+        if (!MusicStyle.animate) root.p = root.aim;
+        const most = dt / (root.paired ? root.least : root.quick), away = root.aim - root.p;
+        // The engine tells its place a few times a second: glide there instead of stepping.
+        const step = root.paired && root.aim < 1 ? away * (1 - Math.exp(-dt / 160)) : away;
+        root.p = Math.max(0, Math.min(1, root.p + Math.max(-most, Math.min(most, step))));
+        if (root.paired) root.quickPass = Math.max(0, Math.min(1, root.quickPass + (root.p >= 0.5 ? dt : -dt) / 900));
+        if ((root.aim === 1 && root.p >= 0.9999) || (root.aim === 0 && root.p <= 0.0001 && !root.mixing)) root.settle();
+    }
     Timer {
         interval: 16
         repeat: true
-        running: root.turning && root.shown
+        running: root.turning && root.shown && !root.driven
         onTriggered: {
-            const now = Date.now(), dt = Math.min(100, now - root.last);
-            root.last = now;
-            if (!MusicStyle.animate) root.p = root.aim;
-            const most = dt / (root.paired ? root.least : root.quick), away = root.aim - root.p;
-            // The engine tells its place a few times a second: glide there instead of stepping.
-            const step = root.paired && root.aim < 1 ? away * (1 - Math.exp(-dt / 160)) : away;
-            root.p = Math.max(0, Math.min(1, root.p + Math.max(-most, Math.min(most, step))));
-            if (root.paired) root.quickPass = Math.max(0, Math.min(1, root.quickPass + (root.p >= 0.5 ? dt : -dt) / 900));
-            if ((root.aim === 1 && root.p >= 0.9999) || (root.aim === 0 && root.p <= 0.0001 && !root.mixing)) root.settle();
+            root.advance();
             root.ticked();
         }
     }

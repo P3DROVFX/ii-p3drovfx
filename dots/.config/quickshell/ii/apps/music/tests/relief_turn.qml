@@ -62,14 +62,17 @@ ShellRoot {
         return all;
     }
     function sample(): void {
-        const now = Date.now(), dt = Math.max(16, now - test.lastAt), at = test.place();
+        const now = Date.now(), at = test.place();
+        test.frames++;
+        // A mix moves every other sample, with the map: its speed is over the time between moves.
+        if (JSON.stringify(at) === JSON.stringify(test.last)) return;
+        const dt = Math.max(16, Math.min(50, now - test.lastAt));
         for (const k in at) if (test.last[k]) at[k].forEach((v, i) => {
             const speed = Math.abs(v - test.last[k][i]) / dt;       // px a millisecond
             if (speed > test.worst) { test.worst = speed; test.worstOf = k + " #" + i + " p " + test.turn.p.toFixed(2); }
         });
         test.last = at;
         test.lastAt = now;
-        test.frames++;
     }
     function watch(): void {
         test.look();
