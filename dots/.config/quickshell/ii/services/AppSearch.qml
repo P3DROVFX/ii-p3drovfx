@@ -7,7 +7,7 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * - Eases fuzzy searching for applications by name
+ * - Eases fuzzy searching for applications by display name or executable
  * - Guesses icon name for window class name
  * - Supports frecency ranking and alias resolution
  */
@@ -167,10 +167,38 @@ Singleton {
         }
     }
 
-    readonly property var preppedNames: list.map(a => ({
-                name: Fuzzy.prepare(`${a.name} `),
-                entry: a
-            }))
+    // DesktopEntry.command is the parsed Exec line. Ignore paths, arguments
+    // and field codes so common flags don't turn into application matches.
+    function executableName(command) {
+        if (!command?.length)
+            return "";
+        let index = 0;
+        if (command[0].split("/").pop() === "env") {
+            index++;
+            while (index < command.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(command[index]) || command[index] === "--"))
+                index++;
+        }
+        return (command[index] ?? "").split("/").pop();
+    }
+
+    function prepareEntry(entry) {
+        const executable = executableName(entry.command);
+        return {
+            name: Fuzzy.prepare(`${entry.name} `),
+            command: executable && executable.toLowerCase() !== entry.name.toLowerCase() ? Fuzzy.prepare(executable) : null,
+            entry: entry
+        };
+    }
+
+    readonly property var preppedApps: list.map(entry => prepareEntry(entry))
+
+    function fuzzyMatches(search, limit) {
+        return Fuzzy.go(search, preppedApps, {
+            limit: limit,
+            threshold: root.fuzzyThreshold,
+            keys: ["name", "command"]
+        });
+    }
 
     property var _preppedIconsCache: null
     function getPreppedIcons() {
@@ -206,11 +234,7 @@ Singleton {
         }
 
         // Use Fuzzy.go to get matches with scores
-        const rawFuzzy = Fuzzy.go(search, preppedNames, {
-            all: false,
-            threshold: root.fuzzyThreshold,
-            key: "name"
-        });
+        const rawFuzzy = root.fuzzyMatches(search);
         const fuzzyResults = root.trimFuzzyResults(rawFuzzy);
         if (root.debugSearch)
             root._trace(`frecency query=${JSON.stringify(search)} raw=${rawFuzzy.length} kept=${fuzzyResults.length}`
@@ -232,9 +256,11 @@ Singleton {
             const normalizedFuzzy = maxFuzzy > 0 ? fuzzyScore / maxFuzzy : 1;
             const usageScore = AppUsage.getScore(entry.id);
 
+            const command = r.obj.command?.target;
+            const nameScore = SearchRanking.frecencyScore(entry.name, search, normalizedFuzzy, usageScore);
             return {
                 entry: entry,
-                combinedScore: SearchRanking.frecencyScore(entry.name, search, normalizedFuzzy, usageScore),
+                combinedScore: command ? Math.max(nameScore, SearchRanking.frecencyScore(command, search, normalizedFuzzy, usageScore)) : nameScore,
                 isAlias: false
             };
         });
@@ -317,21 +343,19 @@ Singleton {
 
         // Sloppy mode: levenshtein distance
         if (root.sloppySearch) {
-            const results = list.map(obj => ({
-                        entry: obj,
-                        score: Levendist.computeScore(obj.name.toLowerCase(), search.toLowerCase())
-                    })).filter(item => item.score > root.scoreThreshold).sort((a, b) => b.score - a.score);
+            const query = search.toLowerCase();
+            const results = preppedApps.map(({ entry, command }) => {
+                const score = Levendist.computeScore(entry.name.toLowerCase(), query);
+                return {
+                    entry: entry,
+                    score: command ? Math.max(score, Levendist.computeScore(command.target.toLowerCase(), query)) : score
+                };
+            }).filter(item => item.score > root.scoreThreshold).sort((a, b) => b.score - a.score);
             return results.map(item => item.entry);
         }
 
         // Default: fuzzy sort
-        return root.trimFuzzyResults(Fuzzy.go(search, preppedNames, {
-            limit: 100,
-            threshold: root.fuzzyThreshold,
-            key: "name"
-        })).map(r => {
-            return r.obj.entry;
-        });
+        return root.trimFuzzyResults(root.fuzzyMatches(search, 100)).map(r => r.obj.entry);
     }
 
     // Quickshell.iconPath() walks the icon theme on disk and caches nothing, and
