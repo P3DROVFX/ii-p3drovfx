@@ -117,6 +117,11 @@ Item {
         && !windowBlur.desiredBlurActive && !materialShapeDirectMask
         && !overviewController.useColorAdjustments
         ? shellVideoLoader.item.surface : null
+    // The lock's blur or the unlock ripple is still leaving: the plane does not look like
+    // the bare picture yet, for whoever paints that picture over it (DepthCutoutLayer).
+    property bool unlockRippleActive: false
+    readonly property bool lockTreatmentLeaving: !lockLook
+        && (unlockRippleActive || lockBlur.blurProgress > 0 || backingLockBlur.blurProgress > 0)
     // Changes whenever the plane moves over the screen.
     readonly property var planeMotion: [parallaxTranslate.x, parallaxTranslate.y, wallpaperContent.contentScale,
         wallpaperContent.width, wallpaperContent.height]

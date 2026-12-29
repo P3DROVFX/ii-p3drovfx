@@ -818,6 +818,7 @@ PanelWindow {
         WallpaperImage {
             id: wallpaperImage
             parent: wallpaperRipple
+            unlockRippleActive: wallpaperRipple.active
             desktopGroupOpen: DesktopShortcuts.openGroupScreens.includes(bgRoot.editScreenName)
             overviewController: overviewController
             screen: bgRoot.screen

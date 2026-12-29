@@ -12,6 +12,8 @@ Item {
     property point origin
     // Linear: the shader eases the radius separately from the fade.
     readonly property real progress: sweep.fraction
+    /** Lit, or about to be. */
+    readonly property bool active: startDelay.running || sweep.running
     readonly property bool available: (Config.options.lock.rippleEffect ?? true)
         && !Appearance.reducedMotion && GraphicsInfo.api !== GraphicsInfo.Software
 

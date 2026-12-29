@@ -189,7 +189,11 @@ Item {
         function onCorrectionChanged() { root.noteMotion(); }
     }
     // The copy reproduces the plane and the bar overlay above it, nothing more.
-    readonly property bool copyAllowed: root.editProgress <= 0.001
+    // Not while the lock's blur and the unlock ripple are leaving either: restoring the
+    // workspace slides the plane mid-ripple, and the copy, sharp, covered both.
+    readonly property bool lockTreatmentLeaving: root.plane?.lockTreatmentLeaving ?? false
+    readonly property bool copyAllowed: !root.lockTreatmentLeaving
+        && root.editProgress <= 0.001
         && root.overviewProgress <= 0.001
         && !GlobalStates.lockLookFor(root.screenName)
         && root.lockFade <= 0.001
@@ -197,7 +201,7 @@ Item {
         && root.windowBlurProgress <= 0.001
         && Math.abs(root.containerScale - 1) < 0.0001
     readonly property bool copyActive: root.planeMoving && root.copyAllowed && root.present
-    property real motionFade: root.planeMoving && !root.copyAllowed ? 1 : 0
+    property real motionFade: (root.planeMoving || root.lockTreatmentLeaving) && !root.copyAllowed ? 1 : 0
     Behavior on motionFade {
         NumberAnimation {
             duration: root.planeMoving ? Math.round(70 * Appearance.animMultiplier) : Math.round(220 * Appearance.animMultiplier)
