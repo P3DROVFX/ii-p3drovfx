@@ -565,10 +565,6 @@ Singleton {
         };
     }
 
-    function transitionLabelFor(playlistId: string, fromId: string, toId: string): string {
-        return MixLogic.transitionLabel(root.transitionFor(playlistId, fromId, toId));
-    }
-
     function saveTransition(playlistId: string, tr, cb): void {
         const fid = tr ? String(tr.from_track_id || tr.fromVideoId || "") : "";
         const tid = tr ? String(tr.to_track_id || tr.toVideoId || "") : "";
@@ -679,7 +675,7 @@ Singleton {
         delete cloned.inCueSec;
         root.clipboardTransition = cloned;
         MusicStore.toast(
-            Translation.tr("%1 transition copied").arg(MusicStyle.mixStyleName(MixLogic.transitionDisplay(src))),
+            Translation.tr("%1 transition copied").arg(MixNames.transition(MixLogic.transitionDisplay(src))),
             "content_copy",
             "info",
             "",
@@ -704,7 +700,7 @@ Singleton {
         });
         root.saveTransition(playlistId, next, null);
         MusicStore.toast(
-            Translation.tr("%1 transition pasted").arg(MusicStyle.mixStyleName(MixLogic.transitionDisplay(next))),
+            Translation.tr("%1 transition pasted").arg(MixNames.transition(MixLogic.transitionDisplay(next))),
             "content_paste",
             "success",
             "",

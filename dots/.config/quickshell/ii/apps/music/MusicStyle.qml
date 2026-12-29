@@ -1270,19 +1270,13 @@ Singleton {
         return u;
     }
 
-    // Numbers in the mixer follow the interface language, not the system locale.
-    // Style names (Blend, Wave…) are names: only "By hand" and the kinds are translated.
-    function mixStyleName(disp): string {
-        const name = String(disp?.name || "Auto");
-        return disp?.kind === "mix" && name !== "By hand" ? name : Translation.tr(name);
-    }
-
     // Text on a container is light in dark themes: as a shadow it would glow.
     readonly property bool mixDarkTheme: root.colOnSecondaryContainer.hslLightness > 0.5
     readonly property color mixShadow: root.mixDarkTheme ? Qt.rgba(0, 0, 0, 0.45) : Qt.alpha(root.colOnSecondaryContainer, 0.22)
     // Thin lines of deck A on a dark card: its container colour would be lost there.
     readonly property color mixThreadA: root.mixDarkTheme ? root.colPrimary : root.colPrimaryContainer
 
+    // Numbers follow the interface language, not the system locale.
     readonly property bool decimalComma: !/^(en|zh|ja|ko|he|hi|th)/i.test(String(Translation.languageCode || "en"))
     function decimal(value): string {
         const s = String(value);

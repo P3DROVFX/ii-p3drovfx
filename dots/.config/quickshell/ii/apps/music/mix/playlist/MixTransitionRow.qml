@@ -38,13 +38,13 @@ Rectangle {
     readonly property var disp: MixLogic.transitionDisplay(root.savedTr)
     readonly property var seam: MixLogic.seamCurves(root.savedTr, MusicMix.backend.catalog)
     readonly property var harm: root.bpmInfo.diff >= 40
-        ? { id: "drop", label: "Tempo change", icon: "bolt", dist: 0 }
+        ? { id: "drop", icon: "bolt", dist: 0 }
         : (root.metaA?.camelot && root.metaB?.camelot)
         ? MixLogic.pairHarmony(root.savedTr, root.metaA.camelot, root.metaB.camelot)
-        : { id: "unknown", label: "", icon: "help_outline", dist: 2 }
+        : { id: "unknown", icon: "help_outline", dist: 2 }
     readonly property var bpmInfo: (root.metaA?.bpm > 0 && root.metaB?.bpm > 0)
         ? MixLogic.bpmDiffInfo(root.metaA.bpm, root.metaB.bpm)
-        : { diff: 0, label: "" }
+        : { diff: 0, known: false }
 
     readonly property bool isLive: MusicMix.playback.active
         && MusicMix.playback.inTransition
@@ -53,8 +53,8 @@ Rectangle {
     readonly property real livePct: Math.max(0, Math.min(1, Number(MusicMix.playback.transitionProgress || 0)))
 
     // Responsive drop priority (brief: Δ -> harmony text -> chevron)
-    readonly property bool showDelta: root.width >= 600 && !root.isLive && root.bpmInfo.label.length > 0
-    readonly property bool showHarmonyText: root.width >= 480 && !root.isLive && root.harm.label.length > 0
+    readonly property bool showDelta: root.width >= 600 && !root.isLive && root.bpmInfo.known
+    readonly property bool showHarmonyText: root.width >= 480 && !root.isLive && root.harm.id !== "unknown"
     readonly property bool showHarmonyIcon: root.width >= 400 && !root.isLive && root.harm.id !== "unknown"
     readonly property bool showDetail: root.width >= 440
 
@@ -98,7 +98,7 @@ Rectangle {
     }
 
     Accessible.role: Accessible.Button
-    Accessible.name: Translation.tr("%1 transition").arg(root.disp.name)
+    Accessible.name: Translation.tr("%1 transition").arg(MixNames.transition(root.disp))
     activeFocusOnTab: true
     Keys.onReturnPressed: root.clicked(root)
     Keys.onSpacePressed: root.clicked(root)
@@ -126,7 +126,7 @@ Rectangle {
         MusicText {
             text: root.isLive
                 ? Translation.tr("Mixing now")
-                : (root.pendingAnalysis ? Translation.tr("No analysis") : MusicStyle.mixStyleName(root.disp))
+                : (root.pendingAnalysis ? Translation.tr("No analysis") : MixNames.transition(root.disp))
             font.pixelSize: 14
             font.weight: 700
             color: MusicStyle.colOnSurface
@@ -138,7 +138,7 @@ Rectangle {
             visible: root.showDetail
             text: root.isLive
                 ? Translation.tr("The line stays live and shows the percentage")
-                : (root.pendingAnalysis ? Translation.tr("Appears while the app listens to the songs") : root.disp.kind === "mix" ? MusicStyle.plural(root.disp.bars, "1 bar", "%1 bars") : Translation.tr(root.disp.detail))
+                : (root.pendingAnalysis ? Translation.tr("Appears while the app listens to the songs") : MixNames.detail(root.disp))
             font.pixelSize: 13
             font.weight: 450
             color: MusicStyle.colSubtext
@@ -188,7 +188,7 @@ Rectangle {
             }
             MusicText {
                 visible: root.showHarmonyText
-                text: root.harm.id === "unknown" ? Translation.tr("No musical key") : Translation.tr(root.harm.label)
+                text: MixNames.harmony(root.harm.id)
                 font.pixelSize: 13
                 font.weight: 600
                 color: root.harmColor
@@ -200,7 +200,7 @@ Rectangle {
             visible: root.showDelta
             Layout.preferredWidth: 84
             horizontalAlignment: Text.AlignRight
-            text: root.bpmInfo.label === "Same BPM" ? Translation.tr("Same BPM") : root.bpmInfo.label
+            text: MixNames.tempo(root.bpmInfo)
             font.pixelSize: 13
             font.weight: 450
             font.features: MusicStyle.tabular

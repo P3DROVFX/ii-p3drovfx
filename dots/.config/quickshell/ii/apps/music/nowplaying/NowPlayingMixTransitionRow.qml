@@ -35,19 +35,14 @@ Rectangle {
     readonly property string labelText: root.isNoMix
         ? Translation.tr("No mix")
         : root.isCut ? Translation.tr("Hard cut")
-        : String(root.disp.name || "Auto")
+        : MixNames.transition(root.disp)
     readonly property string detailText: root.isNoMix
         ? Translation.tr("both play in full")
         : root.isCut ? Translation.tr("no overlap")
-        : MusicStyle.plural(root.bars, "1 bar", "%1 bars")
+        : MixNames.bars(root.bars)
     readonly property string harmonyText: {
         const hid = root.harmony?.id || "";
-        if (hid === "harmonic") return Translation.tr("Harmonic");
-        if (hid === "matched") return Translation.tr("Key matched");
-        if (hid === "drop") return Translation.tr("Tempo change");
-        if (hid === "energy") return Translation.tr("Energy shift");
-        if (hid === "clash") return Translation.tr("Dissonant");
-        return "";
+        return hid === "" || hid === "unknown" ? "" : MixNames.harmony(hid);
     }
     readonly property color rowBg: root.primaryPage
         ? MusicStyle.mixDark(MusicStyle.colPrimaryContainer, 0.90)

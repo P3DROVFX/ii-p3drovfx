@@ -209,4 +209,8 @@ console.log("Playlist order and deck sync passed");
     assert.equal(Logic.kickOffset(onA, Logic.kickPlaces(Logic.kickTimes(drums(0.53, 1)), 5, 16, 0, 0, 2), 16, 0.5).steady, false);
     assert.equal(Logic.kickPlaces([9.01, 9.51, 10.01, 12.01], 9, 16, 1, 0, 1).length, 32);
 
+    // Ids only: the names are the interface's.
+    assert.equal(Logic.transitionDisplay({mode: "auto", preset_name: "auto", resolved_preset: "echo_drop", bars: 4}).style, "echo_drop");
+    assert.equal(Logic.transitionDisplay({mode: "custom", preset_name: "auto", bars: 4}).style, "custom");
+    assert.equal(Logic.transitionDisplay({mode: "none", bars: 0}).style, "no_transition");
 }

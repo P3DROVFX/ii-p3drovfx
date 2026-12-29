@@ -89,7 +89,7 @@ ColumnLayout {
 
             MusicText {
                 Layout.fillWidth: true
-                text: MusicStyle.mixStyleName(root.disp)
+                text: MixNames.transition(root.disp)
                 font.pixelSize: 24
                 axes: MusicStyle.axesMixNumber
                 color: MusicStyle.colOnSurface
@@ -98,7 +98,7 @@ ColumnLayout {
 
             MusicText {
                 Layout.fillWidth: true
-                text: root.disp.kind === "mix" ? MusicStyle.plural(root.disp.bars, "1 bar", "%1 bars") : Translation.tr(root.disp.detail)
+                text: MixNames.detail(root.disp)
                 font.pixelSize: 14
                 font.weight: 450
                 color: MusicStyle.colSubtext

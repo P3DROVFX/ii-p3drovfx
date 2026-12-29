@@ -16,13 +16,13 @@ RowLayout {
     signal presetSelected(string presetId)
 
     readonly property var styles: [
-        { id: "club_overlap", label: Translation.tr("Club Overlap"), curveId: "club_overlap" },
-        { id: "auto",         label: "Auto",         curveId: "dissolve" },
-        { id: "drop_build",   label: Translation.tr("Drop Build"),   curveId: "drop_build" },
-        { id: "echo_out",     label: Translation.tr("Echo Out"),     curveId: "echo_out" },
-        { id: "vinyl_brake",  label: Translation.tr("Vinyl Brake"),  curveId: "slam" },
-        { id: "rise",         label: Translation.tr("Rise"),         curveId: "rise" },
-        { id: "blend",        label: Translation.tr("Blend"),        curveId: "blend" }
+        { id: "club_overlap", label: MixNames.style("club_overlap"), curveId: "club_overlap" },
+        { id: "auto",         label: MixNames.style("auto"), curveId: "dissolve" },
+        { id: "drop_build",   label: MixNames.style("drop_build"), curveId: "drop_build" },
+        { id: "echo_out",     label: MixNames.style("echo_out"), curveId: "echo_out" },
+        { id: "vinyl_brake",  label: MixNames.style("vinyl_brake"), curveId: "slam" },
+        { id: "rise",         label: MixNames.style("rise"), curveId: "rise" },
+        { id: "blend",        label: MixNames.style("blend"), curveId: "blend" }
     ]
 
     function curvesFor(curveId: string): var {

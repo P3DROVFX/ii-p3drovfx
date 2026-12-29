@@ -191,7 +191,7 @@ Item {
                 const v = Number(bubble.gpt[1]);
                 if (root.tool === "filter") {
                     const at = MixLogic.djFilterReadout(v);
-                    return Translation.tr(at.name) + (at.value ? " · " + at.value : "");
+                    return MixNames.filter(at.mode) + (at.value ? " · " + at.value : "");
                 }
                 if (root.tool === "eq") {
                     const db = Math.round((v * 2 - 1) * 12);

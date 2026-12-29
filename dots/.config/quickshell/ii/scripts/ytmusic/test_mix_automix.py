@@ -2,6 +2,7 @@
 import inspect
 import itertools
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ from mix_dsp import DeckDSP, DualDeckEngine, SpecialFXUnit, WetTail
 from mix_exporter import export_mixed_audio
 from mix_storage import PlaylistMixStore
 from mix_fx import EXTRA_FX
-from mix_presets import (MIX_STYLES, build_curves_from_macro, compute_auto_transition,
+from mix_presets import (MIX_STYLES, PRESET_META, build_curves_from_macro, compute_auto_transition,
                          compute_smart_reorder,
                          evaluate_transition, pair_reorder_cost, transition_duration_sec)
 
@@ -130,6 +131,12 @@ class AutoMix(unittest.TestCase):
         out = subprocess.run(["node", "-e", script, str(logic)], input=json.dumps(pairs), capture_output=True, text=True, check=True)
         for (a, b), app in zip(pairs, json.loads(out.stdout)):
             self.assertAlmostEqual(pair_reorder_cost(a, b), app, places=6)
+
+    def test_every_style_has_a_name_in_the_app(self):
+        # The engine only sends ids: what they are called, in each language, is in MixNames.qml.
+        root = Path(__file__).resolve().parents[2]
+        named = set(re.findall(r'\{ id: "(\w+)", +label: Translation\.tr', (root / "apps/music/mix/MixNames.qml").read_text()))
+        self.assertEqual(set(PRESET_META) - named, set())
 
     def test_vocal_pickup_is_heard_at_once(self):
         a, b = track(0.9, bpm=157), track(0.8, bpm=130, vocal=0.95)

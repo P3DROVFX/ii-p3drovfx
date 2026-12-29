@@ -89,7 +89,7 @@ RowLayout {
 
     // Harmony chip
     Rectangle {
-        visible: !root.compact && root.ed.harmony.label.length > 0
+        visible: !root.compact
         Layout.leftMargin: 10
         Layout.preferredHeight: 32
         implicitWidth: harmRow.implicitWidth + 24
@@ -113,7 +113,7 @@ RowLayout {
                     const kA = String(root.ed.analysisA?.camelot || root.ed.fromTrack?.camelot || "—");
                     const kB = String(root.ed.analysisB?.camelot || root.ed.toTrack?.camelot || "—");
                     return Translation.tr("%1 · %2 → %3")
-                        .arg(Translation.tr(root.ed.harmony.label))
+                        .arg(MixNames.harmony(root.ed.harmony.id))
                         .arg(kA).arg(kB);
                 }
                 font.pixelSize: 13

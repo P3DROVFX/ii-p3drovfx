@@ -26,12 +26,7 @@ Item {
     property var latchedTo: null
     property string preset: ""
     property int bars: 0
-    readonly property string presetName: {
-        if (!root.preset) return "";
-        const macro = MusicMix.backend.catalog?.macros?.[root.preset];
-        return Translation.tr(macro?.display_name || macro?.name
-            || root.preset.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()));
-    }
+    readonly property string presetName: root.preset ? MixNames.style(root.preset) : ""
 
     function syncPreset(): void {
         if (!inTransition) return;

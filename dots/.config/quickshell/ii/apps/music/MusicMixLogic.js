@@ -582,17 +582,17 @@ function djFilterReadout(yVal) {
     var d = 2.0 * y - 1.0;
     var ad = Math.abs(d);
     if (ad <= 0.02 + 1e-6) {
-        return { mode: "bypass", hz: 0, name: "Normal", value: "" };
+        return { mode: "bypass", hz: 0, value: "" };
     }
     function fmtHz(hz) {
         return hz >= 1000 ? ((hz / 1000).toFixed(1) + " kHz") : (hz + " Hz");
     }
     if (d < -0.02) {
         var hzLo = Math.round(20000.0 * Math.pow(120.0 / 20000.0, ad));
-        return { mode: "lpf", hz: hzLo, name: "Muffled", value: fmtHz(hzLo) };
+        return { mode: "lpf", hz: hzLo, value: fmtHz(hzLo) };
     }
     var hzHi = Math.round(20.0 * Math.pow(7800.0 / 20.0, ad));
-    return { mode: "hpf", hz: hzHi, name: "No bass", value: fmtHz(hzHi) };
+    return { mode: "hpf", hz: hzHi, value: fmtHz(hzHi) };
 }
 
 function applyDjFilterLevel(bars, yVal, rangeStartBar, rangeEndBar, existingPts, defInterp) {
@@ -670,28 +670,24 @@ function camelotDistance(codeA, codeB) {
     return 5;
 }
 
-function harmonicCompatibilityLabel(codeA, codeB) {
-    return harmonyInfo(codeA, codeB).label;
-}
-
 function harmonyInfo(codeA, codeB) {
     if (!parseCamelot(codeA) || !parseCamelot(codeB)) {
-        return { id: "unknown", label: "Unknown key", icon: "help_outline", dist: 2 };
+        return { id: "unknown", icon: "help_outline", dist: 2 };
     }
     var d = camelotDistance(codeA, codeB);
-    if (d <= 1) return { id: "harmonic", label: "Harmonic", icon: "check_circle", dist: d };
-    if (d === 2) return { id: "energy", label: "Energy shift", icon: "swap_vert", dist: d };
-    return { id: "clash", label: "Clash", icon: "warning", dist: d };
+    if (d <= 1) return { id: "harmonic", icon: "check_circle", dist: d };
+    if (d === 2) return { id: "energy", icon: "swap_vert", dist: d };
+    return { id: "clash", icon: "warning", dist: d };
 }
 
 // What the ear gets from a pair. The mixer may move the next song to a key that fits, or let
 // one song leave before the other hits, so the raw keys alone do not say it.
 function pairHarmony(tr, codeA, codeB) {
     if (tr && tr.mode === "auto" && tr.resolved_preset) {
-        if (tr.key_shift_b) return { id: "matched", label: "Key matched", icon: "tune", dist: tr.keyDistance };
-        if (!tr.synced) return { id: "drop", label: "Tempo change", icon: "bolt", dist: tr.keyDistance };
-        if (tr.keyDistance <= 1) return { id: "harmonic", label: "Harmonic", icon: "check_circle", dist: tr.keyDistance };
-        return { id: "energy", label: "Energy shift", icon: "swap_vert", dist: tr.keyDistance };
+        if (tr.key_shift_b) return { id: "matched", icon: "tune", dist: tr.keyDistance };
+        if (!tr.synced) return { id: "drop", icon: "bolt", dist: tr.keyDistance };
+        if (tr.keyDistance <= 1) return { id: "harmonic", icon: "check_circle", dist: tr.keyDistance };
+        return { id: "energy", icon: "swap_vert", dist: tr.keyDistance };
     }
     return harmonyInfo(codeA, codeB);
 }
@@ -828,12 +824,9 @@ function kickOffset(placesA, placesB, windowSec, beatSec) {
 function bpmDiffInfo(bpmA, bpmB) {
     var a = Number(bpmA || 0);
     var b = Number(bpmB || 0);
-    if (!(a > 0) || !(b > 0)) return { diff: 0, label: "" };
+    if (!(a > 0) || !(b > 0)) return { diff: 0, known: false };
     var diff = Math.round(Math.abs(a - b));
-    return {
-        diff: diff,
-        label: diff === 0 ? "Same BPM" : ("Δ " + diff + " BPM")
-    };
+    return { diff: diff, known: true };
 }
 
 // How far apart two keys sound once the mix has moved the second one (mix_presets._key_cost).
@@ -981,85 +974,31 @@ function upsertTransition(transitions, nextTr) {
     return out;
 }
 
-var _V2_LABELS = {
-    "auto": "Auto",
-    "club_overlap": "Club Overlap",
-    "sonic": "Club Overlap",
-    "blend": "Blend",
-    "rise": "Rise",
-    "afterglow": "Afterglow",
-    "echo_out": "Echo Out",
-    "echo": "Echo Out",
-    "drop_build": "Drop Build",
-    "buildup": "Drop Build",
-    "stutter_tease": "Stutter Tease",
-    "surge": "Surge",
-    "wave": "Wave",
-    "melt": "Melt",
-    "dissolve": "Dissolve",
-    "slam": "Slam",
-    "echo_drop": "Echo Drop",
-    "brake_drop": "Vinyl Brake",
-    "roll_drop": "Beat Roll",
-    "riser_drop": "Riser",
-    "pump_blend": "Pump",
-    "loop_out": "Loop Out",
-    "loop_tease": "Loop Tease",
-    "bass_swap": "Bass Swap",
-    "voice_first": "Voice First",
-    "drift": "Drift",
-    "bridge": "Bridge",
-    "trail": "Trail",
-    "muffle_out": "Undertow",
-    "muffle_drop": "Muffle Drop",
-    "bass_tease": "Bass Tease",
-    "door_open": "Next Room",
-    "bass_trade": "Bass Trade",
-    "handoff": "Handoff",
-    "dub_out": "Dub Out",
-    "phase_ride": "Phaser",
-    "gate_out": "Gate",
-    "radio_in": "Radio In",
-    "crush_out": "Crush",
-    "wash_out": "Wash Out",
-    "freeze_out": "Freeze",
-    "spinback_drop": "Spinback",
-    "snare_drop": "Snare Build",
-    "impact_drop": "Impact",
-    "swell_in": "Swell",
-    "fade": "Fade",
-    "brake": "Vinyl Brake",
-    "no_transition": "Hard cut",
-    "no_mix": "No mix",
-    "custom": "By hand"
-};
 
-function transitionLabel(tr) {
-    if (!tr) return "Auto";
-    if (isNoMix(tr)) return "No mix";
-    if (tr.mode === "none" || tr.preset_name === "no_transition" || tr.bars === 0) return "Hard cut";
+// The id of the style a transition plays; what it is called is up to MixNames.
+function transitionStyle(tr) {
+    if (!tr) return "auto";
+    if (isNoMix(tr)) return "no_mix";
+    if (tr.mode === "none" || tr.preset_name === "no_transition" || tr.bars === 0) return "no_transition";
     var name = String(tr.preset_name || tr.presetName || "auto").toLowerCase();
-    if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "By hand";
-    if (name === "auto" && _V2_LABELS[tr.resolved_preset]) return _V2_LABELS[tr.resolved_preset];
-    if (_V2_LABELS[name]) return _V2_LABELS[name];
-    return "Auto";
+    if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "custom";
+    return name === "auto" ? String(tr.resolved_preset || "auto") : name;
 }
 
 function transitionDisplay(tr) {
-    var name = transitionLabel(tr);
+    var style = transitionStyle(tr);
     var preset = tr ? String(tr.preset_name || tr.presetName || "auto").toLowerCase() : "auto";
     var adjusted = Boolean(tr && tr.mode === "custom");
     if (isNoMix(tr)) {
-        return { kind: "nomix", name: "No mix", detail: "Both play in full", adjusted: adjusted, bars: 0, preset: "no_mix" };
+        return { kind: "nomix", style: style, adjusted: adjusted, bars: 0, preset: "no_mix" };
     }
     if (tr && (tr.mode === "none" || preset === "no_transition" || tr.bars === 0)) {
-        return { kind: "cut", name: "Hard cut", detail: "Cuts silence at the end", adjusted: adjusted, bars: 0, preset: "no_transition" };
+        return { kind: "cut", style: style, adjusted: adjusted, bars: 0, preset: "no_transition" };
     }
     var bars = Number(tr && tr.bars || 8);
     return {
         kind: "mix",
-        name: name,
-        detail: bars === 1 ? "1 bar" : (bars + " bars"),
+        style: style,
         adjusted: adjusted,
         bars: bars,
         preset: preset

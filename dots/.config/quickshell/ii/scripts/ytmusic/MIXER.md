@@ -26,6 +26,10 @@ Closing or switching pairs invalidates pending loads and stops the preview.
   `kickOffset` tells how late B's come after A's. `alignKicks()` moves B by that much.
   The marks are off with `MusicStore.mixKickMarks`.
 
+Names belong to the interface. The engine, the catalogue and `MusicMixLogic` deal in ids
+(`echo_drop`, `clash`, `lpf`); `MixNames.qml` holds what each one is called, through
+`Translation.tr`. A new style needs a line there, or `test_mix_automix` fails.
+
 Playback controls belong to `MusicMix.playback`. Track summaries and
 analysis progress belong to `MusicMix.analysis`. Import, export and
 file dialogs belong to `MusicMix.files`. Keep process and request handling
