@@ -169,4 +169,22 @@ console.log("Playlist order and deck sync passed");
     assert.deepEqual(Array.from(Logic.chainAhead(here, order.map(i => ahead[i]))), [0, 1, 2, 3]);
     assert.deepEqual(Array.from(Logic.chainAhead(here, [null, ...ahead])), [0, 1, 2, 3, 4]);
     assert.deepEqual(Array.from(Logic.chainAhead(null, ahead)), [0, 1, 2, 3]);
+
+    // Half time is a smaller step than the numbers say, but not none; a key the mix can repair
+    // costs less than one it only guesses at.
+    const edge = drive => ({drive, fade: 0, motion: 0.5, level: 0.5, vocal: 0, bodyDensity: 0.6, bodyBass: 0.6});
+    const song = (bpm, camelot, more) => ({...meta(bpm, camelot), introProfile: edge(0.6), outroProfile: edge(0.6), ...more});
+    const cost = (a, b) => Logic.pairReorderCost(a, b);
+    assert.ok(cost(song(164, "8A"), song(82, "8A")) < cost(song(164, "8A"), song(120, "8A")));
+    assert.ok(cost(song(164, "8A"), song(82, "8A")) > cost(song(164, "8A"), song(158, "8A")));
+    assert.ok(cost(song(124, "8A"), song(124, "9A")) < cost(song(124, "8A"), song(124, "2A")));
+    assert.ok(cost(song(124, "8A"), song(124, "2A")) < cost(song(124, "8A"), song(124, "2A", {keyConfidence: 0.2})));
+
+    // Radio songs that go with nothing are not company for the one playing.
+    const far = song(80, "3B"), near = song(125, "8A");
+    assert.equal(Logic.nothingFits(song(124, "8A"), [far, far]), true);
+    assert.equal(Logic.nothingFits(song(124, "8A"), [far, near]), false);
+    assert.equal(Logic.nothingFits(song(124, "8A"), [far, null]), false);
+    assert.equal(Logic.misfits(song(124, "8A"), [far, near, null]), 1);
+
 }

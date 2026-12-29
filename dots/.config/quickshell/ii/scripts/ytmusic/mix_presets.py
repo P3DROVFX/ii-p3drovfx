@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import ctypes
 import importlib.util
+import functools
 import math
 import os
 import re
@@ -1708,7 +1709,50 @@ def recompute_auto_transitions(
 
 # ── Phase 4: Smart Reorder (Exact Cost Matrix + Nearest-Neighbor + 2-opt) ────
 
-def _boundary_cost(outro: dict, intro: dict, bpm_diff: float, distance: int, jump: float) -> float:
+_troubles: dict[tuple, float] = {}
+
+
+def _trouble(id_a: str, id_b: str, a: dict[str, Any], b: dict[str, Any], style: str | None) -> float:
+    """What the best transition of the planner leaves unsolved, 0 (clean) to about 25."""
+    from mix_planner import plan
+
+    key = (id_a, id_b, a.get("bpm"), b.get("bpm"), a.get("camelot"), b.get("camelot"), style)
+    if key not in _troubles:
+        tried: list[tuple] = []
+        plan(id_a, id_b, a, b, style, explain=tried)
+        if len(_troubles) > 4000:
+            _troubles.clear()
+        _troubles[key] = 3.0 * max(0.0, min((t[4] for t in tried), default=5.0))
+    return _troubles[key]
+
+
+@functools.lru_cache(maxsize=4096)
+def _key_cost(code_a: str | None, code_b: str | None, sure: bool) -> float:
+    """How far apart two keys sound once the mix has moved the second one (key_match)."""
+    plain = camelot_distance(code_a, code_b)
+    if plain <= 2:
+        return float(plain)
+    if not sure:
+        return 4.0          # nothing gets moved on a guess
+    return 2.5 + 0.5 * abs(key_match({"camelot": code_a}, {"camelot": code_b})[0])
+
+
+def _keys_apart(a: dict[str, Any], b: dict[str, Any]) -> float:
+    sure = min(float(m.get("keyConfidence", 1.0) or 0.0) for m in (a, b)) >= 0.5
+    return _key_cost(a.get("camelot"), b.get("camelot"), sure)
+
+
+def _tempo_apart(bpm_a: float, bpm_b: float) -> tuple[float, float]:
+    """(What the beats have to stretch, how big the step feels.) At half or double time the beats
+    fit, and the step is felt, but not as much as the plain numbers say."""
+    if not (bpm_a > 0.0 and bpm_b > 0.0):
+        return 12.0, abs(bpm_a - bpm_b)
+    plain = abs(bpm_a - bpm_b)
+    fitted = min(plain, abs(bpm_a - 2.0 * bpm_b), abs(bpm_a - 0.5 * bpm_b))
+    return fitted, min(plain, fitted + 16.0)
+
+
+def _boundary_cost(outro: dict, intro: dict, bpm_diff: float, distance: float, jump: float) -> float:
     """Directed cost shared with MusicMixLogic.pairReorderCost. Quiet tails lose their pulse."""
     a, b = outro["drive"], intro["drive"]
     calm = max(outro["fade"], 1 - a)
@@ -1718,7 +1762,7 @@ def _boundary_cost(outro: dict, intro: dict, bpm_diff: float, distance: int, jum
             + 38 * abs(outro.get("bodyDensity", 0.5) - intro.get("bodyDensity", 0.5))
             + 26 * abs(outro.get("bodyBass", 0.5) - intro.get("bodyBass", 0.5)))
     return (body + min(36.0, bpm_diff) * (0.20 + 0.8 * a)
-            + distance * (2 + 3 * a)
+            + distance * (3 + 4 * a)
             + 32 * abs(a - b) + 32 * (a - b) ** 2 + 12 * abs(outro["motion"] - intro["motion"])
             + 12 * abs(outro["level"] - intro["level"])
             + 22 * intro["vocal"] * (calm + outro["vocal"])
@@ -1731,13 +1775,10 @@ def pair_reorder_cost(meta_a: dict[str, Any] | None, meta_b: dict[str, Any] | No
     b = meta_b or {}
     bpm_a = float(a.get("bpm") or 0.0)
     bpm_b = float(b.get("bpm") or 0.0)
-    if bpm_a > 0.0 and bpm_b > 0.0:
-        bpm_diff = min(abs(bpm_a - bpm_b), abs(bpm_a - 2.0 * bpm_b), abs(bpm_a - 0.5 * bpm_b))
-    else:
-        bpm_diff = 12.0
-    c_dist = camelot_distance(a.get("camelot"), b.get("camelot"))
+    bpm_diff, jump = _tempo_apart(bpm_a, bpm_b)
     if a.get("outroProfile") and b.get("introProfile"):
-        return _boundary_cost(a["outroProfile"], b["introProfile"], bpm_diff, c_dist, abs(bpm_a - bpm_b))
+        return _boundary_cost(a["outroProfile"], b["introProfile"], bpm_diff, _keys_apart(a, b), jump)
+    c_dist = camelot_distance(a.get("camelot"), b.get("camelot"))
     e_out = float(a.get("energyOut") if a.get("energyOut") is not None else a.get("energyAvg", 0.5))
     e_in = float(b.get("energyIn") if b.get("energyIn") is not None else b.get("energyAvg", 0.5))
     return 1.0 * bpm_diff + 6.0 * c_dist + 8.0 * abs(e_out - e_in)
@@ -1955,13 +1996,11 @@ def compute_smart_reorder(
     def edge_cost(ba: int, bb: int) -> float:
         bpm_a = blk_bpm_out[ba]
         bpm_b = blk_bpm_in[bb]
-        if bpm_a > 0.0 and bpm_b > 0.0:
-            bpm_diff = min(abs(bpm_a - bpm_b), abs(bpm_a - 2.0 * bpm_b), abs(bpm_a - 0.5 * bpm_b))
-        else:
-            bpm_diff = 12.0
+        bpm_diff, jump = _tempo_apart(bpm_a, bpm_b)
         cd = _fast_camelot_dist(blk_cam_out[ba], blk_cam_in[bb])
         if outros[ba] and intros[bb]:
-            fit = _boundary_cost(outros[ba], intros[bb], bpm_diff, cd, abs(bpm_a - bpm_b))
+            fit = _boundary_cost(outros[ba], intros[bb], bpm_diff,
+                                 _keys_apart(metas[blocks[ba][-1]], metas[blocks[bb][0]]), jump)
             if eff_goal == "smooth":
                 return fit
             # Keep the chosen energy arc / harmonic goal dominant.
@@ -2005,6 +2044,16 @@ def compute_smart_reorder(
         # Exact directed shortest path through all blocks (Held–Karp). Two
         # partial sets with the same visited mask and end have identical futures.
         costs = [[edge_cost(i, j) for j in range(b_cnt)] for i in range(b_cnt)]
+        # And how well the mixer gets from one to the other, for the pairs that may end up together.
+        for i in range(b_cnt):
+            ma = metas[blocks[i][-1]] or {}
+            likely = sorted((j for j in range(b_cnt) if j != i), key=lambda j: costs[i][j])
+            for rank, j in enumerate(likely):
+                mb = metas[blocks[j][0]] or {}
+                if not (ma.get("edges") and mb.get("edges")):
+                    continue
+                check_cancel()
+                costs[i][j] += _trouble(orig_ids[blocks[i][-1]], orig_ids[blocks[j][0]], ma, mb, style) if rank < 5 else 15.0
         starts = [anchor_blk] if lock_anchor else range(b_cnt)
         states = {(1 << i, i): (0.0, (i,)) for i in starts}
         for _ in range(1, b_cnt):

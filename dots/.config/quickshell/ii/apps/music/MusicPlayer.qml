@@ -737,6 +737,8 @@ Singleton {
         root._autoRows = ({});
         root._placed = ({});
         root._feedAskedFor = "";
+        root._companyFor = "";
+        root._misfits = 0;
         root.originalQueueOrder = [];
         root.shuffled = false;
         root.windowHead = [];
@@ -1455,7 +1457,7 @@ Singleton {
         }
         // The mixer needs the next songs in the queue to prepare them, so recommendations
         // join it a few at a time.
-        if (!mixing || left >= 5 || root.windowTail.length > 0 || root.repeatMode !== "off" || !root.autoplay) return;
+        if (!mixing || left - root._misfits >= 5 || root.windowTail.length > 0 || root.repeatMode !== "off" || !root.autoplay) return;
         const recs = root.loadedRecommendations(6);
         if (recs.length > 0) {
             const before = queueModel.count;
@@ -1521,16 +1523,45 @@ Singleton {
         };
         if (root.currentIndex < 0) return;
         const ahead = [];
-        for (let i = at; i < at + root.mixChoice && free(i); i++) ahead.push(i);
+        // Further, once the first ones turned out not to go with this song.
+        const reach = root.mixChoice * (root._companyFor === root.current?.videoId ? 2 : 1);
+        for (let i = at; i < at + reach && free(i); i++) ahead.push(i);
         if (ahead.length === 0) return;
         root._analyzeAhead(ahead);
-        const chain = MixLogic.chainAhead(MusicMix.analysis.analysisOf(root.current?.videoId || ""),
-            ahead.map(i => MusicMix.analysis.analysisOf(queueModel.get(i).videoId)));
+        const here = MusicMix.analysis.analysisOf(root.current?.videoId || "");
+        const metas = ahead.map(i => MusicMix.analysis.analysisOf(queueModel.get(i).videoId));
+        const ours = ahead.every(i => root._autoRows[queueModel.get(i).uid] || root.recommendationUids[queueModel.get(i).uid]);
+        root._misfits = ours ? MixLogic.misfits(here, metas) : 0;
+        if (ours && MixLogic.nothingFits(here, metas)) root._findCompany(null);
+        const chain = MixLogic.chainAhead(here, metas);
         if (chain.every((from, i) => from === i)) return;
         const order = Array.from({length: queueModel.count}, (_, i) => i);
         chain.forEach((from, i) => order[at + i] = at + from);
         root.applyOrderToModel(order);
         root._syncMixQueueIfActive();
+    }
+
+    // Songs a radio brought that go with nothing around them wait at the end of the line, and do
+    // not count as songs ahead: feedQueue goes on asking for others.
+    property int _misfits: 0
+    property string _companyFor: ""
+    // Nothing in the radio goes well after this song: one or two the user likes, already analyzed
+    // and known to fit, and another batch of recommendations.
+    function _findCompany(songs): void {
+        const seed = root.current?.videoId || "";
+        if (!seed || root._companyFor === seed || !root.autoplay || root.repeatMode !== "off" || root.windowTail.length > 0 || root.queueHasMore) return;
+        root._companyFor = seed;        // once per song
+        const serial = root.queueSerial, queued = root.queuedVideoIds();
+        const mine = (songs ?? MusicStore.familiar.songs()).filter(t => t?.videoId && !queued[t.videoId]);
+        MusicMix.analysis.compatible(seed, mine.map(t => t.videoId), 2, ids => {
+            if (serial !== root.queueSerial || root.current?.videoId !== seed || !MusicMix.playback.active) return;
+            const before = queueModel.count;
+            root.appendRadio(ids.map(id => mine.find(t => t.videoId === id)).filter(t => t));
+            for (let i = before; i < queueModel.count; i++) root.markRecommendation(queueModel.get(i).uid);
+            if (queueModel.count > before) return;      // appendRadio lines them up
+            root._feedAskedFor = "";
+            feedSoon.restart();
+        });
     }
 
     // A radio is nobody's playlist, so nothing else has these analyzed.

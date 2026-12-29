@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQml
+import "../MusicMixLogic.js" as MixLogic
 
 QtObject {
     id: root
@@ -91,6 +92,20 @@ QtObject {
             if (!res.ok || !res.data?.plans) return;
             root.plans = Object.assign({}, root.plans, res.data.plans);
             root.plansVersion++;
+        });
+    }
+    // Which of these songs, among the ones analyzed before, go well after this one. Best first.
+    function compatible(videoId: string, ids, limit: int, cb): void {
+        if (!root.backend.available) { cb([]); return; }
+        root.backend.request({ op: "compatible", videoId: videoId, ids: ids, limit: limit, most: MixLogic.GOOD_PAIR }, res => {
+            const songs = res.ok ? Array.from(res.data?.songs || []) : [];
+            if (songs.length > 0) {
+                const next = Object.assign({}, root.analysisMap);
+                for (const song of songs) next[song.videoId] = song;
+                root.analysisMap = next;
+                root.analysisVersion++;
+            }
+            cb(songs.map(s => String(s.videoId)));
         });
     }
     function forgetPlans(): void {

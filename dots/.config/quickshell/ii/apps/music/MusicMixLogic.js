@@ -739,6 +739,26 @@ function chainAhead(here, metas) {
     return out.concat(left);
 }
 
+// A pair up to here is one a DJ would play; the best of six songs picked blindly mostly is.
+var GOOD_PAIR = 65;
+
+// How many of the songs ahead go well neither after `here` nor after another of them. Songs not
+// analyzed yet (null) count as fine.
+function misfits(here, metas) {
+    return metas.filter(function(meta, i) {
+        if (!here || !meta || !(meta.bpm > 0)) return false;
+        return djCost(here, meta) > GOOD_PAIR
+            && !metas.some(function(other, j) { return j !== i && other && other.bpm > 0 && djCost(other, meta) <= GOOD_PAIR; });
+    }).length;
+}
+
+// Every song ahead is known, and none goes well after this one.
+function nothingFits(here, metas) {
+    return Boolean(here) && here.bpm > 0 && metas.length > 0 && metas.every(function(meta) {
+        return meta && meta.bpm > 0 && djCost(here, meta) > GOOD_PAIR;
+    });
+}
+
 function bpmDiffInfo(bpmA, bpmB) {
     var a = Number(bpmA || 0);
     var b = Number(bpmB || 0);
@@ -748,6 +768,14 @@ function bpmDiffInfo(bpmA, bpmB) {
         diff: diff,
         label: diff === 0 ? "Same BPM" : ("Δ " + diff + " BPM")
     };
+}
+
+// How far apart two keys sound once the mix has moved the second one (mix_presets._key_cost).
+function keysApart(metaA, metaB) {
+    var plain = camelotDistance(metaA && metaA.camelot, metaB && metaB.camelot);
+    if (plain <= 2) return plain;
+    if (Math.min(metaA.keyConfidence ?? 1, metaB.keyConfidence ?? 1) < 0.5) return 4;
+    return 2.5 + 0.5 * Math.abs(keyShift(metaA.camelot, metaB.camelot));
 }
 
 function pairReorderCost(metaA, metaB) {
@@ -762,12 +790,13 @@ function pairReorderCost(metaA, metaB) {
     var outro = metaA && metaA.outroProfile, intro = metaB && metaB.introProfile;
     if (outro && intro) {
         var a = outro.drive, b = intro.drive, calm = Math.max(outro.fade, 1 - a);
-        var jump = Math.abs(bpmA - bpmB);
+        // At half or double time the step is felt, but not as much as the plain numbers say.
+        var jump = bpmA > 0 && bpmB > 0 ? Math.min(Math.abs(bpmA - bpmB), bpmDiff + 16) : Math.abs(bpmA - bpmB);
         var body = 0.95 * jump + 0.075 * Math.pow(Math.max(0, jump - 14), 2)
             + 38 * Math.abs((outro.bodyDensity ?? 0.5) - (intro.bodyDensity ?? 0.5))
             + 26 * Math.abs((outro.bodyBass ?? 0.5) - (intro.bodyBass ?? 0.5));
         return body + Math.min(36, bpmDiff) * (0.20 + 0.8 * a)
-            + cDist * (2 + 3 * a)
+            + keysApart(metaA, metaB) * (3 + 4 * a)
             + 32 * Math.abs(a - b) + 32 * (a - b) * (a - b) + 12 * Math.abs(outro.motion - intro.motion)
             + 12 * Math.abs(outro.level - intro.level)
             + 22 * intro.vocal * (calm + outro.vocal)

@@ -50,7 +50,9 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 - `MusicPlayer.feedQueue()` loads the next page of the queue and, under Mix,
   adds recommendations when few songs are left. `improveNextMix()` asks for the
   analysis of the next 12 songs (`_analyzeAhead`) and lines up the free ones with
-  `MixLogic.chainAhead()`: radio picks, recommendations and free queue entries. Playlist and liked tracks follow the
+  `MixLogic.chainAhead()`: radio picks, recommendations and free queue entries. When none of
+  those goes with the song playing (`MixLogic.nothingFits`), `_findCompany` looks among the liked
+  and known songs already analyzed (daemon op `compatible`), then asks for another batch. Playlist and liked tracks follow the
   order on the page. `syncPlaylistOrder()` preserves the active UID, shuffled
   queues and manually placed rows, and waits for a running transition to end.
 - `MixCollectionPage` supplies the shared playlist delegate and editor to
@@ -99,6 +101,12 @@ upgrades older rows in the background and keeps manual BPM corrections.
   ending favours a quiet opening. The whole song contributes attack density
   in eight-second sections, bass proportion and the absolute tempo jump.
   Half/double matching is useful for sync but does not erase tempo changes.
+- `pair_reorder_cost` counts half and double time as a smaller step than the numbers say, not
+  as none, and a key clash the mix can repair as less than one it only guesses at. The exact
+  search then adds `_trouble`: what is left of the planner's harm for the five likeliest
+  next songs of each, so the order also knows which transitions really work.
+- `_estimate_bpm` halves a tempo of 150 or more when the hits are too dense for it and barely
+  repeat (a calm song counted twice). Rows at 150 or more from before that are analysed again once.
 - Smooth uses an exact directed path for up to 13 blocks and tries tempo-sorted
   seeds alongside nearest neighbours for larger sets. Edited pairs stay linked
   except for measured jumps of at least 40 BPM in Smooth. Keep their settings

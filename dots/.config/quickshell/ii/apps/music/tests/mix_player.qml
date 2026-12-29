@@ -40,6 +40,7 @@ ApplicationWindow {
     }
 
     property string lined: ""
+    property int before: 0
 
     // Each step waits for its condition, up to 12 s.
     readonly property var steps: [
@@ -181,6 +182,20 @@ ApplicationWindow {
             win.lined = MusicPlayer.queueUids().join();
             check("radio_is_lined_up", MusicPlayer.queue.count === 6 && (MusicPlayer.improveNextMix(), MusicPlayer.queueUids().join() === win.lined)
                 && MusicPlayer.current.videoId === "mix_t2" && Object.keys(MusicPlayer._askedAnalysis).length >= 5, MusicPlayer.queueRowsCopy().map(t => t.videoId));
+            // Nothing in the radio fits: a song the user likes, already analyzed, joins it.
+            const map = Object.assign({}, MusicMix.analysis.analysisMap);
+            for (const n of [3, 6, 7, 0, 5]) map["mix_t" + n] = Object.assign({}, map["mix_t" + n], { bpm: 171, camelot: "2A" });
+            MusicMix.analysis.analysisMap = map;
+            MusicPlayer.autoplay = true;
+            MusicPlayer._companyFor = "";
+            win.before = MusicPlayer.queue.count;
+            MusicPlayer._findCompany([win.track(4), win.track(1)]);
+        } },
+        { name: "company_joins", when: () => MusicPlayer.queue.count > win.before, run: () => {
+            const last = MusicPlayer.queue.count - 1;
+            const joined = MusicPlayer.queueRowsCopy().filter(t => ["mix_t4", "mix_t1"].includes(t.videoId));
+            check("liked_songs_join", joined.length > 0 && last >= win.before, MusicPlayer.queueRowsCopy().map(t => t.videoId));
+            check("asks_once_per_song", (MusicPlayer._findCompany([win.track(1)]), MusicPlayer.queue.count === last + 1));
             // Off in one playlist leaves everything else mixing.
             MusicPlayer.queue.setProperty(0, "sourceId", "PL_quiet");
             MusicPlayer.applyCurrentFromQueue(0);

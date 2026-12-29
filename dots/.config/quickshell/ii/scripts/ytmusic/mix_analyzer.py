@@ -356,6 +356,15 @@ def _estimate_bpm(onset: np.ndarray, fps: float) -> float:
         ):
             best_bpm *= 2.0
 
+    # The other way round: a band strumming sixteenths at 82 reads as 164. A real 164 that is
+    # denser than eighths comes from a machine, and repeats itself exactly.
+    if best_bpm >= 150.0:
+        hits = int(np.sum((onset[1:-1] > onset[:-2]) & (onset[1:-1] > onset[2:]) & (onset[1:-1] > 0.85)))
+        per_beat = hits / max(1.0, n / fps) / (best_bpm / 60.0)
+        repeats = float(np.max(_ac_interp((2.0, 4.0, 8.0) * np.array([(fps * 60.0) / best_bpm]))))
+        if per_beat >= 2.4 and repeats < 0.5:
+            best_bpm *= 0.5
+
     # Continuous multi-harmonic fine comb refinement (harmonics 1..16 -> < 0.02 BPM precision)
     fine_bpms = np.linspace(max(min_bpm, best_bpm - 1.2), min(max_bpm, best_bpm + 1.2), 241)
     fine_lags = (fps * 60.0) / fine_bpms
@@ -1070,6 +1079,11 @@ class AnalysisStore:
                 self._conn.execute("ALTER TABLE track_analysis ADD COLUMN structure_json TEXT NOT NULL DEFAULT '{}'")
             if "bands_blob" not in cols:
                 self._conn.execute("ALTER TABLE track_analysis ADD COLUMN bands_blob BLOB NOT NULL DEFAULT X''")
+            # Calm songs used to be read at double their tempo: only the ones that may be wrong
+            # are analysed again, once.
+            if self._conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+                self._conn.execute("UPDATE track_analysis SET schema_version = 7 WHERE schema_version = 8 AND bpm >= 150")
+                self._conn.execute("PRAGMA user_version = 1")
             self._conn.commit()
 
     def close(self) -> None:

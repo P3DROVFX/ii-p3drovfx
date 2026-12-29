@@ -1,6 +1,8 @@
 """Silent end-to-end checks for the automatic mixer's edge analysis and cue policy."""
 import inspect
 import itertools
+import json
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -116,6 +118,18 @@ class AutoMix(unittest.TestCase):
         sparse = track(0.6, bpm=140)
         sparse["introProfile"].update(bodyDensity=0.3, bodyBass=0.5)
         self.assertLess(pair_reorder_cost(dense, dense), pair_reorder_cost(dense, sparse))
+
+    def test_order_cost_is_the_same_in_the_app(self):
+        songs = [dict(track(0.3 + 0.1 * i, bpm=bpm), camelot=key, keyConfidence=sure)
+                 for i, (bpm, key, sure) in enumerate([(164, "8A", 0.9), (82, "2A", 0.9), (124, "9B", 0.3), (98, "10B", 0.6), (0, "", 0.0)])]
+        pairs = [[a, b] for a, b in itertools.permutations(songs, 2)]
+        script = ("const vm=require('vm'),fs=require('fs'),L={};"
+                  "vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8').replace('.pragma library',''),L);"
+                  "console.log(JSON.stringify(JSON.parse(fs.readFileSync(0)).map(p=>L.pairReorderCost(p[0],p[1]))))")
+        logic = Path(__file__).resolve().parents[2] / "apps/music/MusicMixLogic.js"
+        out = subprocess.run(["node", "-e", script, str(logic)], input=json.dumps(pairs), capture_output=True, text=True, check=True)
+        for (a, b), app in zip(pairs, json.loads(out.stdout)):
+            self.assertAlmostEqual(pair_reorder_cost(a, b), app, places=6)
 
     def test_vocal_pickup_is_heard_at_once(self):
         a, b = track(0.9, bpm=157), track(0.8, bpm=130, vocal=0.95)
@@ -329,6 +343,9 @@ class AutoMix(unittest.TestCase):
                 plan = result["transition"]
                 self.assertEqual(plan["in_start_sec"], 0)
                 self.assertEqual(plan["resolved_preset"], result["autoInfo"]["presetName"])
+                found = daemon.handle(dict(op="compatible", videoId="a", ids=["b", "a", "never seen"], most=1000))["songs"]
+                self.assertEqual([s["videoId"] for s in found], ["b"])
+                self.assertEqual(daemon.handle(dict(op="compatible", videoId="a", ids=["b"], most=0.001))["songs"], [])
                 shown = daemon.handle(dict(op="autoPlans", pairs=[["a", "b"]]))["plans"]["a->b"]
                 for k in ("vol_a", "vol_b", "vol_interp"):
                     self.assertEqual(shown["curves"][k], plan["curves"][k])

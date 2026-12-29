@@ -30,6 +30,7 @@ from mix_presets import (
     EFFECT_TYPES,
     EQ_CURVES,
     editor_catalog,
+    pair_reorder_cost,
     PRESET_IDS,
     PRESET_META,
     TRANSITION_SCHEMA_VERSION,
@@ -485,6 +486,17 @@ class MixDaemon:
                     "keyDistance": tr["auto_metrics"]["camelot_dist"], "synced": tr["beatmatch_mode"] != "off",
                 }
             return {"plans": plans}
+
+        if op == "compatible":
+            here = self.store.get_summary(str(req.get("videoId") or ""))
+            most = float(req.get("most") or 65.0)
+            songs = []
+            for vid in dict.fromkeys(str(v) for v in (req.get("ids") or [])[:1500]) if here else ():
+                meta = self.store.get_summary(vid) if vid != here["videoId"] else None
+                if meta and (cost := pair_reorder_cost(here, meta)) <= most:
+                    songs.append((cost, vid, meta))
+            songs.sort(key=lambda s: s[:2])
+            return {"songs": [s[2] for s in songs[: int(req.get("limit") or 3)]]}
 
         if op == "normalize":
             self.engine.normalize = bool(req.get("value"))
