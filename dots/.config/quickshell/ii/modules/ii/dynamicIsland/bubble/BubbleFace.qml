@@ -78,7 +78,8 @@ Item {
 
     /** The mask entry for the hit target; empty while the bubble is away. */
     readonly property Region maskRegion: region
-    readonly property alias pointerPosition: hover.point
+    /** The pointer in the hit target's own coordinates. */
+    readonly property point pointerPosition: Qt.point(hover.point.position.x - hit.x, hover.point.position.y - hit.y)
     readonly property alias hovered: hover.hovered
 
     readonly property real wantedWidth: face.isExpanded ? face.expandedWidth
@@ -713,24 +714,28 @@ Item {
         y: face.restTop
         width: hit.live ? face.restWidth : 0
         height: hit.live ? face.restHeight : 0
+    }
 
-        HoverHandler {
-            id: hover
-            enabled: hit.live
-            onHoveredChanged: {
-                face.pointerChanged(hover.hovered);
-                if (hover.hovered) {
-                    graceTimer.stop();
-                    if (!face.isExpanded) {
-                        face.holdPending = face.mayExpand && face.canExpand && !face.skipsHold;
-                        dwellTimer.restart();
-                    }
-                } else {
-                    dwellTimer.stop();
-                    face.holdPending = false;
-                    if (face.isExpanded && !GlobalStates.fileDragActive && !face.faceHoldsOpen)
-                        graceTimer.restart();
+    // On the bubble itself and only shaped by the hit target: Qt gives hover to the topmost
+    // item and its ancestors alone, so a handler on that target, which lies over the card,
+    // left every button of the card without a pointer to follow.
+    containmentMask: hit
+    HoverHandler {
+        id: hover
+        enabled: hit.live
+        onHoveredChanged: {
+            face.pointerChanged(hover.hovered);
+            if (hover.hovered) {
+                graceTimer.stop();
+                if (!face.isExpanded) {
+                    face.holdPending = face.mayExpand && face.canExpand && !face.skipsHold;
+                    dwellTimer.restart();
                 }
+            } else {
+                dwellTimer.stop();
+                face.holdPending = false;
+                if (face.isExpanded && !GlobalStates.fileDragActive && !face.faceHoldsOpen)
+                    graceTimer.restart();
             }
         }
     }

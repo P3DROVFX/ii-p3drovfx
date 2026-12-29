@@ -73,9 +73,9 @@ Item {
     readonly property bool dragging: touch.dragging
     /** From its resting centre, -1 to 1 of its half size. */
     readonly property real leanX: bubble.hovered && !bubble.isExpanded
-        ? Math.max(-1, Math.min(1, face.pointerPosition.position.x / Math.max(1, touch.width) * 2 - 1)) : 0
+        ? Math.max(-1, Math.min(1, face.pointerPosition.x / Math.max(1, touch.width) * 2 - 1)) : 0
     readonly property real leanY: bubble.hovered && !bubble.isExpanded
-        ? Math.max(-1, Math.min(1, face.pointerPosition.position.y / Math.max(1, touch.height) * 2 - 1)) : 0
+        ? Math.max(-1, Math.min(1, face.pointerPosition.y / Math.max(1, touch.height) * 2 - 1)) : 0
     readonly property real dragX: touch.dragging ? touch.pulledX : 0
     readonly property real dragY: touch.dragging ? touch.pulledY : 0
     onHoveredChanged: bubble.stack.wake()
