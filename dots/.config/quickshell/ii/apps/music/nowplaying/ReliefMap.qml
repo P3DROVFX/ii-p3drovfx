@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import qs.music
+import "ReliefHits.js" as ReliefHits
 
 // The map of the relief Now Playing (shaders/relief.frag): a contour field in the theme colour
 // that drifts and breathes with the music, and the cover on its summit. While one song gives way
@@ -26,6 +27,7 @@ Item {
     property color inkColor: MusicStyle.reliefInk
     property bool playing: false
     property var bands: []               // MusicSpectrum, 0..1
+    property var levels: []              // MusicSpectrum.levels
     property bool heard: false
     // Where things are, in page pixels. The map takes them on the next step.
     property vector2d peak: Qt.vector2d(884, 330)
@@ -41,7 +43,8 @@ Item {
         || root.lowMid > 0.004 || root.mid > 0.004 || root.high > 0.004
         || root.lowMidHit > 0.004 || root.midHit > 0.004 || root.highHit > 0.004
         || root.swells.y > 0 || root.swells.w > 0
-        || root.swells2.y > 0 || root.swells2.w > 0 || root.loading
+        || root.swells2.y > 0 || root.swells2.w > 0
+        || root.spinAim !== 0 || root.spinBlur > 0 || root.loading
     readonly property alias blurred: blurSource
     // How far the ink is over a place of the page (0..1), for what stands there.
     function wetAt(at: point): real {
@@ -55,7 +58,8 @@ Item {
     }
 
     // What the map hears: `level` and `pulse` (bass) are slow, `beat` is each hit, up at once
-    // and gone before the next. A strong hit also sends a swell outwards from the cover.
+    // and gone before the next. Each bass hit also sends a swell outwards from the cover, as big as
+    // the hit, and the few bright hits that stand out (ReliefHits.js) spin the four corners.
     // Beyond bass, the remaining frequency bands drive independent motion: low-mids (groove/sway),
     // mids (vocals/melody swirl), highs (hi-hats/air shimmer), plus 8 spatial spectrum zones.
     property real level: 0
@@ -85,9 +89,14 @@ Item {
     property vector4d phases: Qt.vector4d(0, 0, 0, 0)      // groove, melody, shimmer, driftAngle
     property vector4d specA: Qt.vector4d(0, 0, 0, 0)       // 4 low..low-mid zones
     property vector4d specB: Qt.vector4d(0, 0, 0, 0)       // 4 mid..high zones
-    property int swellSlot: 0
-    property bool swellArmed: true
+    property vector4d swellForce: Qt.vector4d(0, 0, 0, 0)  // 0..1, the hit behind each of the four
+    property int swellSlot: 3                              // the last one sent
     property int sinceSwell: 99
+    readonly property var _hits: ReliefHits.create()
+    // The corners: how far they are turned, where they are being flung to, and the smear of it.
+    property real spin: 0
+    property real spinAim: 0
+    property real spinBlur: 0
     function follow(from: real, to: real): real {
         return from + (to - from) * (to > from ? MusicStyle.reliefAttack : MusicStyle.reliefRelease);
     }
@@ -98,9 +107,6 @@ Item {
     // the map is drawn in: each frequency region compares its 50 ms rise against its own
     // running baseline and peak, so acoustic melodies and crisp hi-hats dance as vividly as bass.
     property var past: []
-    property real hit: 0
-    property real usual: 0
-    property real strongest: 0.06
     property real _rawLowMidHit: 0
     property real _usualLowMid: 0
     property real _strongestLowMid: 0.16
@@ -115,6 +121,7 @@ Item {
     property var _zones: [0, 0, 0, 0, 0, 0, 0, 0]
     onBandsChanged: {
         if (!root.playing || !root.heard) return;
+        ReliefHits.hear(root._hits, root.levels.length ? root.levels : root.bands, MusicStyle.reliefBassBands);
         const now = root.bands, n = now.length;
         const lowEnd = Math.min(n, MusicStyle.reliefBassBands);
         const lowMidEnd = Math.min(n, Math.max(lowEnd + 1, Math.round(n * 0.41)));
@@ -123,23 +130,15 @@ Item {
         root.past = root.past.slice(-1).concat([now]);
         if (!before || before.length !== n || lowEnd === 0) return;
 
-        let bassR = 0, lowMidR = 0, midR = 0, highR = 0, restR = 0, allR = 0;
+        let bassR = 0, lowMidR = 0, midR = 0, highR = 0, allR = 0;
         for (let i = 0; i < n; i++) {
             const r = Math.max(0, now[i] - before[i]);
             allR += r;
             if (i < lowEnd) bassR += r;
-            else {
-                restR += r;
-                if (i < lowMidEnd) lowMidR += r;
-                else if (i < midEnd) midR += r;
-                else highR += r;
-            }
+            else if (i < lowMidEnd) lowMidR += r;
+            else if (i < midEnd) midR += r;
+            else highR += r;
         }
-        const bassRise = 0.85 * bassR / lowEnd + 0.15 * restR / Math.max(1, n - lowEnd);
-        root.usual += (bassRise - root.usual) * 0.02;
-        root.strongest = Math.max(bassRise, root.strongest * 0.996, 0.09);
-        const floor = root.usual * 1.25;
-        root.hit = Math.max(root.hit, Math.min(1, Math.max(0, (bassRise - floor) / Math.max(0.03, root.strongest - floor))));
 
         const lmRise = lowMidR / Math.max(1, lowMidEnd - lowEnd);
         root._usualLowMid += (lmRise - root._usualLowMid) * 0.025;
@@ -189,21 +188,23 @@ Item {
             zoneSum[zi] += v;
             zoneCnt[zi]++;
         }
-        sub = subEnd > 0 ? Math.min(1, sub / subEnd) : 0;
-        bass = lowEnd > 0 ? Math.min(1, bass / lowEnd) : 0;
+        // The bands are measured against themselves: without this a song with no bass had plenty.
+        const depth = ReliefHits.depth(root._hits);
+        sub = subEnd > 0 ? Math.min(1, sub / subEnd) * depth : 0;
+        bass = lowEnd > 0 ? Math.min(1, bass / lowEnd) * depth : 0;
         lowMidRaw = lowMidEnd > lowEnd ? Math.min(1, lowMidRaw / (lowMidEnd - lowEnd)) : 0;
         midRaw = midEnd > lowMidEnd ? Math.min(1, midRaw / (midEnd - lowMidEnd)) : 0;
         highRaw = n > midEnd ? Math.min(1, highRaw / (n - midEnd)) : 0;
         const centroidRaw = all > 0.01 && n > 1 ? Math.min(1, weighted / (all * (n - 1))) : 0;
         all = n > 0 ? Math.min(1, all / n) : 0;
 
-        const hit = n > 0 ? root.hit : 0;
+        const got = ReliefHits.take(root._hits);
+        const hit = n > 0 ? Math.max(got.growing, ...got.hits, 0) : 0;
         const lmHit = n > 0 ? root._rawLowMidHit : 0;
         const mHit = n > 0 ? root._rawMidHit : 0;
         const hHit = n > 0 ? root._rawHighHit : 0;
         const flx = n > 0 ? root._rawFlux : 0;
         const punch = n > 0 ? root._rawPunch : 0;
-        root.hit = 0;
         root._rawLowMidHit = 0;
         root._rawMidHit = 0;
         root._rawHighHit = 0;
@@ -242,7 +243,8 @@ Item {
         }
         root._zones = nextZones;
 
-        root.swell(hit);
+        root.swell(n > 0 && got.hits.length > 0, hit);
+        root.fling(n > 0 ? got.brights : []);
         const dt = MusicStyle.reliefTick / 1000;
         // Sustained heavy sub-bass detector: catches real sustained 808s (sub > 0.28 for >150 ms)
         // while staying quiet during soft/bassless passages.
@@ -266,10 +268,9 @@ Item {
             root.bassFlow = (root.bassFlow + dt * (2.4 * root.bassHold + 2.8 * root.beat + 0.35 * strongPulse * strongPulse)) % 5.0;
             root.radialFlow += dt * (0.015 + 0.92 * root.bassHold + 1.15 * root.beat + 0.22 * strongPulse * strongPulse + 0.04 * root.mid);
             root.time += dt * MusicStyle.reliefSpeed
-                * (0.55 + 0.45 * d + MusicStyle.reliefLevelBoost * root.level * (0.45 + 0.45 * d)
-                    + MusicStyle.reliefBeatBoost * 0.75 * root.beat * root.beat
-                    + 1.2 * root.bassHold
-                    + (0.30 + 0.75 * d) * root.mid + (0.30 + 0.75 * d) * root.lowMid);
+                * (1 + MusicStyle.reliefLevelBoost * root.level
+                    + MusicStyle.reliefBeatBoost * root.beat * root.beat
+                    + 1.2 * root.bassHold);
             root.hiTime += dt * (0.06 + (0.25 + 1.05 * d) * root.high + (0.35 + 1.35 * d) * root.highHit + 0.30 * root.flux * d);
             const p = root.phases;
             // Calm songs glide slowly like tides; energetic songs accelerate organically with `drive`.
@@ -305,32 +306,47 @@ Item {
         root.specB = Qt.vector4d(nextZones[4], nextZones[5], nextZones[6], nextZones[7]);
         root.apply();
     }
-    function swell(hit: real): void {
-        const s1 = root.swells, s2 = root.swells2;
-        const on = MusicStyle.reliefSwellSpeed * 1.32, fade = root.playing ? 0.968 : 0.88;
-        const next1 = Qt.vector4d(s1.x + on, s1.y * fade, s1.z + on, s1.w * fade);
-        const next2 = Qt.vector4d(s2.x + on, s2.y * fade, s2.z + on, s2.w * fade);
-        root.sinceSwell++;
-        if (hit < 0.16) root.swellArmed = true;
-        // 4-slot round-robin with fast re-arm: back-to-back double/triple kicks each launch
-        // their own shockwave ring (~66 ms minimum spacing) without cancelling live waves.
-        if (hit > 0.20 && root.sinceSwell >= 2 && (root.swellArmed || root.sinceSwell >= 4)) {
-            root.sinceSwell = 0;
-            root.swellArmed = false;
-            const amp = Math.min(1.15, hit * 1.26);
-            const slot = root.swellSlot;
-            root.swellSlot = (slot + 1) % 4;
-            if (slot === 0) { next1.x = 0.72; next1.y = amp; }
-            else if (slot === 1) { next1.z = 0.72; next1.w = amp; }
-            else if (slot === 2) { next2.x = 0.72; next2.y = amp; }
-            else { next2.z = 0.72; next2.w = amp; }
+    // A soft hit sends a low, thin ring that dies on the way; a hard one a tall and wide one that
+    // runs to the edges. Four at once, so quick double kicks do not cancel each other.
+    function swell(fresh: bool, hit: real): void {
+        const radii = [root.swells.x, root.swells.z, root.swells2.x, root.swells2.z];
+        const heights = [root.swells.y, root.swells.w, root.swells2.y, root.swells2.w];
+        const forces = [root.swellForce.x, root.swellForce.y, root.swellForce.z, root.swellForce.w];
+        for (let i = 0; i < 4; i++) {
+            radii[i] += MusicStyle.reliefSwellSpeed * (0.85 + 0.75 * forces[i]);
+            heights[i] *= root.playing ? 0.935 + 0.04 * forces[i] : 0.88;
+            if (heights[i] < 0.01) heights[i] = 0;
         }
-        if (next1.y < 0.01) next1.y = 0;
-        if (next1.w < 0.01) next1.w = 0;
-        if (next2.y < 0.01) next2.y = 0;
-        if (next2.w < 0.01) next2.w = 0;
-        root.swells = next1;
-        root.swells2 = next2;
+        root.sinceSwell++;
+        const height = 0.2 + 1.1 * Math.pow(hit, 1.2);
+        if (fresh && root.sinceSwell >= 2) {
+            root.sinceSwell = 0;
+            root.swellSlot = (root.swellSlot + 1) % 4;
+            radii[root.swellSlot] = 0.72;
+            heights[root.swellSlot] = height;
+            forces[root.swellSlot] = hit;
+        } else if (hit > forces[root.swellSlot] && root.sinceSwell < 6) {
+            // Still rising when it was sent.
+            heights[root.swellSlot] = Math.max(heights[root.swellSlot], height);
+            forces[root.swellSlot] = hit;
+        }
+        root.swells = Qt.vector4d(radii[0], heights[0], radii[1], heights[1]);
+        root.swells2 = Qt.vector4d(radii[2], heights[2], radii[3], heights[3]);
+        root.swellForce = Qt.vector4d(forces[0], forces[1], forces[2], forces[3]);
+    }
+    // Each stick hit turns the rim of the page around its centre, once one way and once the other.
+    // It glides there and stays; left alone it drifts back, too slowly to be seen as a pull.
+    function fling(brights: var): void {
+        for (const force of brights)
+            root.spinAim = (root.spinAim > 0 ? -1 : 1) * MusicStyle.reliefSpin * (0.5 + 0.5 * force);
+        const moved = (root.spinAim - root.spin) * 0.24;
+        root.spin += moved;
+        root.spinAim *= root.playing ? 0.985 : 0.9;
+        root.spinBlur = Math.abs(moved) > 0.012 ? Math.abs(moved) * 0.45 : 0;
+        if (Math.abs(root.spinAim) < 0.002 && Math.abs(root.spin) < 0.002) {
+            root.spinAim = 0;
+            root.spin = 0;
+        }
     }
     // Everything that moves reaches the shader here, so one step is one drawing of the map.
     function apply(): void {
@@ -341,6 +357,13 @@ Item {
         field.beat = root.beat;
         field.swells = root.swells;
         field.swells2 = root.swells2;
+        field.swellForce = root.swellForce;
+        field.spin = root.spin;
+        smear.arc = root.spinBlur;
+        smear.peak = root.peak;
+        smear.peakRadius = root.rise > 0 ? root.peakRadius * root.rise : 0.001;
+        smear.peak2 = root.peak2;
+        smear.peakRadius2 = root.rise2 > 0 ? Math.max(1, root.peakRadius2) * root.rise2 : 0.001;
         field.bassSustain = root.bassSustain;
         field.bassFlow = root.bassFlow;
         field.radialFlow = root.radialFlow;
@@ -397,6 +420,8 @@ Item {
         property real beat: 0
         property vector4d swells
         property vector4d swells2: Qt.vector4d(0, 0, 0, 0)
+        property vector4d swellForce: Qt.vector4d(0, 0, 0, 0)
+        property real spin: 0
         property vector2d bassSustain: Qt.vector2d(0, 0)
         property real bassFlow: 0
         property real radialFlow: 0
@@ -433,6 +458,21 @@ Item {
         mipmap: true
         textureSize: Qt.size(Math.max(1, Math.ceil(root.width * Screen.devicePixelRatio * MusicStyle.reliefMapScale)),
             Math.max(1, Math.ceil(root.height * Screen.devicePixelRatio * MusicStyle.reliefMapScale)))
+    }
+
+    // The corners while the page swings, smeared along circles around its centre.
+    ShaderEffect {
+        id: smear
+        anchors.fill: parent
+        visible: arc > 0
+        property var source: page
+        property real arc: 0
+        property real peakRadius: 1
+        property real peakRadius2: 0.001
+        property vector2d peak
+        property vector2d peak2
+        property vector2d resolution: Qt.vector2d(width, height)
+        fragmentShader: Qt.resolvedUrl("shaders/reliefSpin.frag.qsb")
     }
 
     ShaderEffect {

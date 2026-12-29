@@ -35,8 +35,12 @@ Item {
     }
     MusicSpectrum {
         id: spectrum
-        active: MusicStyle.animate && MusicPlayer.isPlaying && root.shown
+        // cava takes most of a second to start: it is up while the song loads and stays a while
+        // after a pause, or the first hits are over before it hears anything.
+        active: MusicStyle.animate && root.shown && (root.going || listening.running)
     }
+    Timer { id: listening; interval: 60000 }
+    onGoingChanged: if (!root.going) listening.restart()
     ReliefOutput { id: output }
     property real dragRatio: -1
     readonly property bool endless: MusicPlayer.durationMs <= 0 && MusicPlayer.isPlaying
@@ -172,6 +176,7 @@ Item {
         peakRadius2: root.inR
         focusRadius2: peakRadius2 * root.between(340 / 244, 262 / 184)
         playing: root.going
+        levels: spectrum.levels
         bands: spectrum.bands
         heard: spectrum.heard
         ticking: beat.running

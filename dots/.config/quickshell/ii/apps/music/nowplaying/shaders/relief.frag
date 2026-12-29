@@ -43,6 +43,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 phases;       // x: groovePhase, y: melodyPhase, z: shimmerPhase, w: driftAngle
     vec4 specA;        // 4 smoothed frequency zones: sub-bass, bass, lower-mid, upper-low-mid
     vec4 specB;        // 4 smoothed frequency zones: mid, upper-mid, presence, air/brilliance
+    vec4 swellForce;   // 0..1, how hard the hit behind each swell was (slots 0..3)
+    float spin;        // radians the four corners are turned
 } ubuf;
 layout(binding = 1) uniform sampler2D cover; // square
 layout(binding = 2) uniform sampler2D cover2;
@@ -89,6 +91,31 @@ float waveCrest;       // 0..1 circular bass wave amplitude at this fragment
 float shimmerCrest;    // 0..1 melodic & high-frequency shimmer energy at this fragment
 float apron;           // the slope that carries the lines on, from the foot of the summit to the edges of the page
 float hillHeight;      // summit elevation contribution at this fragment (for contour spacing & colour plateaus)
+// The land at a place of the page, 0..1, and what warps it (yz): the cylinder around the album art
+// that travels outwards with the music. How the music bends it here is the same wherever it is
+// looked at from, so the rim of the page can show it turned.
+struct Swing { float push, glide, hiAngle, fine, hiPhase, hiBoost, strength, twist, coast; };
+vec3 ground(vec2 px, Swing s) {
+    vec2 from = px - ubuf.peak;
+    float far = length(from) / max(244.0 * ubuf.grain, 1.0);
+    // The land forms keep about the same size all the way out: a plain log of the distance made
+    // them small and slow around the cover, where the lines piled up.
+    float radialCoord = log(max(far, 0.22) + 2.0) * 5.0 - ubuf.radialFlow - s.push;
+    float ang = atan(from.y, from.x) + s.glide + s.hiAngle;
+    float beyond = max(0.0, far - 1.8);
+    float girth = 2.95 + 0.3 * beyond * beyond / (beyond + 0.6);
+    vec3 pRad = vec3(cos(ang) * girth, sin(ang) * girth, radialCoord);
+    // The land also changes by itself all the time, bass or not: the cylinder slides through the
+    // noise, each of the three layers its own way, so it goes nowhere as a whole.
+    float t = ubuf.time;
+    vec2 warp = vec2(fbm(pRad * 0.88 + vec3(1.3, 2.7, 0.0) + t * vec3(0.62, 0.46, 0.0), s.fine, s.hiPhase, s.hiBoost * 0.5),
+                     fbm(pRad * 0.88 + vec3(7.3, 3.1, 4.9) + t * vec3(-0.46, 0.62, 0.0), s.fine, s.hiPhase, s.hiBoost * 0.5));
+    warp = rot2(warp - 0.5, s.twist) + 0.5;
+    float warpAng = (warp.x - 0.5) * s.strength * 0.40 * s.coast;
+    float warpRad = (warp.y - 0.5) * s.strength * 1.08 * s.coast;
+    vec3 pWarped = vec3(rot2(pRad.xy, warpAng), pRad.z + warpRad);
+    return vec3(fbm(pWarped + t * vec3(-0.27, -0.36, 0.0), s.fine, s.hiPhase, s.hiBoost), warp);
+}
 float field(vec2 px) {
     float d = summit(px);
     float near = exp(-d * d * 0.55) * ubuf.rise, hill = 13.5 * exp(-d * d * 0.95) * ubuf.rise, radius = ubuf.peakRadius, reach = d;
@@ -121,7 +148,9 @@ float field(vec2 px) {
     float drive     = ubuf.drive;
     float kinetic   = 0.28 + 0.72 * drive;     // scales oscillatory motion down for slow, calm songs
 
-    // 4-corner rotational shake driven by genuinely crisp ultra-high frequencies (hi-hats / cymbals / air).
+    // The rim of the page (its four corners, mostly) turns as one piece around the centre, now one
+    // way, now the other: the same land seen from a turned place. It is blended with the still
+    // middle, not twisted into it, so nothing stretches. Crisp highs only add fine detail.
     vec2 uvN = clamp(px / max(ubuf.resolution, vec2(1.0)), 0.0, 1.0);
     vec2 cornerUv = step(vec2(0.5), uvN);
     vec2 cornerPx = cornerUv * ubuf.resolution;
@@ -131,15 +160,13 @@ float field(vec2 px) {
     float cornerMask = pow(smoothstep(1.02, 0.0, cornerDist), 1.65) * land;
     float ultraHigh = clamp(ubuf.specB.w * 0.90 + ubuf.specB.z * 0.35, 0.0, 1.0);
     float cornerGate = smoothstep(0.18, 0.58, ultraHigh * 0.60 + highHit * 0.95) * (0.22 + 0.78 * drive);
-    float cornerSign = (abs(cornerUv.x - cornerUv.y) < 0.5) ? 1.0 : -1.0;
-    float cornerOffset = cornerUv.x * 1.7 + cornerUv.y * 2.9;
-    float shakeOsc = sin(ubuf.phases.z * 4.0 + cornerOffset) * 0.65
-                   + cos(ubuf.phases.z * 7.0 - cornerOffset * 1.3) * 0.35;
-    float cornerShakeAngle = cornerSign * shakeOsc * (0.34 * ultraHigh + 0.44 * highHit) * cornerGate * cornerMask;
-    vec2 shakenPx = cornerPx + rot2(fromCorner, cornerShakeAngle);
+    vec2 hub = ubuf.resolution * 0.5;
+    float rim = abs(ubuf.spin) > 0.0005 ? smoothstep(1.12, 1.25, length((px - hub) / hub)) * land : 0.0;
+    vec2 turnedPx = hub + rot2(px - hub, -ubuf.spin);
+    if (rim > 0.0) apron = mix(apron, 26.0 * exp(-0.32 * summit(turnedPx) / max(ubuf.rise, 0.05)), ubuf.rise2 > 0.0 ? 0.0 : rim);
 
-    // Polar geometry around the album art centre (using shakenPx so 4-corner shakes twist the pattern).
-    vec2 fromPeak = shakenPx - ubuf.peak;
+    // Polar geometry around the album art centre.
+    vec2 fromPeak = px - ubuf.peak;
     float distPeak = length(fromPeak);
     float rc = distPeak / max(ubuf.peakRadius, 1.0);
     float rcFlow = distPeak / max(244.0 * ubuf.grain, 1.0);
@@ -150,10 +177,11 @@ float field(vec2 px) {
     vec4 sr = vec4(ubuf.swells.x, ubuf.swells.z, ubuf.swells2.x, ubuf.swells2.z);
     vec4 sa = vec4(ubuf.swells.y, ubuf.swells.w, ubuf.swells2.y, ubuf.swells2.w);
     vec4 dr = vec4(rc) - sr;
-    vec4 frontWidth = mix(vec4(0.52), vec4(0.19), step(vec4(0.0), dr));
+    // A soft hit is a thin line going out, a hard one a wide front with a wake behind it.
+    vec4 frontWidth = mix(vec4(0.52), vec4(0.19), step(vec4(0.0), dr)) * (0.45 + 0.75 * ubuf.swellForce);
     vec4 shockEnv = exp(-(dr * dr) / (frontWidth * frontWidth)) * sa;
     float shockFront = shockEnv.x + shockEnv.y + shockEnv.z + shockEnv.w;
-    vec4 wakeMask = smoothstep(vec4(0.20), vec4(-0.18), dr) * exp(-max(vec4(0.0), -dr) * 1.75) * sa;
+    vec4 wakeMask = smoothstep(vec4(0.20), vec4(-0.18), dr) * exp(-max(vec4(0.0), -dr) * 1.75) * sa * (0.3 + 0.7 * ubuf.swellForce);
     float shockWake = dot(sin(dr * 8.5), wakeMask) * 0.42;
     float wakeSum = wakeMask.x + wakeMask.y + wakeMask.z + wakeMask.w;
 
@@ -172,19 +200,12 @@ float field(vec2 px) {
     // outward to the edges of the screen — never snapping back!
     float shockRadialPush = (shockFront * 0.30 + wakeSum * 0.12 + shockWake * 0.07
         + (ubuf.pulse * 0.05 + ubuf.beat * 0.10) * exp(-max(0.0, rc - 0.85) * 0.45)) * land;
-    // The land forms keep about the same size all the way out: a plain log of the distance made
-    // them small and slow around the cover, where the lines piled up.
-    float radialCoord = log(max(rcFlow, 0.22) + 2.0) * 5.0 - ubuf.radialFlow - shockRadialPush;
     // Subtle tangential glide from mids/low-mids (scaled by kinetic so slow songs stay serene).
     float swirlAngle = (
         sin(rcFlow * 1.35 - ubuf.phases.y) * (0.022 * mid + 0.015 * midHit)
         + cos(rcFlow * 0.85 + ubuf.phases.x) * (0.028 * lowMid + 0.018 * lowMidHit)
     ) * kinetic * land;
     float hiAngle = sin(rcFlow * 4.0 - ubuf.phases.z * 2.0 + angle * 4.0) * (0.007 * high + 0.010 * highHit) * drive * land;
-    float ang = angle + swirlAngle + hiAngle;
-    float beyond = max(0.0, rcFlow - 1.8);
-    float girth = 2.95 + 0.3 * beyond * beyond / (beyond + 0.6);
-    vec3 pRad = vec3(cos(ang) * girth, sin(ang) * girth, radialCoord);
 
     // Living domain warp in cylindrical space: smooth right at the cover outline (d < 1.3)
     // so the album art edge stays crisp, while full-strength islands travel outward across the page.
@@ -193,16 +214,16 @@ float field(vec2 px) {
     float strength = 1.9 + 0.52 * ubuf.pulse + 0.24 * ubuf.beat * land + 0.35 * shockFront * land
         + 0.34 * bassHold * subEnv * land
         + (0.26 * lowMid + 0.24 * mid + 0.12 * midHit * kinetic + 0.10 * flux * drive) * land;
-    vec2 warp = vec2(fbm(pRad * 0.88 + vec3(1.3, 2.7, 0.0), fine, hiPhase, hiBoost * 0.5),
-                     fbm(pRad * 0.88 + vec3(7.3, 3.1, 4.9), fine, hiPhase, hiBoost * 0.5));
     float warpTwist = ((mid - lowMid) * (0.08 + 0.16 * drive) + sin(ubuf.phases.y) * (0.04 + 0.10 * drive) * mid
-        + (midHit - lowMidHit) * 0.12 * drive) * land + cornerShakeAngle * 1.40;
-    warp = rot2(warp - 0.5, warpTwist) + 0.5;
-    float warpCoast = smoothstep(0.70, 1.38, d);
-    float warpAng = (warp.x - 0.5) * strength * 0.40 * warpCoast;
-    float warpRad = (warp.y - 0.5) * strength * 1.08 * warpCoast;
-    vec3 pWarped = vec3(rot2(pRad.xy, warpAng), pRad.z + warpRad);
-    float h = fbm(pWarped + vec3(0.0, 0.0, ubuf.time * 0.07), fine, hiPhase, hiBoost);
+        + (midHit - lowMidHit) * 0.12 * drive) * land;
+    Swing swing = Swing(shockRadialPush, swirlAngle, hiAngle, fine, hiPhase, hiBoost, strength, warpTwist, smoothstep(0.70, 1.38, d));
+    vec3 land3 = vec3(0.5);
+    if (rim < 1.0) land3 += (ground(px, swing) - 0.5) * (1.0 - rim);
+    if (rim > 0.0) land3 += (ground(turnedPx, swing) - 0.5) * rim;
+    // Two lands averaged are flatter than either.
+    land3 = (land3 - 0.5) / sqrt(rim * rim + (1.0 - rim) * (1.0 - rim)) + 0.5;
+    float h = land3.x;
+    vec2 warp = land3.yz;
     rough = clamp((warp.x - 0.5) * 0.5 + (h - 0.5) * 0.24, -0.2, 0.2);
 
     // 8-zone spatial frequency resonance (gentle breathing in calm songs, fuller when drive rises).
@@ -228,7 +249,7 @@ float field(vec2 px) {
     ) * coast * (0.28 + 0.22 * drive);
 
     shimmerCrest = clamp(
-        (abs(cornerShakeAngle) * 1.85 + (ultraHigh * 0.45 + highHit * 0.65) * cornerGate * cornerMask)
+        ((ultraHigh * 0.45 + highHit * 0.65) * cornerGate * cornerMask)
         + max(0.0, highDance) * (0.18 + 0.26 * high * drive),
         0.0, 1.25
     ) * land;

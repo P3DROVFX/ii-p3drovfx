@@ -9,6 +9,7 @@ Item {
     property bool active: false
     readonly property int count: 32
     property var bands: []            // the last frame stays when it stops
+    property var levels: []           // the same as it is, no band measured against itself; set before `bands`
     // Sound is coming in: false when cava is missing or after about a second and a half of silence.
     readonly property bool heard: active && quietFrames < 90
     property int quietFrames: 90
@@ -37,6 +38,7 @@ Item {
                 else if (root.quietFrames < 90) root.quietFrames++;
                 if (!root.heard) return;
                 root.peaks = frame.map((v, i) => Math.max(v, (root.peaks[i] ?? 0) * 0.997));
+                root.levels = frame;
                 root.bands = frame.map((v, i) => Math.min(1, v / Math.max(0.05, Math.pow(root.peaks[i], 0.75))));
             }
         }

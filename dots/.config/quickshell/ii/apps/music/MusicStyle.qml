@@ -1111,6 +1111,7 @@ Singleton {
     readonly property real reliefRelease: 0.07
     readonly property real reliefHitAttack: 0.75       // of the way to the hit in one step
     readonly property real reliefHitDecay: 0.82        // a step, about 0.12 s to half
+    readonly property real reliefSpin: 0.18            // radians the strongest bright hit turns the corners
     readonly property real reliefSwellSpeed: 0.1       // cover radii a step, the swell a hit sends out
     readonly property real textCaptionTracking: 1.2
     readonly property int textCaptionSize: 12
