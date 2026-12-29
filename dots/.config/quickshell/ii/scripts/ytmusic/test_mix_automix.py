@@ -121,8 +121,47 @@ class AutoMix(unittest.TestCase):
         sparse["introProfile"].update(bodyDensity=0.3, bodyBass=0.5)
         self.assertLess(pair_reorder_cost(dense, dense), pair_reorder_cost(dense, sparse))
 
+    def test_a_frantic_song_is_not_put_next_to_a_calm_one(self):
+        # The same tempo, key and quiet ends. Under its own compressor the frantic one used to
+        # read as having fewer attacks than the calm one.
+        sr, rng = 22050, np.random.default_rng(3)
+        t = np.arange(40 * sr) / sr
+        ends = np.minimum(1, np.minimum(t, 40 - t) / 6)
+        beat, sixteenth = t % (60 / 150), t % (15 / 150)
+        kick = np.sin(2 * np.pi * 55 * beat) * np.exp(-9 * beat)
+        chord = sum(np.sin(2 * np.pi * f * t) for f in (220, 277, 330)) / 3
+        noise = rng.standard_normal(t.size)
+        calm = 0.25 * ends * (0.7 * kick + 0.3 * chord)
+        frantic = 0.95 * ends * np.tanh(4 * (kick + 0.4 * chord + 0.8 * noise * np.exp(-30 * sixteenth) + 0.25 * noise))
+        with tempfile.TemporaryDirectory() as tmp:
+            path, songs = Path(tmp) / "song.wav", {}
+            for name, audio in (("calm", calm), ("frantic", frantic)):
+                write_audio(path, audio)
+                songs[name] = analyze_audio_file(name, path)
+        slow, fast = (songs[n]["introProfile"] for n in ("calm", "frantic"))
+        self.assertLess(slow["bodyIntensity"], 0.3)
+        self.assertGreater(fast["bodyIntensity"], 0.7)
+        self.assertGreater(fast["bodyDensity"], slow["bodyDensity"])
+
+        def song(value, bpm):
+            meta = track(0.05, bpm=bpm)
+            for side in ("introProfile", "outroProfile"):
+                meta[side] = dict(meta[side], bodyDensity=0.5, bodyBass=0.9, bodyIntensity=value)
+            return meta
+        # The two closest in tempo are the two furthest apart in everything else.
+        meta = {"calm": song(0.2, 150), "wild": song(0.9, 148), "calm2": song(0.25, 143), "wild2": song(0.85, 155),
+                "mid": song(0.55, 146)}
+        order = compute_smart_reorder([{"videoId": k} for k in meta], meta)["videoIds"]
+        self.assertGreater(abs(order.index("calm") - order.index("wild")), 1, order)
+        self.assertEqual(abs(order.index("calm") - order.index("calm2")), 1, order)
+        self.assertEqual(order[2], "mid", order)
+
     def test_order_cost_is_the_same_in_the_app(self):
-        songs = [dict(track(0.3 + 0.1 * i, bpm=bpm), camelot=key, keyConfidence=sure)
+        def hard(meta, value):
+            for side in ("introProfile", "outroProfile"):
+                meta[side] = dict(meta[side], bodyDensity=1 - value, **({"bodyIntensity": value} if value < 0.6 else {}))
+            return meta
+        songs = [dict(hard(track(0.3 + 0.1 * i, bpm=bpm), 0.15 * i), camelot=key, keyConfidence=sure)
                  for i, (bpm, key, sure) in enumerate([(164, "8A", 0.9), (82, "2A", 0.9), (124, "9B", 0.3), (98, "10B", 0.6), (0, "", 0.0)])]
         pairs = [[a, b] for a, b in itertools.permutations(songs, 2)]
         script = ("const vm=require('vm'),fs=require('fs'),L={};"

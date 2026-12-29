@@ -42,7 +42,7 @@ from scipy import signal
 from mix_cache import AUDIO_CACHE_DIR, CACHE_ROOT, AudioCache, is_youtube_id
 
 ANALYSIS_DB_PATH = CACHE_ROOT / "analysis.db"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 SAMPLE_RATE = 22050
 WAVEFORM_FPS = 150.0  # ~150 samples/sec for crisp 3-band RGB waveforms & minimap
 SILENCE_DBFS = -45.0
@@ -247,8 +247,9 @@ def _stft_pieces(samples: np.ndarray, sr: int, n_fft: int, hop: int, frames: int
         yield np.abs(z).astype(np.float32)
 
 
-def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Compute STFT onset envelope, low-band energy, spectral flux, vocal ratio, and vocal stability."""
+def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Compute STFT onset envelope, low-band energy, spectral flux, vocal ratio, vocal stability
+    and how much the mids and the highs stir (for _intensity)."""
     n_fft = 1024
     hop = 256
     fps = sr / hop  # 86.1328125 Hz
@@ -259,19 +260,24 @@ def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[
     hi_mask = freqs >= 4500.0
     vocal_mask = (freqs >= 300.0) & (freqs <= 3000.0)
 
-    parts, before = [], None
+    parts, before, fine_before = [], None, None
     for mag in _stft_pieces(samples, sr, n_fft, hop):
         power = (mag * mag).astype(np.float64)
         log_mag = np.log1p(10.0 * mag)
         step = np.diff(log_mag, axis=1, prepend=log_mag[:, :1] if before is None else before)
         before = log_mag[:, -1:].copy()
         diff = np.maximum(0.0, step)
+        # The same on a steeper scale, where a hit under a wall of sound still shows.
+        fine = np.log1p(1000.0 * mag[~bass_mask])
+        stir = np.maximum(0.0, np.diff(fine, axis=1, prepend=fine[:, :1] if fine_before is None else fine_before))
+        fine_before = fine[:, -1:].copy()
         parts.append((np.mean(diff[bass_mask], axis=0), np.mean(diff[mid_mask], axis=0), np.mean(diff[hi_mask], axis=0),
                       np.mean(diff, axis=0), np.mean(mag[bass_mask], axis=0), np.sum(power, axis=0),
                       np.sum(power[vocal_mask], axis=0), np.mean(np.abs(step[vocal_mask]), axis=0),
-                      np.mean(log_mag[vocal_mask], axis=0)))
+                      np.mean(log_mag[vocal_mask], axis=0),
+                      np.mean(stir[mid_mask[~bass_mask]], axis=0), np.mean(stir[hi_mask[~bass_mask]], axis=0)))
     (flux_bass, flux_mid, flux_hi, flux, bass_mag, tot_pow, voc_pow, voc_flux,
-     voc_mag) = (np.concatenate(p) for p in zip(*parts))
+     voc_mag, stir_mid, stir_hi) = (np.concatenate(p) for p in zip(*parts))
 
     raw_onset = (1.65 * flux_bass + 1.0 * flux_mid + 0.45 * flux_hi).astype(np.float64)
     total_flux = flux.astype(np.float64)
@@ -291,7 +297,7 @@ def _compute_stft_features(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[
     vocal_ratio = np.clip(voc_pow / (tot_pow + 1e-12), 0.0, 1.0)
     vocal_stability = np.clip(1.0 - (voc_flux / ((voc_mag + 1e-6) * 1.15)), 0.0, 1.0)
 
-    return onset, fps, low_energy, total_flux, vocal_ratio, vocal_stability
+    return onset, fps, low_energy, total_flux, vocal_ratio, vocal_stability, np.array([stir_mid, stir_hi])
 
 
 def _estimate_bpm(onset: np.ndarray, fps: float) -> float:
@@ -597,9 +603,33 @@ def _compute_chroma_and_key(samples: np.ndarray, sr: int = SAMPLE_RATE) -> tuple
     return best_camelot, best_name, confidence, chroma_norm, chroma_fps
 
 
+def _intensity(stirs: np.ndarray, fps: float, first: float, last: float, lufs: float) -> tuple[float, float]:
+    """How hard a whole song hits, 0 (a slowed ballad) to 1 (hyperpop), and how busy its attacks are.
+
+    Tempo does not say it: a calm song and a frantic one can share 150 BPM. Loudness, how much the
+    mids and highs change all the time, and the attacks heard in them do. The attacks are counted
+    against a fixed step: against the song's own peaks, a wall of sound had hardly any.
+    """
+    stirs = stirs[:, int(first * fps):max(int(first * fps) + 1, int(last * fps))]
+    size = stirs.shape[1]
+    sections = max(1, round(size / fps / 8))
+    rates = []
+    for stir in stirs:
+        window = min(35, size)
+        around = np.convolve(stir, np.ones(window) / window, mode="same")
+        peaks, _ = signal.find_peaks(np.maximum(0.0, stir - around), distance=round(fps * 0.08), prominence=0.12)
+        counts, _ = np.histogram(peaks, bins=sections, range=(0, size))
+        rates.append(float(np.percentile(counts, 65)) * sections / (size / fps))
+    mid, high = (float(np.percentile(stir, 60)) for stir in stirs)
+    attacks = 0.5 * min(1.0, rates[0] / 5.0) + 0.5 * min(1.0, rates[1] / 5.5)
+    stirring = 0.5 * float(np.clip((mid - 0.05) / 0.18, 0, 1)) + 0.5 * min(1.0, high / 0.16)
+    loud = float(np.clip((lufs + 16.0) / 11.0, 0, 1))
+    return round(0.45 * loud + 0.35 * stirring + 0.20 * attacks, 3), round(attacks, 3)
+
+
 def _edge_profiles(samples: np.ndarray, bass: np.ndarray, onset: np.ndarray, flux: np.ndarray,
                    vocal_ratio: np.ndarray, stability: np.ndarray, fps: float,
-                   first: float, last: float, sr: int = SAMPLE_RATE) -> dict:
+                   first: float, last: float, stirs: np.ndarray, lufs: float, sr: int = SAMPLE_RATE) -> dict:
     """Measure the audible edges independently of the beat tracker (which can miss pickups)."""
     size = min(len(samples), len(bass))
     hop = min(round(sr * 0.25), size)
@@ -617,13 +647,10 @@ def _edge_profiles(samples: np.ndarray, bass: np.ndarray, onset: np.ndarray, flu
     lows = rms(bass)[start:stop] / reference
     voice = vocal_ratio * (0.45 + 0.55 * stability)
 
-    # The pulse of a whole song survives a breakdown at either edge. Count
-    # distinct attacks in eight-second sections, ignoring low-level FFT noise.
+    # The character of a whole song survives a breakdown at either edge.
+    intensity, density = _intensity(stirs, fps, first, last, lufs)
     peaks, _ = signal.find_peaks(onset[:len(flux)], distance=round(fps * 0.10), prominence=0.85)
     peaks = peaks[flux[peaks] >= max(0.0001, 1.2 * float(np.median(flux)))]
-    sections = max(1, round((last - first) / 8))
-    counts, _ = np.histogram(peaks / fps, bins=sections, range=(first, max(first + 0.1, last)))
-    density = min(1.0, float(np.percentile(counts, 65)) * sections / (4.5 * max(1, last - first)))
     bass_share = min(1.0, float(np.linalg.norm(lows)) / max(0.01, float(np.linalg.norm(levels))))
 
     def profile(incoming):
@@ -665,7 +692,8 @@ def _edge_profiles(samples: np.ndarray, bass: np.ndarray, onset: np.ndarray, flu
             if full.size:
                 span = (int(full[0]) + 1) * hop / sr
         features = dict(level=level, motion=motion, bass=low, vocal=vocal, fade=fade, drive=drive,
-                        spanSec=span, bodyDensity=density, bodyBass=bass_share)
+                        spanSec=span, bodyIntensity=intensity, bodyDensity=density,
+                        bodyBass=bass_share)
         # A short wash of reverb after a beat is not a quiet movement. Measure
         # the last sustained pulse separately so a fast successor can take it.
         if not incoming and level < 0.45 and len(env) >= 12:
@@ -953,7 +981,7 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         samples, SAMPLE_RATE
     )
 
-    onset, env_fps, low_energy, total_flux, vocal_ratio, vocal_stability = _compute_stft_features(
+    onset, env_fps, low_energy, total_flux, vocal_ratio, vocal_stability, stirs = _compute_stft_features(
         samples, SAMPLE_RATE
     )
     bpm = _estimate_bpm(onset, env_fps)
@@ -998,7 +1026,7 @@ def analyze_audio_file(video_id: str, audio_path: Path, low_priority: bool = Fal
         "energyAvg": energy_avg,
         # A quiet pickup below the activity gate belongs to the intro we actually play.
         **_edge_profiles(samples, lo_sig, onset, total_flux, vocal_ratio, vocal_stability, env_fps,
-                         audible, last_active),
+                         audible, last_active, stirs, loudness[0] if loudness else loudness_db - 0.9),
         "edges": _edge_maps(lo_sig, mid_sig, hi_sig, onset, total_flux, vocal_ratio, vocal_stability, env_fps,
                             audible, last_active),
         "energyIn": structure["energyIn"],
@@ -1142,11 +1170,6 @@ class AnalysisStore:
                 self._conn.execute("ALTER TABLE track_analysis ADD COLUMN structure_json TEXT NOT NULL DEFAULT '{}'")
             if "bands_blob" not in cols:
                 self._conn.execute("ALTER TABLE track_analysis ADD COLUMN bands_blob BLOB NOT NULL DEFAULT X''")
-            # Calm songs used to be read at double their tempo: only the ones that may be wrong
-            # are analysed again, once.
-            if self._conn.execute("PRAGMA user_version").fetchone()[0] < 1:
-                self._conn.execute("UPDATE track_analysis SET schema_version = 7 WHERE schema_version = 8 AND bpm >= 150")
-                self._conn.execute("PRAGMA user_version = 1")
             self._conn.commit()
 
     def close(self) -> None:

@@ -36,7 +36,12 @@ Item {
     property real grain: 1               // size of the land forms, grows with the page
     property bool ready: false
     property bool ticking: false         // step() is being called
-    readonly property bool settling: root.pulse > 0.004 || root.beat > 0.004 || root.swells.y > 0 || root.swells.w > 0 || root.loading
+    readonly property bool settling: root.pulse > 0.004 || root.beat > 0.004
+        || root.bassHold > 0.004
+        || root.lowMid > 0.004 || root.mid > 0.004 || root.high > 0.004
+        || root.lowMidHit > 0.004 || root.midHit > 0.004 || root.highHit > 0.004
+        || root.swells.y > 0 || root.swells.w > 0
+        || root.swells2.y > 0 || root.swells2.w > 0 || root.loading
     readonly property alias blurred: blurSource
     // How far the ink is over a place of the page (0..1), for what stands there.
     function wetAt(at: point): real {
@@ -51,87 +56,299 @@ Item {
 
     // What the map hears: `level` and `pulse` (bass) are slow, `beat` is each hit, up at once
     // and gone before the next. A strong hit also sends a swell outwards from the cover.
+    // Beyond bass, the remaining frequency bands drive independent motion: low-mids (groove/sway),
+    // mids (vocals/melody swirl), highs (hi-hats/air shimmer), plus 8 spatial spectrum zones.
     property real level: 0
     property real pulse: 0
     property real beat: 0
+    property real lowMid: 0
+    property real mid: 0
+    property real high: 0
+    property real centroid: 0
+    property real lowMidHit: 0
+    property real midHit: 0
+    property real highHit: 0
+    property real flux: 0
+    property real drive: 0             // 0..1 adaptive musical pace/intensity (low in slow ballads, high in energetic songs)
+    property real bassHold: 0          // 0..1 sustained heavy sub-bass (long multi-second 808s vs short kicks)
+    property real subPhase: 0          // 0..2*PI continuous slow pressure wave phase for sustained sub-bass
+    property real bassFlow: 0          // 0..5 continuous outward contour-line emission phase (wraps mod 5)
+    property real radialFlow: 0        // monotonic outward pattern travel (never snaps back; births new islands from cover)
+    property real _bassHoldSec: 0
     property real time: 4.2
-    property vector4d swells: Qt.vector4d(0, 0, 0, 0)   // radius, height; radius, height
-    property bool nextSwell: false
+    property real hiTime: 0
+    property vector4d swells: Qt.vector4d(0, 0, 0, 0)      // radius, height; radius, height (slots 0 & 1)
+    property vector4d swells2: Qt.vector4d(0, 0, 0, 0)     // radius, height; radius, height (slots 2 & 3)
+    property vector2d bassSustain: Qt.vector2d(0, 0)       // bassHold, subPhase
+    property vector4d bandsEnergy: Qt.vector4d(0, 0, 0, 0) // lowMid, mid, high, centroid
+    property vector4d bandsHit: Qt.vector4d(0, 0, 0, 0)    // lowMidHit, midHit, highHit, flux
+    property vector4d phases: Qt.vector4d(0, 0, 0, 0)      // groove, melody, shimmer, driftAngle
+    property vector4d specA: Qt.vector4d(0, 0, 0, 0)       // 4 low..low-mid zones
+    property vector4d specB: Qt.vector4d(0, 0, 0, 0)       // 4 mid..high zones
+    property int swellSlot: 0
+    property bool swellArmed: true
     property int sinceSwell: 99
     function follow(from: real, to: real): real {
         return from + (to - from) * (to > from ? MusicStyle.reliefAttack : MusicStyle.reliefRelease);
     }
+    function smoothBand(from: real, to: real, attack: real, release: real): real {
+        return from + (to - from) * (to > from ? attack : release);
+    }
     // Hits are looked for in every frame of the spectrum (60 a second), not only in the ones
-    // the map is drawn in: how much the bands rose in 50 ms, mostly the low ones, over the
-    // song's usual rise and up to its strongest.
+    // the map is drawn in: each frequency region compares its 50 ms rise against its own
+    // running baseline and peak, so acoustic melodies and crisp hi-hats dance as vividly as bass.
     property var past: []
     property real hit: 0
     property real usual: 0
     property real strongest: 0.06
+    property real _rawLowMidHit: 0
+    property real _usualLowMid: 0
+    property real _strongestLowMid: 0.16
+    property real _rawMidHit: 0
+    property real _usualMid: 0
+    property real _strongestMid: 0.16
+    property real _rawHighHit: 0
+    property real _usualHigh: 0
+    property real _strongestHigh: 0.16
+    property real _rawFlux: 0
+    property real _rawPunch: 0
+    property var _zones: [0, 0, 0, 0, 0, 0, 0, 0]
     onBandsChanged: {
         if (!root.playing || !root.heard) return;
-        const now = root.bands, low = Math.min(now.length, MusicStyle.reliefBassBands);
-        const before = root.past.length > 2 ? root.past[0] : null;
-        root.past = root.past.slice(-2).concat([now]);
-        if (!before || before.length !== now.length || low === 0) return;
-        let bass = 0, rest = 0;
-        for (let i = 0; i < now.length; i++) {
-            const rise = Math.max(0, now[i] - before[i]);
-            if (i < low) bass += rise;
-            else rest += rise;
+        const now = root.bands, n = now.length;
+        const lowEnd = Math.min(n, MusicStyle.reliefBassBands);
+        const lowMidEnd = Math.min(n, Math.max(lowEnd + 1, Math.round(n * 0.41)));
+        const midEnd = Math.min(n, Math.max(lowMidEnd + 1, Math.round(n * 0.69)));
+        const before = root.past.length > 1 ? root.past[0] : null;
+        root.past = root.past.slice(-1).concat([now]);
+        if (!before || before.length !== n || lowEnd === 0) return;
+
+        let bassR = 0, lowMidR = 0, midR = 0, highR = 0, restR = 0, allR = 0;
+        for (let i = 0; i < n; i++) {
+            const r = Math.max(0, now[i] - before[i]);
+            allR += r;
+            if (i < lowEnd) bassR += r;
+            else {
+                restR += r;
+                if (i < lowMidEnd) lowMidR += r;
+                else if (i < midEnd) midR += r;
+                else highR += r;
+            }
         }
-        const rise = 0.85 * bass / low + 0.15 * rest / Math.max(1, now.length - low);
-        root.usual += (rise - root.usual) * 0.02;
-        root.strongest = Math.max(rise, root.strongest * 0.996, 0.05);
+        const bassRise = 0.85 * bassR / lowEnd + 0.15 * restR / Math.max(1, n - lowEnd);
+        root.usual += (bassRise - root.usual) * 0.02;
+        root.strongest = Math.max(bassRise, root.strongest * 0.996, 0.09);
         const floor = root.usual * 1.25;
-        root.hit = Math.max(root.hit, Math.min(1, Math.max(0, (rise - floor) / Math.max(0.02, root.strongest - floor))));
+        root.hit = Math.max(root.hit, Math.min(1, Math.max(0, (bassRise - floor) / Math.max(0.03, root.strongest - floor))));
+
+        const lmRise = lowMidR / Math.max(1, lowMidEnd - lowEnd);
+        root._usualLowMid += (lmRise - root._usualLowMid) * 0.025;
+        root._strongestLowMid = Math.max(lmRise, root._strongestLowMid * 0.995, 0.16);
+        const lmFloor = root._usualLowMid * 1.28;
+        root._rawLowMidHit = Math.max(root._rawLowMidHit, Math.min(1, Math.max(0, (lmRise - lmFloor) / Math.max(0.04, root._strongestLowMid - lmFloor))));
+
+        const mRise = midR / Math.max(1, midEnd - lowMidEnd);
+        root._usualMid += (mRise - root._usualMid) * 0.025;
+        root._strongestMid = Math.max(mRise, root._strongestMid * 0.995, 0.16);
+        const mFloor = root._usualMid * 1.30;
+        root._rawMidHit = Math.max(root._rawMidHit, Math.min(1, Math.max(0, (mRise - mFloor) / Math.max(0.04, root._strongestMid - mFloor))));
+
+        const hRise = highR / Math.max(1, n - midEnd);
+        root._usualHigh += (hRise - root._usualHigh) * 0.03;
+        root._strongestHigh = Math.max(hRise, root._strongestHigh * 0.994, 0.16);
+        const hFloor = root._usualHigh * 1.30;
+        root._rawHighHit = Math.max(root._rawHighHit, Math.min(1, Math.max(0, (hRise - hFloor) / Math.max(0.04, root._strongestHigh - hFloor))));
+
+        // Un-normalized percussive punch: stays low in slow, reverberant ballads even when mids are loud,
+        // and rises cleanly in rhythmic/energetic songs with frequent sharp attacks.
+        const punch = 0.55 * (bassR / lowEnd) + 0.30 * ((lowMidR + midR) / Math.max(1, midEnd - lowEnd)) + 0.15 * (highR / Math.max(1, n - midEnd));
+        root._rawPunch = Math.max(root._rawPunch, punch);
+        root._rawFlux = Math.max(root._rawFlux, Math.min(1, (allR / Math.max(1, n)) * 3.8));
     }
     function step(): void {
         const heard = root.playing && root.heard ? root.bands : [];
-        const low = Math.min(heard.length, MusicStyle.reliefBassBands);
-        let bass = 0, all = 0;
-        for (let i = 0; i < heard.length; i++) {
-            all += heard[i];
-            if (i < low) bass += heard[i];
+        const n = heard.length;
+        const lowEnd = Math.min(n, MusicStyle.reliefBassBands);
+        const subEnd = Math.min(lowEnd, 4);
+        const lowMidEnd = Math.min(n, Math.max(lowEnd + 1, Math.round(n * 0.41)));
+        const midEnd = Math.min(n, Math.max(lowMidEnd + 1, Math.round(n * 0.69)));
+
+        let sub = 0, bass = 0, lowMidRaw = 0, midRaw = 0, highRaw = 0, all = 0, weighted = 0;
+        const zoneSum = [0, 0, 0, 0, 0, 0, 0, 0];
+        const zoneCnt = [0, 0, 0, 0, 0, 0, 0, 0];
+        for (let i = 0; i < n; i++) {
+            const v = heard[i];
+            all += v;
+            weighted += v * i;
+            if (i < subEnd) sub += v;
+            if (i < lowEnd) bass += v;
+            else if (i < lowMidEnd) lowMidRaw += v;
+            else if (i < midEnd) midRaw += v;
+            else highRaw += v;
+            const zi = Math.min(7, Math.floor(i * 8 / n));
+            zoneSum[zi] += v;
+            zoneCnt[zi]++;
         }
-        bass = low > 0 ? Math.min(1, bass / low) : 0;
-        all = heard.length > 0 ? Math.min(1, all / heard.length) : 0;
-        const hit = heard.length > 0 ? root.hit : 0;
+        sub = subEnd > 0 ? Math.min(1, sub / subEnd) : 0;
+        bass = lowEnd > 0 ? Math.min(1, bass / lowEnd) : 0;
+        lowMidRaw = lowMidEnd > lowEnd ? Math.min(1, lowMidRaw / (lowMidEnd - lowEnd)) : 0;
+        midRaw = midEnd > lowMidEnd ? Math.min(1, midRaw / (midEnd - lowMidEnd)) : 0;
+        highRaw = n > midEnd ? Math.min(1, highRaw / (n - midEnd)) : 0;
+        const centroidRaw = all > 0.01 && n > 1 ? Math.min(1, weighted / (all * (n - 1))) : 0;
+        all = n > 0 ? Math.min(1, all / n) : 0;
+
+        const hit = n > 0 ? root.hit : 0;
+        const lmHit = n > 0 ? root._rawLowMidHit : 0;
+        const mHit = n > 0 ? root._rawMidHit : 0;
+        const hHit = n > 0 ? root._rawHighHit : 0;
+        const flx = n > 0 ? root._rawFlux : 0;
+        const punch = n > 0 ? root._rawPunch : 0;
         root.hit = 0;
+        root._rawLowMidHit = 0;
+        root._rawMidHit = 0;
+        root._rawHighHit = 0;
+        root._rawFlux = 0;
+        root._rawPunch = 0;
+
+        // Smooth musical pace/drive: adapts over ~1-2 seconds so slow ballads stay serene and flowing,
+        // while energetic choruses and fast songs smoothly unlock full kinetic motion.
+        const targetDrive = n > 0 ? Math.min(1, Math.max(0, (punch - 0.035) / 0.17)) : 0;
+        root.drive = root.smoothBand(root.drive, targetDrive, 0.045, 0.018);
+        const d = root.drive;
+
         root.beat = hit > root.beat ? root.beat + (hit - root.beat) * MusicStyle.reliefHitAttack : root.beat * MusicStyle.reliefHitDecay;
+        root.lowMidHit = lmHit > root.lowMidHit ? root.lowMidHit + (lmHit - root.lowMidHit) * 0.68 : root.lowMidHit * 0.80;
+        root.midHit = mHit > root.midHit ? root.midHit + (mHit - root.midHit) * 0.68 : root.midHit * 0.78;
+        root.highHit = hHit > root.highHit ? root.highHit + (hHit - root.highHit) * 0.78 : root.highHit * 0.74;
+
         root.level = root.follow(root.level, Math.sqrt(all));
         root.pulse = root.follow(root.pulse, Math.sqrt(bass));
+        // Softer smoothing in calm songs so mids breathe gracefully instead of jittering.
+        root.lowMid = root.smoothBand(root.lowMid, Math.pow(lowMidRaw, 0.88), 0.14 + 0.18 * d, 0.06 + 0.05 * d);
+        root.mid = root.smoothBand(root.mid, Math.pow(midRaw, 1.08), 0.14 + 0.20 * d, 0.06 + 0.06 * d);
+        root.high = root.smoothBand(root.high, Math.pow(highRaw, 1.18), 0.24 + 0.24 * d, 0.09 + 0.08 * d);
+        root.centroid = root.smoothBand(root.centroid, centroidRaw, 0.12, 0.06);
+        root.flux = root.smoothBand(root.flux, flx, 0.35, 0.15);
+
+        const nextZones = root._zones.slice();
+        for (let z = 0; z < 8; z++) {
+            const raw = zoneCnt[z] > 0 ? Math.min(1, zoneSum[z] / zoneCnt[z]) : 0;
+            const exp = z < 4 ? 0.88 : (z < 6 ? 1.12 : 1.08);
+            const target = Math.pow(raw, exp);
+            const atk = (0.14 + 0.18 * d) + z * (0.018 + 0.02 * d);
+            const rel = (0.05 + 0.04 * d) + z * 0.012;
+            nextZones[z] = root.playing ? root.smoothBand(nextZones[z], target, atk, rel) : nextZones[z] * 0.89;
+            if (!root.playing && nextZones[z] < 0.004) nextZones[z] = 0;
+        }
+        root._zones = nextZones;
+
         root.swell(hit);
-        if (root.playing)
-            root.time += MusicStyle.reliefTick / 1000 * MusicStyle.reliefSpeed
-                * (1 + MusicStyle.reliefLevelBoost * root.level + MusicStyle.reliefBeatBoost * root.beat * root.beat);
-        else {
+        const dt = MusicStyle.reliefTick / 1000;
+        // Sustained heavy sub-bass detector: catches real sustained 808s (sub > 0.28 for >150 ms)
+        // while staying quiet during soft/bassless passages.
+        const held = root.playing ? Math.max(0, (sub - 0.28) / 0.52) : 0;
+        if (held > 0.06)
+            root._bassHoldSec = Math.min(2.2, root._bassHoldSec + dt * (0.80 + 1.10 * held));
+        else
+            root._bassHoldSec = Math.max(0, root._bassHoldSec - dt * 4.2);
+        const targetHold = root.playing
+            ? Math.min(1, Math.max(0, (root._bassHoldSec - 0.15) / 0.45)) * Math.min(1, sub * 1.22)
+            : 0;
+        root.bassHold = root.playing
+            ? root.smoothBand(root.bassHold, targetHold, 0.16, 0.09)
+            : (root.bassHold * 0.88 < 0.004 ? 0 : root.bassHold * 0.88);
+        const strongPulse = Math.max(0, (root.pulse - 0.38) / 0.62);
+        if (root.playing) {
+            const tau = Math.PI * 2;
+            root.subPhase = (root.subPhase + dt * (0.45 + 1.65 * root.bassHold + 0.40 * strongPulse)) % tau;
+            // Controlled, bass-driven outward pattern bloom: almost still without strong bass,
+            // smoothly and unmistakably pouring outward during sustained heavy bass and punchy kicks.
+            root.bassFlow = (root.bassFlow + dt * (2.4 * root.bassHold + 2.8 * root.beat + 0.35 * strongPulse * strongPulse)) % 5.0;
+            root.radialFlow += dt * (0.015 + 0.92 * root.bassHold + 1.15 * root.beat + 0.22 * strongPulse * strongPulse + 0.04 * root.mid);
+            root.time += dt * MusicStyle.reliefSpeed
+                * (0.55 + 0.45 * d + MusicStyle.reliefLevelBoost * root.level * (0.45 + 0.45 * d)
+                    + MusicStyle.reliefBeatBoost * 0.75 * root.beat * root.beat
+                    + 1.2 * root.bassHold
+                    + (0.30 + 0.75 * d) * root.mid + (0.30 + 0.75 * d) * root.lowMid);
+            root.hiTime += dt * (0.06 + (0.25 + 1.05 * d) * root.high + (0.35 + 1.35 * d) * root.highHit + 0.30 * root.flux * d);
+            const p = root.phases;
+            // Calm songs glide slowly like tides; energetic songs accelerate organically with `drive`.
+            root.phases = Qt.vector4d(
+                (p.x + dt * (0.12 + (0.35 + 1.45 * d) * root.lowMid + (0.3 + 1.2 * d) * root.lowMidHit + 0.75 * root.pulse * d)) % tau,
+                (p.y + dt * (0.14 + (0.32 + 1.55 * d) * root.mid + (0.3 + 1.3 * d) * root.midHit + 0.45 * root.flux * d)) % tau,
+                (p.z + dt * (0.22 + (0.65 + 3.6 * d) * root.high + (1.2 + 3.8 * d) * root.highHit + 0.85 * root.flux * d)) % tau,
+                (p.w + dt * (0.05 + 0.25 * root.centroid * (0.35 + 0.65 * d) + 0.45 * root.flux * d + 0.16 * root.mid)) % tau
+            );
+        } else {
             root.pulse *= 0.92;         // the song stopped: settle within a second or so
+            root.lowMid *= 0.90;
+            root.mid *= 0.89;
+            root.high *= 0.86;
+            root.centroid *= 0.90;
+            root.flux *= 0.86;
+            root.drive *= 0.90;
             if (root.pulse < 0.004) root.pulse = 0;
             if (root.beat < 0.004) root.beat = 0;
+            if (root.lowMid < 0.004) root.lowMid = 0;
+            if (root.mid < 0.004) root.mid = 0;
+            if (root.high < 0.004) root.high = 0;
+            if (root.lowMidHit < 0.004) root.lowMidHit = 0;
+            if (root.midHit < 0.004) root.midHit = 0;
+            if (root.highHit < 0.004) root.highHit = 0;
+            if (root.flux < 0.004) root.flux = 0;
+            if (root.drive < 0.004) root.drive = 0;
         }
+        root.bassSustain = Qt.vector2d(root.bassHold, root.subPhase);
+        root.bandsEnergy = Qt.vector4d(root.lowMid, root.mid, root.high, root.centroid);
+        root.bandsHit = Qt.vector4d(root.lowMidHit, root.midHit, root.highHit, root.flux);
+        root.specA = Qt.vector4d(nextZones[0], nextZones[1], nextZones[2], nextZones[3]);
+        root.specB = Qt.vector4d(nextZones[4], nextZones[5], nextZones[6], nextZones[7]);
         root.apply();
     }
     function swell(hit: real): void {
-        const s = root.swells, on = MusicStyle.reliefSwellSpeed * 1.15, fade = root.playing ? 0.96 : 0.88;
-        const next = Qt.vector4d(s.x + on, s.y * fade, s.z + on, s.w * fade);
+        const s1 = root.swells, s2 = root.swells2;
+        const on = MusicStyle.reliefSwellSpeed * 1.32, fade = root.playing ? 0.968 : 0.88;
+        const next1 = Qt.vector4d(s1.x + on, s1.y * fade, s1.z + on, s1.w * fade);
+        const next2 = Qt.vector4d(s2.x + on, s2.y * fade, s2.z + on, s2.w * fade);
         root.sinceSwell++;
-        if (hit > 0.26 && root.sinceSwell > 5) {
+        if (hit < 0.16) root.swellArmed = true;
+        // 4-slot round-robin with fast re-arm: back-to-back double/triple kicks each launch
+        // their own shockwave ring (~66 ms minimum spacing) without cancelling live waves.
+        if (hit > 0.20 && root.sinceSwell >= 2 && (root.swellArmed || root.sinceSwell >= 4)) {
             root.sinceSwell = 0;
-            root.nextSwell = !root.nextSwell;
-            if (root.nextSwell) { next.x = 0.75; next.y = Math.min(1.0, hit * 1.15); }
-            else { next.z = 0.75; next.w = Math.min(1.0, hit * 1.15); }
+            root.swellArmed = false;
+            const amp = Math.min(1.15, hit * 1.26);
+            const slot = root.swellSlot;
+            root.swellSlot = (slot + 1) % 4;
+            if (slot === 0) { next1.x = 0.72; next1.y = amp; }
+            else if (slot === 1) { next1.z = 0.72; next1.w = amp; }
+            else if (slot === 2) { next2.x = 0.72; next2.y = amp; }
+            else { next2.z = 0.72; next2.w = amp; }
         }
-        if (next.y < 0.01) next.y = 0;
-        if (next.w < 0.01) next.w = 0;
-        root.swells = next;
+        if (next1.y < 0.01) next1.y = 0;
+        if (next1.w < 0.01) next1.w = 0;
+        if (next2.y < 0.01) next2.y = 0;
+        if (next2.w < 0.01) next2.w = 0;
+        root.swells = next1;
+        root.swells2 = next2;
     }
     // Everything that moves reaches the shader here, so one step is one drawing of the map.
     function apply(): void {
         field.time = root.time;
+        field.hiTime = root.hiTime;
+        field.drive = root.drive;
         field.pulse = root.pulse;
         field.beat = root.beat;
         field.swells = root.swells;
+        field.swells2 = root.swells2;
+        field.bassSustain = root.bassSustain;
+        field.bassFlow = root.bassFlow;
+        field.radialFlow = root.radialFlow;
+        field.bandsEnergy = root.bandsEnergy;
+        field.bandsHit = root.bandsHit;
+        field.phases = root.phases;
+        field.specA = root.specA;
+        field.specB = root.specB;
         field.peak = root.peak;
         field.peakRadius = root.peakRadius;
         field.focusRadius = root.focusRadius;
@@ -174,9 +391,20 @@ Item {
         property var cover: null
         property var cover2: null
         property real time: 0
+        property real hiTime: 0
+        property real drive: 0
         property real pulse: 0
         property real beat: 0
         property vector4d swells
+        property vector4d swells2: Qt.vector4d(0, 0, 0, 0)
+        property vector2d bassSustain: Qt.vector2d(0, 0)
+        property real bassFlow: 0
+        property real radialFlow: 0
+        property vector4d bandsEnergy: Qt.vector4d(0, 0, 0, 0)
+        property vector4d bandsHit: Qt.vector4d(0, 0, 0, 0)
+        property vector4d phases: Qt.vector4d(0, 0, 0, 0)
+        property vector4d specA: Qt.vector4d(0, 0, 0, 0)
+        property vector4d specB: Qt.vector4d(0, 0, 0, 0)
         property real peakRadius: 1
         property real focusRadius: 1
         property real footStart: 0

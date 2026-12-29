@@ -832,7 +832,7 @@ def test_13_analyzer_schema_profiles_and_silence_trim(tmp: Path) -> None:
         wf.writeframes(np.column_stack([pcm16, pcm16]).ravel().tobytes())
 
     res = analyze_audio_file("structTrack", wav_path)
-    assert res["schemaVersion"] == ANALYZER_SCHEMA_VERSION == 8
+    assert res["schemaVersion"] == ANALYZER_SCHEMA_VERSION == 9
     assert res["waveformFps"] == WAVEFORM_FPS == 150.0
     assert len(res["waveform"]) >= int(dur * 145)
     assert len(res["waveformLow"]) == len(res["waveformMid"]) == len(res["waveformHigh"]) == len(res["waveform"])
@@ -901,7 +901,7 @@ def test_14_low_prio_worker_priority_and_fast_fallback(tmp: Path, track_a: Path,
         if upgraded is not None:
             break
         time.sleep(0.05)
-    assert upgraded is not None and upgraded["schemaVersion"] == 8
+    assert upgraded is not None and upgraded["schemaVersion"] == ANALYZER_SCHEMA_VERSION
     assert abs(upgraded["bpm"] - 142.5) < 0.05 and upgraded["manualBpm"] is True, upgraded
 
     # 4. prioritize_queue: 0 for the current song, 1 for the next 2, 3 for the ones after

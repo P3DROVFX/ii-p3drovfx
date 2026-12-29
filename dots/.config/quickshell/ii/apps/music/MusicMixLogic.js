@@ -851,8 +851,11 @@ function pairReorderCost(metaA, metaB) {
         var a = outro.drive, b = intro.drive, calm = Math.max(outro.fade, 1 - a);
         // At half or double time the step is felt, but not as much as the plain numbers say.
         var jump = bpmA > 0 && bpmB > 0 ? Math.min(Math.abs(bpmA - bpmB), bpmDiff + 16) : Math.abs(bpmA - bpmB);
+        var apart = outro.bodyIntensity != null && intro.bodyIntensity != null
+            ? Math.abs(outro.bodyIntensity - intro.bodyIntensity) : 0;
         var body = 0.95 * jump + 0.075 * Math.pow(Math.max(0, jump - 14), 2)
-            + 38 * Math.abs((outro.bodyDensity ?? 0.5) - (intro.bodyDensity ?? 0.5))
+            + 30 * (apart + apart * apart)
+            + 20 * Math.abs((outro.bodyDensity ?? 0.5) - (intro.bodyDensity ?? 0.5))
             + 26 * Math.abs((outro.bodyBass ?? 0.5) - (intro.bodyBass ?? 0.5));
         return body + Math.min(36, bpmDiff) * (0.20 + 0.8 * a)
             + keysApart(metaA, metaB) * (3 + 4 * a)

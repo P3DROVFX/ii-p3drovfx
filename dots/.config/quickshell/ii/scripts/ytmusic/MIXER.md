@@ -101,7 +101,7 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 
 ## Automatic transitions
 
-Analysis v8 stores compact `introProfile` and `outroProfile` objects in SQLite
+Analysis v9 stores compact `introProfile` and `outroProfile` objects in SQLite
 and includes them in the events and summaries used by the queue. The worker
 upgrades older rows in the background and keeps manual BPM corrections.
 
@@ -111,20 +111,25 @@ upgrades older rows in the background and keeps manual BPM corrections.
   The vocal score estimates sustained energy in the voice band. Instruments
   in that band can also trigger it.
 - Keep `_boundary_cost` and `MusicMixLogic.pairReorderCost` in sync. A quiet
-  ending favours a quiet opening. The whole song contributes attack density
-  in eight-second sections, bass proportion and the absolute tempo jump.
+  ending favours a quiet opening. The whole song contributes its intensity, attack
+  density in eight-second sections, bass proportion and the absolute tempo jump.
   Half/double matching is useful for sync but does not erase tempo changes.
 - `pair_reorder_cost` counts half and double time as a smaller step than the numbers say, not
   as none, and a key clash the mix can repair as less than one it only guesses at. The exact
   search then adds `_trouble`: what is left of the planner's harm for the five likeliest
   next songs of each, so the order also knows which transitions really work.
+- `bodyIntensity` (`_intensity`) is how hard a song hits as a whole: loudness, how much its mids
+  and highs keep changing, and the attacks heard in them. Two songs with the same tempo, key and
+  quiet edges can be a ballad and hyperpop, and nothing else in the cost tells them apart. Attacks
+  are counted against a fixed step, not the song's own peaks: a wall of sound had hardly any.
+  Rise, wave and cooldown follow it too. The cost ignores it when either song was analysed before v9.
 - `_estimate_bpm` halves a tempo of 150 or more when the hits are too dense for it and barely
-  repeat (a calm song counted twice). Rows at 150 or more from before that are analysed again once.
+  repeat (a calm song counted twice).
 - Smooth uses an exact directed path for up to 13 blocks and tries tempo-sorted
   seeds alongside nearest neighbours for larger sets. Edited pairs stay linked
   except for measured jumps of at least 40 BPM in Smooth. Keep their settings
   so that joining the same pair again restores the edit.
-- v8 also stores `edges`: bass, mids and highs in absolute dBFS, attacks and
+- The analysis also stores `edges`: bass, mids and highs in absolute dBFS, attacks and
   voice, four times a second, for the first 40 s and the last 64 s. `store.get`
   returns them. Summaries do not, so plan from the whole analysis (`_plan_meta`).
 - `mix_planner.py` picks the move. Each entry of `RECIPES` is tried at every

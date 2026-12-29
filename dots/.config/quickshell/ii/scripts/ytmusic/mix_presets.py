@@ -1776,14 +1776,28 @@ def _tempo_apart(bpm_a: float, bpm_b: float) -> tuple[float, float]:
     return fitted, min(plain, fitted + 16.0)
 
 
+INTENSITY_WEIGHT = 30.0
+
+
+def _intensity_of(meta: dict[str, Any] | None) -> float | None:
+    """How hard the whole song hits; None for analyses from before it was measured."""
+    value = ((meta or {}).get("introProfile") or {}).get("bodyIntensity")
+    return None if value is None else float(value)
+
+
 def _boundary_cost(outro: dict, intro: dict, bpm_diff: float, distance: float, jump: float) -> float:
     """Directed cost shared with MusicMixLogic.pairReorderCost. Quiet tails lose their pulse."""
     a, b = outro["drive"], intro["drive"]
     calm = max(outro["fade"], 1 - a)
     # Half/double time can align a beat grid but cannot make an 89 BPM song
     # feel like 172 BPM. Prefer several small steps to one abrupt tempo cliff.
+    # The edges of a ballad and of a frantic song can both be quiet: the songs still do not go together.
+    apart = 0.0
+    if outro.get("bodyIntensity") is not None and intro.get("bodyIntensity") is not None:
+        apart = abs(outro["bodyIntensity"] - intro["bodyIntensity"])
     body = (0.95 * jump + 0.075 * max(0, jump - 14) ** 2
-            + 38 * abs(outro.get("bodyDensity", 0.5) - intro.get("bodyDensity", 0.5))
+            + INTENSITY_WEIGHT * (apart + apart ** 2)
+            + 20 * abs(outro.get("bodyDensity", 0.5) - intro.get("bodyDensity", 0.5))
             + 26 * abs(outro.get("bodyBass", 0.5) - intro.get("bodyBass", 0.5)))
     return (body + min(36.0, bpm_diff) * (0.20 + 0.8 * a)
             + distance * (3 + 4 * a)
@@ -1956,10 +1970,12 @@ def compute_smart_reorder(
         _fold_bpm_to_ref(float(metas[k]["bpm"]), ref_bpm) if analyzed_flags[k] else 0.0
         for k in range(n)
     ]
-    raw_e: list[float] = [
-        clamp(float(metas[k].get("energyAvg") if metas[k] and metas[k].get("energyAvg") is not None else 0.5), 0.0, 1.0)
-        for k in range(n)
-    ]
+    raw_e: list[float] = []
+    for meta in metas:
+        energy = _intensity_of(meta)
+        if energy is None:
+            energy = (meta or {}).get("energyAvg")
+        raw_e.append(clamp(float(0.5 if energy is None else energy), 0.0, 1.0))
     fb_vals = [folded_bpm[k] for k in range(n) if analyzed_flags[k]]
     fb_min, fb_max = min(fb_vals), max(fb_vals)
     fb_span = fb_max - fb_min
@@ -2017,7 +2033,16 @@ def compute_smart_reorder(
     else:  # smooth
         w_bpm, w_key, w_e, w_target = 1.0, 6.0, 8.0, 0.0
 
+    known_costs: list[dict[int, float]] = [{} for _ in range(b_cnt)]
+
     def edge_cost(ba: int, bb: int) -> float:
+        # The search asks for the same pairs over and over, against the clock.
+        cost = known_costs[ba].get(bb)
+        if cost is None:
+            cost = known_costs[ba][bb] = measure_edge(ba, bb)
+        return cost
+
+    def measure_edge(ba: int, bb: int) -> float:
         bpm_a = blk_bpm_out[ba]
         bpm_b = blk_bpm_in[bb]
         bpm_diff, jump = _tempo_apart(bpm_a, bpm_b)
@@ -2059,7 +2084,7 @@ def compute_smart_reorder(
                 break
 
     start_pos = 1 if lock_anchor else 0
-    deadline = time.monotonic() + (0.65 if b_cnt <= 400 else 2.2)
+    deadline = time.monotonic() + (1.5 if b_cnt <= 400 else 2.2)
 
     check_cancel()
     if b_cnt <= 1:
@@ -2206,7 +2231,7 @@ def compute_smart_reorder(
 
         if lock_anchor:
             path = build_nn(anchor_blk)
-        elif b_cnt <= 80:
+        elif b_cnt <= 400:
             step_s = max(1, (b_cnt + 5) // 6)
             starts = sorted({anchor_blk, *range(0, b_cnt, step_s)})
             path = min((build_nn(s) for s in starts), key=total_edge_cost)
@@ -2221,15 +2246,15 @@ def compute_smart_reorder(
             prefix = [anchor_blk] if lock_anchor else []
             path = min((path, prefix + rest, prefix + rest[::-1]), key=total_edge_cost)
 
-        # 2. Local improvement: directed 2-opt (bounded window for huge sets, full for <= 160) + relocate.
+        # 2. Local improvement: directed 2-opt (bounded window for huge sets, full for <= 400) + relocate.
         def _path_edge_slice(p_seq: list[int], lo: int, hi: int) -> float:
             s = 0.0
             for k in range(lo, hi):
                 s += edge_cost(p_seq[k], p_seq[k + 1])
             return s
 
-        opt_win = b_cnt if b_cnt <= 160 else (40 if b_cnt <= 400 else 18)
-        max_passes = 16 if b_cnt <= 160 else 8
+        opt_win = b_cnt if b_cnt <= 400 else 18
+        max_passes = 16 if b_cnt <= 400 else 8
         for _ in range(max_passes):
             check_cancel()
             if time.monotonic() >= deadline:
@@ -2266,8 +2291,8 @@ def compute_smart_reorder(
                 if best_r != -1:
                     path[left:best_r + 1] = path[left:best_r + 1][::-1]
                     improved = True
-            # Relocate single block to a better nearby position
-            rel_win = min(16, opt_win)
+            # Relocate single block to a better position
+            rel_win = b_cnt if b_cnt <= 400 else 16
             for p in range(start_pos, b_cnt):
                 if (p & 31) == 0:
                     check_cancel()
