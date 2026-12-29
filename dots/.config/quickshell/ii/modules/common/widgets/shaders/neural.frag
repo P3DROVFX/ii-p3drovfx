@@ -54,29 +54,31 @@ vec3 banner(vec2 p, vec2 size, float edge, inout float blur) {
     vec2 uv = p / size;
     float local = heat * glow((p - pointer) / (size.y * 0.61));
 
-    // Anchor both washes to the edges. Keep the texture out of the
-    // reading area and the gap between the controls and the logo.
+    // Keep each wash and its dots on the same edge. Inset them toward
+    // the center, reversing the offsets when an anchor changes sides.
     vec2 span = vec2(min(size.x * 0.25, 240.0), min(size.y * 0.48, 150.0));
-    vec2 left = (p - vec2(0.0, size.y)) / span;
-    vec2 right = (p - size) / span;
-    float sweep = glow(left * vec2(0.85, 1.22));
-    float tip = glow((right + vec2(0.10, 0.37)) * vec2(0.95, 0.80));
+    vec4 inward = 1.0 - 2.0 * lights;
+    vec2 first = (p - lights.xy * size) / span;
+    vec2 second = (p - lights.zw * size) / span;
+    float sweep = glow(first * vec2(0.85, 1.22));
+    float tip = glow((second - inward.zw * vec2(0.10, 0.37)) * vec2(0.95, 0.80));
     float wash = max(sweep, tip);
     float rim = exp(-abs(edge) / (23.0 + 30.0 * tip));
     // A failed check leaves the washes dim and their dots small.
     float power = mix(0.55, 1.0, vigor);
     float ring = ripple(p, size, 460.0, 34.0);
     float light = (0.74 + 0.12 * heat) * wash * power + 0.13 * local + 0.10 * ring;
-    light += 0.19 * glow((uv - vec2(0.04, 0.16)) * vec2(8.0, 3.0));
+    vec2 glint = mix(vec2(0.04, 0.16), vec2(0.96, 0.84), vec2(lights.x, 1.0 - lights.y));
+    light += 0.19 * glow((uv - glint) * vec2(8.0, 3.0));
     light += rim * (0.26 * wash + 0.40 * local);
     vec3 col = mix(surface.rgb, accent.rgb, min(light, 1.0));
     col = mix(col, ink.rgb, (0.19 + 0.22 * tip) * wash * rim * power + 0.047 * heat);
-    // The right edge diffuses deeper into the card. Limit the outside
+    // The second wash diffuses deeper into the card. Limit the outside
     // falloff to the margin so it fades before the next Settings block.
     blur += max(20.0 * sweep, 62.0 * tip);
 
-    float field = max(glow((left - vec2(0.22, -0.10)) * vec2(1.42, 1.52)),
-                      glow((right + vec2(0.25, 0.32)) * vec2(1.48, 1.12)));
+    float field = max(glow((first - inward.xy * vec2(0.22, 0.10)) * vec2(1.42, 1.52)),
+                      glow((second - inward.zw * vec2(0.25, 0.32)) * vec2(1.48, 1.12)));
     field = min(field * power + ring * (0.45 + 0.6 * field), 1.25);
     return mix(col, ink.rgb, 0.44 * halftone(p, 5.6, field));
 }

@@ -11,6 +11,7 @@ import qs.modules.common.quickToggles.androidStyle.resources
 NeuralTile {
     id: root
 
+    card.lights: Qt.vector4d(0.26, 0.00, 0.00, 0.98)
     tooltipText: Translation.tr("Neural Resources")
     readonly property bool canOpen: Config.options.monitorApp?.enable ?? true
     actionName: canOpen ? Translation.tr("System Monitor") : ""

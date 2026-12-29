@@ -13,6 +13,7 @@ NeuralTimeTile {
     readonly property var laps: TimerService.stopwatchLaps ?? []
     readonly property bool started: live && TimerService.stopwatchTime > 0
 
+    card.lights: Qt.vector4d(0.83, 1.00, 0.00, 1.00)
     tooltipText: Translation.tr("Neural Timer")
     tab: "stopwatch"
     badge: "timer"

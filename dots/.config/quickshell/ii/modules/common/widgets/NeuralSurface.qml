@@ -31,7 +31,8 @@ ShaderEffect {
     // Where the light crosses a button's edge (x, y) and whether it does (0 or 1).
     property vector3d door: Qt.vector3d(0, 0, 0)
     property vector3d wave: Qt.vector3d(0, 0, 0)
-    property vector4d lights: Qt.vector4d(0.07, 0.14, 0.86, 0.94)
+    // Normalized resting positions. Cards default to the two lower corners.
+    property vector4d lights: isButton > 0.5 ? Qt.vector4d(0.07, 0.14, 0.86, 0.94) : Qt.vector4d(0, 1, 1, 1)
     property vector2d pointer: Qt.vector2d(width / 2 - margin, height / 2 - margin)
     readonly property vector2d extent: Qt.vector2d(width, height)
 

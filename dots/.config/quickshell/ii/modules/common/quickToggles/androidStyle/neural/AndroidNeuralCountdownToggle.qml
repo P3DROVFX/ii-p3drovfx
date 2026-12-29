@@ -22,6 +22,7 @@ NeuralTimeTile {
     readonly property bool needsDuration: !current && draft <= 0
     readonly property var others: timers.filter(t => t.id !== current?.id)
 
+    card.lights: Qt.vector4d(0.52, 0.00, 0.92, 1.00)
     tooltipText: Translation.tr("Neural Countdown")
     tab: "timer"
     badge: "hourglass_top"

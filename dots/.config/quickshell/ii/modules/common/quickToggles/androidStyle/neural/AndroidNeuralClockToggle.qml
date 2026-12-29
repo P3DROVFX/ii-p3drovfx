@@ -9,6 +9,7 @@ import qs.modules.common.widgets
 NeuralTile {
     id: root
 
+    card.lights: Qt.vector4d(0.15, 1.00, 1.00, 0.35)
     tooltipText: Translation.tr("Neural Clock")
     actionName: Config.options.clockApp?.enable === false ? "" : Translation.tr("Clock")
     onActivated: GlobalStates.openClockApp("alarms")

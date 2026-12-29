@@ -21,6 +21,7 @@ NeuralTile {
     readonly property bool showButton: roomWidth >= 146 && roomHeight >= 70 && (Config.options.weatherApp?.enable ?? true)
     property bool failed: false
 
+    card.lights: Qt.vector4d(0.02, 1.00, 0.61, 0.00)
     tooltipText: ready ? current.city + " · " + current.temp + " · " + condition : Translation.tr("Neural Weather")
     actionName: Translation.tr("Refresh")
     card.busy: live && Weather.manualRefreshPending

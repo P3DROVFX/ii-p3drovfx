@@ -18,6 +18,7 @@ NeuralTimeTile {
     progress: TimerService.pomodoroProgress
     readonly property color accent: resting ? Appearance.colors.colTertiary : Appearance.colors.colPrimary
 
+    card.lights: Qt.vector4d(0.36, 1.00, 1.00, 0.02)
     tooltipText: Translation.tr("Neural Pomodoro")
     tab: "pomodoro"
     caption: phase + (roomWidth >= 140 && !showCycleBelow ? "  ·  " + cycle + "/" + cycles : "")

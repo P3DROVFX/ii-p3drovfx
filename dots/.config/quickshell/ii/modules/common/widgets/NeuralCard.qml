@@ -32,6 +32,8 @@ NeuralGroup {
     // Room beside the card before an ancestor clips it.
     property alias paintMargin: artwork.margin
     property alias sideFade: artwork.sideFade
+    // Edge anchors (x1, y1, x2, y2) for the tighter and more diffuse light.
+    property alias lights: artwork.lights
     property color colSurface: defaultSurface
     readonly property color defaultSurface: Appearance.m3colors.darkmode
         ? ColorUtils.mix(Appearance.m3colors.m3surfaceContainerLowest, Appearance.m3colors.m3shadow, 0.42)

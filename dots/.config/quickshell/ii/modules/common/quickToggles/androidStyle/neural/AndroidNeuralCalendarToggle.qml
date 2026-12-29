@@ -9,6 +9,7 @@ import qs.modules.common.widgets
 NeuralTile {
     id: root
 
+    card.lights: Qt.vector4d(0.00, 0.68, 0.86, 0.00)
     tooltipText: Translation.tr("Neural Calendar")
     actionName: Config.options.calendarApp?.enable === false ? "" : Translation.tr("Open calendar")
     onActivated: GlobalStates.openTimetableAt(selectedDate)
