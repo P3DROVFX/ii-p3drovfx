@@ -80,10 +80,10 @@ Item {
             if (i < low) bass += rise;
             else rest += rise;
         }
-        const rise = 0.75 * bass / low + 0.25 * rest / Math.max(1, now.length - low);
+        const rise = 0.85 * bass / low + 0.15 * rest / Math.max(1, now.length - low);
         root.usual += (rise - root.usual) * 0.02;
-        root.strongest = Math.max(rise, root.strongest * 0.996, 0.06);
-        const floor = root.usual * 1.4;
+        root.strongest = Math.max(rise, root.strongest * 0.996, 0.05);
+        const floor = root.usual * 1.25;
         root.hit = Math.max(root.hit, Math.min(1, Math.max(0, (rise - floor) / Math.max(0.02, root.strongest - floor))));
     }
     function step(): void {
@@ -113,14 +113,14 @@ Item {
         root.apply();
     }
     function swell(hit: real): void {
-        const s = root.swells, on = MusicStyle.reliefSwellSpeed, fade = root.playing ? 0.94 : 0.88;
+        const s = root.swells, on = MusicStyle.reliefSwellSpeed * 1.15, fade = root.playing ? 0.96 : 0.88;
         const next = Qt.vector4d(s.x + on, s.y * fade, s.z + on, s.w * fade);
         root.sinceSwell++;
-        if (hit > 0.45 && root.sinceSwell > 7) {
+        if (hit > 0.26 && root.sinceSwell > 5) {
             root.sinceSwell = 0;
             root.nextSwell = !root.nextSwell;
-            if (root.nextSwell) { next.x = 0.7; next.y = hit; }
-            else { next.z = 0.7; next.w = hit; }
+            if (root.nextSwell) { next.x = 0.75; next.y = Math.min(1.0, hit * 1.15); }
+            else { next.z = 0.75; next.w = Math.min(1.0, hit * 1.15); }
         }
         if (next.y < 0.01) next.y = 0;
         if (next.w < 0.01) next.w = 0;

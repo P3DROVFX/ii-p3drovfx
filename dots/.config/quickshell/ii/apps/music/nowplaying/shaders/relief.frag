@@ -60,6 +60,7 @@ float summit(vec2 px) { return length((px - ubuf.peak) * vec2(0.92, 1.06)) / ubu
 float summit2(vec2 px) { return length((px - ubuf.peak2) * vec2(0.92, 1.06)) / ubuf.peakRadius2; }
 float rough;           // what the land adds to the edge of the ink, left here by field()
 float second;          // > 0 where the second summit is the higher one
+float waveCrest;       // 0..1 circular bass wave amplitude at this fragment
 float field(vec2 px) {
     float d = summit(px);
     float near = exp(-d * d * 0.55) * ubuf.rise, hill = 13.5 * exp(-d * d * 0.95) * ubuf.rise, radius = ubuf.peakRadius;
@@ -75,8 +76,21 @@ float field(vec2 px) {
         d = min(d, e / max(ubuf.rise2, 0.05));
     }
     float fine = 1.0 - near * 0.96;
-    float land = smoothstep(0.95, 1.7, d);      // hits move the land, not the coast of the cover
-    vec2 p = px / (190.0 * ubuf.grain);
+    float land = smoothstep(0.88, 1.45, d);     // bass waves push the land outward, not the cover coast
+
+    // Circular bass waves radiating from the album art centre: displace the field radially
+    // outward so contour lines visibly spread away from the cover on every bass hit.
+    vec2 fromPeak = px - ubuf.peak;
+    float distPeak = length(fromPeak);
+    vec2 radDir = fromPeak / max(distPeak, 1e-3);
+    float rc = distPeak / max(ubuf.peakRadius, 1.0);
+    vec2 ring = (vec2(rc) - ubuf.swells.xz) / 0.38;
+    float wave = dot(exp(-ring * ring), ubuf.swells.yw);
+    waveCrest = clamp(wave, 0.0, 1.4) * land;
+    float radialPush = (wave * 44.0 + (ubuf.pulse * 14.0 + ubuf.beat * 20.0) * exp(-max(0.0, rc - 0.9) * 0.45))
+        * ubuf.grain * land;
+
+    vec2 p = (px - radDir * radialPush) / (190.0 * ubuf.grain);
     float strength = 1.9 + 0.7 * ubuf.pulse + 0.24 * ubuf.beat * land;
     vec2 warp = vec2(fbm(vec3(p * 0.9, ubuf.time * 0.6), fine),
                      fbm(vec3(p * 0.9 + 7.3, ubuf.time * 0.6 + 3.1), fine));
@@ -84,9 +98,8 @@ float field(vec2 px) {
     rough = clamp((warp.x - 0.5) * 0.5 + (h - 0.5) * 0.24, -0.2, 0.2);
     float v = ((h - 0.5) * (3.2 + 0.5 * ubuf.pulse + 1.6 * ubuf.beat * land) + 0.5) * 12.0 - 6.0;
     v = 4.6 * v / sqrt(4.6 * 4.6 + v * v); // only the summit rises above the cover's line
-    // A hit goes over the land: the lines spread out from the cover as it passes.
-    vec2 ring = (vec2(d) - ubuf.swells.xz) / 0.34;
-    v += dot(exp(-ring * ring), ubuf.swells.yw) * 1.8 * land;
+    // Circular bass ridge traveling outward across the topography.
+    v += wave * 2.3 * land;
     return 6.0 + v * mix(1.0, 0.0026 * radius / ubuf.grain, near) + hill;
 }
 void main() {
@@ -94,6 +107,7 @@ void main() {
     float unit = max(fwidth(px.x), 1e-3);       // logical pixels in one rendered pixel
     float v = field(px), g = max(fwidth(v), 1e-4), slopePx = g / unit;
     float other = second;
+    float crest = waveCrest;
 
     // The colours: a wash of the second pair, its edge torn by the land, thin ahead of itself
     // and darker where the pigment gathers.
@@ -143,7 +157,7 @@ void main() {
     if ((ubuf.rise > 0.0 && summit(from) < 2.0) || (ubuf.rise2 > 0.0 && summit2(from) < 2.0))
         c = mix(c, base * 0.34, 0.62 * smoothstep(top - 2.4, top + 1.4, field(from)));
     float close = length(px - ubuf.peak) / (ubuf.peakRadius * 1.7), close2 = length(px - ubuf.peak2) / (ubuf.peakRadius2 * 1.7);
-    c = mix(c, ink, line * mix(0.42, 0.58, max(ubuf.rise * exp(-close * close), ubuf.rise2 * exp(-close2 * close2))) * (1.0 + 0.4 * ubuf.beat * (1.0 - quiet * 0.7)));
+    c = mix(c, ink, line * mix(0.42, 0.58, max(ubuf.rise * exp(-close * close), ubuf.rise2 * exp(-close2 * close2))) * (1.0 + (0.4 * ubuf.beat + 0.55 * crest) * (1.0 - quiet * 0.65)));
 
     // The cover, and the light edge that sets it apart from any background.
     vec2 uv = clamp((px - ubuf.peak) / (ubuf.peakRadius * 2.5) + 0.5, 0.0, 1.0);

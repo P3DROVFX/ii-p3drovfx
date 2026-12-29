@@ -65,7 +65,7 @@ Item {
         interval: MusicStyle.reliefTick
         repeat: true
         running: MusicStyle.animate && root.shown
-            && (root.going || terrain.settling || seek.settling || slide.running || turn.turning || glide.running)
+            && (root.going || terrain.settling || seek.settling || slide.running || lyricsSlide.running || turn.turning || glide.running)
         onRunningChanged: root.takeRatio()
         onTriggered: {
             terrain.step();
@@ -75,10 +75,17 @@ Item {
     }
 
     // ── Where the island goes ───────────────────────────────────────────────
-    property real aside: root.mode !== "" ? 1 : 0        // 0 title page → 1 panel open
+    readonly property bool lyricsMode: root.mode === "lyrics"
+    readonly property bool sidePanelMode: root.mode === "queue" || root.mode === "related"
+    property real aside: root.sidePanelMode ? 1 : 0      // 0 title/lyrics → 1 queue/related panel open
     Behavior on aside {
         enabled: MusicStyle.animate && root.np.progress >= 1
         NumberAnimation { id: slide; duration: MusicStyle.reliefMove; easing.type: Easing.OutCubic }
+    }
+    property real lyricsProgress: root.lyricsMode ? 1 : 0
+    Behavior on lyricsProgress {
+        enabled: MusicStyle.animate && root.np.progress >= 1
+        NumberAnimation { id: lyricsSlide; duration: MusicStyle.reliefMove; easing.type: Easing.OutCubic }
     }
     function between(a: real, b: real): real { return a + (b - a) * root.aside; }
     readonly property real progressY: foot - 154
@@ -136,12 +143,12 @@ Item {
     readonly property real inR: root.mix(root.mainR * (0.72 + 0.28 * turn.ease(0.1, 1)),
         root.mix(root.pairR * (0.8 + 0.28 * root.sway), root.mainR, root.part), root.pair)
     readonly property real inRise: turn.turning ? root.mix(turn.ease(0.14, 0.72), turn.ease(0.02, 0.26), root.pair) : 0
-    readonly property vector4d calmHere: root.tiny && root.mode === ""
+    readonly property vector4d calmHere: root.tiny && !root.sidePanelMode
         ? Qt.vector4d(root.width / 2, root.titleY + 80, root.width * 0.8, 180)
         : Qt.vector4d(root.between(root.titleWidth * 0.424, root.panelX + root.panelWidth * 0.52),
             root.between(root.titleY, (92 + root.panelBottom) / 2 - 11),
             root.between(root.titleWidth * 0.675, root.panelWidth * 0.776),
-            root.between(260, 370 + (root.height - 800) / 2))
+            root.between(root.mix(260, Math.max(280, root.room * 0.56), root.lyricsProgress), 370 + (root.height - 800) / 2))
     readonly property real beside: root.pair * root.gather * (1 - root.part)     // 1 while they are side by side
 
     ReliefMap {
@@ -326,11 +333,19 @@ Item {
         transformOrigin: Item.TopLeft
         width: root.titleWidth
         height: 30 + title.implicitHeight
-        opacity: Math.max(0, 1 - root.aside * 2.4) * (coming
+        // Hidden while inline lyrics replace the title, except during a paired mix transition
+        // where both covers stand side by side and their titles appear underneath.
+        readonly property real lyricsHide: Math.max(0, 1 - root.lyricsProgress * 2.2)
+        readonly property real mixTitleGate: root.pair > 0
+            ? (coming ? (turn.turning ? turn.ease(0.1, 0.3) * (1 - turn.ease(0.72, 0.9)) : 0)
+                : turn.ease(0.04, 0.22) * (1 - turn.ease(0.62, 0.82)))
+            : 0
+        readonly property real normalOpacity: coming
             ? (turn.turning ? root.mix(turn.ease(0.32, 0.86), turn.ease(0.1, 0.3), root.pair) : 0)
-            : root.mix(1 - turn.ease(0, 0.42), 1 - turn.ease(0.62, 0.82), root.pair))
+            : root.mix(1 - turn.ease(0, 0.42), 1 - turn.ease(0.62, 0.82), root.pair)
+        opacity: Math.max(0, 1 - root.aside * 2.4) * Math.max(normalOpacity * lyricsHide, mixTitleGate * root.lyricsProgress)
         visible: opacity > 0
-        enabled: !turn.turning
+        enabled: !turn.turning && root.lyricsProgress < 0.5
         Artist {
             id: artist
             song: page.song
@@ -383,6 +398,42 @@ Item {
     AsideName { song: turn.one }
     AsideName { song: turn.two }
 
+    // ── Inline Lyrics (replaces the title directly over the topography) ─────
+    // Smoothly yields during song transitions: fades/drifts out with the leaving song on skip,
+    // and clears while two covers stand side-by-side in a mix so the covers never collide with lyrics.
+    Item {
+        id: inlineLyrics
+        readonly property real skipFade: turn.turning && !turn.paired
+            ? Math.max(1 - turn.ease(0, 0.38), turn.ease(0.58, 1))
+            : 1
+        readonly property real skipShift: turn.turning && !turn.paired
+            ? (turn.ease(0, 0.45) < 0.99
+                ? -turn.direction * 36 * turn.ease(0, 0.45)
+                : turn.direction * 36 * (1 - turn.ease(0.52, 1)))
+            : 0
+        readonly property real mixFade: root.pair > 0
+            ? Math.max(1 - turn.ease(0, 0.22), turn.ease(0.76, 0.98))
+            : 1
+        readonly property real enterShift: (1 - root.lyricsProgress) * 18
+        x: root.side + skipShift
+        y: (root.tiny ? root.titleY - 4 : root.roomTop + 8) + enterShift
+        width: root.titleWidth
+        height: Math.max(80, root.progressY - (root.tiny ? 28 : 34) - (root.tiny ? root.titleY - 4 : root.roomTop + 8))
+        opacity: root.lyricsProgress * Math.max(0, 1 - root.aside * 2.4) * skipFade * mixFade
+        visible: opacity > 0
+        enabled: root.lyricsMode && !turn.turning
+
+        Loader {
+            anchors.fill: parent
+            active: root.lyricsMode || root.lyricsProgress > 0
+            sourceComponent: ReliefLyrics {
+                clock: ticker
+                map: terrain
+                pageOrigin: Qt.point(inlineLyrics.x, inlineLyrics.y)
+            }
+        }
+    }
+
     // How they are being mixed, between the two covers; opens the desk.
     Block {
         id: how
@@ -399,25 +450,20 @@ Item {
         onClicked: root.np.showTab("desk")
     }
 
-    // ── Panels ──────────────────────────────────────────────────────────────
+    // ── Panels (Queue / Related) ────────────────────────────────────────────
     // The last panel stays while it leaves.
     property string panel: ""
-    onModeChanged: if (root.mode !== "") root.panel = root.mode
+    onModeChanged: if (root.sidePanelMode) root.panel = root.mode
     Item {
         id: panels
         readonly property real enter: (1 - root.aside) * 24
         x: root.panelX + enter
-        y: root.panel === "lyrics" && !root.narrow ? 122 : 92
+        y: 92
         width: root.panelWidth
         height: root.panelBottom - y
         opacity: root.aside
         visible: opacity > 0
-        enabled: root.mode !== ""
-        Loader {
-            anchors.fill: parent
-            active: root.panel === "lyrics" && panels.visible
-            sourceComponent: ReliefLyrics { clock: ticker; map: terrain }
-        }
+        enabled: root.sidePanelMode
         Loader {
             anchors.fill: parent
             active: root.panel === "queue" && panels.visible
