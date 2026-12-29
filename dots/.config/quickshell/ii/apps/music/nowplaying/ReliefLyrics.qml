@@ -19,11 +19,23 @@ Item {
     required property NowPlayingClock clock
     required property ReliefMap map
     property point pageOrigin: Qt.point(0, 0)
+    // In a mix the lyrics go to the new song while they are hidden, and not when the engine is done
+    // with the old one: they are back before that.
+    property var coming: null
+    readonly property real ms: root.coming ? comingClock.ms : root.clock.ms
+    NowPlayingClock {
+        id: comingClock
+        active: root.coming !== null
+        source: MusicMix.playback.incomingPositionMs
+        limit: 0
+    }
 
     // Providers, translation and the menus are the lyrics tab's own.
     NowPlayingLyrics {
         id: lyrics
         headless: true
+        coming: root.coming
+        comingMs: MusicMix.playback.incomingPositionMs
         visible: false
         width: 0
         height: 0
@@ -34,7 +46,7 @@ Item {
         : lyrics.showPlain ? Array.from(lyrics.shownLines).map(t => ({ text: t })) : []
     readonly property int current: {
         if (!root.synced) return -1;
-        const at = root.clock.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
+        const at = root.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
         let i = -1;
         while (i + 1 < root.lines.length && root.lines[i + 1].time <= at) i++;
         return i;
@@ -174,7 +186,7 @@ Item {
         Qt.callLater(() => root.centerCurrentLine(false));
     }
     onLinesChanged: {
-        const id = MusicPlayer.current?.videoId ?? "";
+        const id = lyrics.videoId;
         if (root.shownId && root.shownId !== id && MusicStyle.animate) arrive.restart();
         root.shownId = id;
         root.browsing = false;

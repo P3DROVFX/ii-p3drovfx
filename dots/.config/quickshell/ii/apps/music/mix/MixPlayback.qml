@@ -19,6 +19,7 @@ QtObject {
     property string activePlaylistId: ""
     property bool inTransition: false
     property real transitionProgress: 0.0
+    property real incomingPositionMs: 0     // where the song a mix brings in is
     property string activeTransitionPreset: ""
     property string activeFromId: ""
     property string activeToId: ""
@@ -96,6 +97,7 @@ QtObject {
             const posMs = Number(msg.position || 0) * 1000;
             const durMs = Number(msg.duration || 0) * 1000;
             root.inTransition = !!msg.inTransition;
+            if (Number(msg.incomingPosition ?? -1) >= 0) root.incomingPositionMs = Number(msg.incomingPosition) * 1000;
             root.transitionProgress = Number(msg.transitionProgress || 0);
             if (msg.byHand) {
                 root.byHand = true;
@@ -122,6 +124,7 @@ QtObject {
             root.activeFromId = msg.active ? String(msg.fromVideoId || "") : "";
             root.activeToId = msg.active ? String(msg.toVideoId || "") : "";
             if (msg.active) {
+                root.incomingPositionMs = 0;
                 root.byHand = msg.presetName === "by_hand";
                 root.handWaiting = false;
             } else {

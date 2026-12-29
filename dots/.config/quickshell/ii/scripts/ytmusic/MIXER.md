@@ -45,6 +45,8 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 - The audio thread never waits for a plan, the database or a decoder closing: those run on
   the `mix-ahead` thread and `_transition_for` returns the last plan until the new one is in.
   At the end of a mix deck B is swapped into a spare `DeckDSP` that is ready beforehand.
+- While a mix brings a song in, `incomingPosition` in the status is where that song is. The
+  lyrics of Relief use it from the middle of the mix on.
 - `MusicPlayer.feedQueue()` loads the next page of the queue and, under Mix,
   adds recommendations when few songs are left. `improveNextMix()` asks for the
   analysis of the next 12 songs (`_analyzeAhead`) and lines up the free ones with

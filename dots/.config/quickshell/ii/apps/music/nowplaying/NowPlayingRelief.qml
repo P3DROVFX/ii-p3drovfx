@@ -432,6 +432,7 @@ Item {
             sourceComponent: ReliefLyrics {
                 clock: ticker
                 map: terrain
+                coming: turn.paired && !turn.toPlays && turn.p > 0.5 ? turn.to.track : null
                 pageOrigin: Qt.point(inlineLyrics.x, inlineLyrics.y)
             }
         }

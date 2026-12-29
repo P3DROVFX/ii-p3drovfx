@@ -19,10 +19,14 @@ with tempfile.TemporaryDirectory(prefix="ii-music-turn-") as tmp:
         draw.rectangle((280, 0, 360, 640), fill="#1b1720")
         cover.save(f"{tmp}/{name}.png")
     env = {**os.environ, "RELIEF_COVERS": tmp, "MUSIC_FAKE": "empty", "MUSIC_TIMEOUT": "50", "MUSIC_ISOLATE_XDG": "1", "II_SANDBOX": "1"}
-    run = subprocess.run([sys.executable, str(HERE / "run_test.py"), "relief_turn.qml"], env=env, capture_output=True, text=True, check=False)
-out = run.stdout + run.stderr
-shown = [x for x in out.splitlines() if any(n in x for n in ("PASS", "FAIL", "fastest"))]
-bad = [x for x in out.splitlines() if any(n in x for n in ("FAIL ", "Relief", "ReferenceError"))
-       and any(n in x for n in ("FAIL ", "TypeError", "ReferenceError", "Unable to assign", "Binding loop"))]
-print("\n".join(shown + bad))
-sys.exit(0 if "RESULT PASS" in out and not bad else 1)
+    runs = [subprocess.Popen([sys.executable, str(HERE / "run_test.py"), "relief_turn.qml"], env={**env, "TURN_TAB": tab},
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for tab in ("", "lyrics")]
+    outs = [run.communicate()[0] for run in runs]
+bad = []
+for tab, out in zip(("cover", "lyrics"), outs):
+    print("==", tab)
+    print("\n".join(x for x in out.splitlines() if any(n in x for n in ("PASS", "FAIL", "fastest"))))
+    bad += [x for x in out.splitlines() if any(n in x for n in ("FAIL ", "Relief", "ReferenceError"))
+            and any(n in x for n in ("FAIL ", "TypeError", "ReferenceError", "Unable to assign", "Binding loop"))]
+print("\n".join(bad))
+sys.exit(0 if all("RESULT PASS" in out for out in outs) and not bad else 1)

@@ -130,6 +130,10 @@ ShellRoot {
                 test.check("a mix sets both songs side by side", test.page.outX < test.window.width * 0.35 && test.page.inX > test.window.width * 0.65
                     && test.names.every(n => n.opacity > 0.99), [test.page.outX, test.page.inX]);
             }
+            // Past the middle the page is about the song coming in: so are its words.
+            const words = at > 0.15 ? test.find(i => i.coming !== undefined && i.syncedPositionSec !== undefined) : null;
+            if (words && at < 0.45 && !test.wordsBefore) test.wordsBefore = words.videoId;
+            if (words && at > 0.6 && !test.wordsAfter) test.wordsAfter = words.videoId;
             if (at >= 1 && !test.over) { test.over = true; MusicMix.playback.inTransition = false; test.late = Date.now(); }
             // The song changes a little after the transition is over.
             if (test.over && !test.changed && Date.now() - test.late > 200) { test.changed = true; MusicPlayer.applyCurrentFromQueue(2); test.engine(false, 0, 0); }
@@ -137,6 +141,8 @@ ShellRoot {
           done: () => test.changed && Date.now() - test.late > 1200, end: () => {
             test.told("mix", 2.5);
             test.home("mix", "Os Últimos Românticos");
+            if (MusicStore.nowPlayingTab === "lyrics")
+                test.check("the lyrics change with the page", test.wordsBefore === test.id(1) && test.wordsAfter === test.id(2), [test.wordsBefore, test.wordsAfter]);
             test.snap("mix-end");
         } },
         { start: () => { test.watch(); test.engine(true, 2, 3); MusicMix.playback.transitionProgress = 0.3; },
@@ -163,6 +169,8 @@ ShellRoot {
     ]
     property int reported: -1
     property bool half: false
+    property string wordsBefore: ""
+    property string wordsAfter: ""
     property bool over: false
     property bool changed: false
     property real late: 0

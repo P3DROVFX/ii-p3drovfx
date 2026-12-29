@@ -57,8 +57,8 @@ Item {
             live.durationMs = MusicPlayer.durationMs;
         }
         if (root.turning && !root.toPlays) {
-            const at = MusicMix.playback.transitionProgress * MusicMix.playback.nextMixDurationMs;
-            root.to.ms = root.mixing ? Math.max(root.to.ms, at) : 0;
+            // The engine lets go a moment before the song changes: it stays where it was.
+            if (root.mixing) root.to.ms = MusicMix.playback.incomingPositionMs;
         }
     }
     onPlayedMsChanged: root.place()

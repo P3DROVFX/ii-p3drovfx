@@ -22,7 +22,12 @@ Item {
     // Only the data (lines, providers, menus): the marquee Now Playing sets the verses itself.
     property bool headless: false
     property color fadeColor: MusicStyle.colLayer1
-    readonly property var cur: MusicPlayer.current
+    property var coming: null               // the song a mix brings in, once it is the one to show
+    property real comingMs: 0
+    readonly property var cur: root.coming ?? MusicPlayer.current
+    // As listed, so the search does not start over when the engine reports its own length.
+    readonly property real lengthMs: Number(cur?.durationMs || Number(cur?.duration || 0) * 1000)
+        || (root.coming ? 0 : MusicPlayer.durationMs)
     readonly property string videoId: cur?.videoId || ""
     // Always determine source by the playing track ID, never by MusicSources.current.
     readonly property string playingSourceKind: MusicSources.sourceKindOf(videoId)
@@ -47,7 +52,7 @@ Item {
     property bool sourceCustom: false
     property string sourceFormat: ""
     readonly property real lyricsOffsetSec: root.videoId ? MusicMix.lyricsOffsetOf(root.videoId) : 0.0
-    readonly property real syncedPositionSec: Math.max(0, (MusicPlayer.positionMs / 1000) + root.lyricsOffsetSec)
+    readonly property real syncedPositionSec: Math.max(0, (root.coming ? root.comingMs : MusicPlayer.positionMs) / 1000 + root.lyricsOffsetSec)
     readonly property real syncedPlaybackRate: MusicMix.playback.active ? Math.max(0.5, MusicMix.playback.playbackRate) : Math.max(0.5, MusicPlayer.speed)
     readonly property int sourceCurrentIndex: {
         if (!root.isSourceTrack || root.sourceSyncedLines.length === 0) return -1;
@@ -84,7 +89,7 @@ Item {
     Binding { target: LyricsService; property: "title"; value: root.cur?.title || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "artist"; value: root.cur?.artistsText || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "album"; value: root.cur?.album || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "length"; value: MusicPlayer.durationMs / 1000; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "length"; value: root.lengthMs / 1000; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "position"; value: root.syncedPositionSec; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "playing"; value: MusicPlayer.isPlaying; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "provider"; value: MusicStore.lyricsProvider; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
