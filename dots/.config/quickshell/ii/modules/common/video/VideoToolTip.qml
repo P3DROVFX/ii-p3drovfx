@@ -15,7 +15,7 @@ Item {
     property int delay: 350
     property real gap: 6
     property real margin: 8
-    property real maxTextWidth: 0
+    property real maxTextWidth: 400
     property bool shown: false
 
     property var _tipHost: null

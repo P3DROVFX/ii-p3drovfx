@@ -12,7 +12,7 @@ ToolTip {
     // Matches StyledToolTip's overlay gate so music tooltips share the same policy.
     property bool requireOverlay: true
     /** Widest the bubble's text may run before wrapping; 0 keeps it on one line. */
-    property real maxTextWidth: 0
+    property real maxTextWidth: 400
     // Follows MusicStyle.dynamic in cover style and falls back to the shell theme otherwise.
     property color backgroundColor: MusicStyle.colSurfaceHigh
     property color textColor: MusicStyle.colOnSurface

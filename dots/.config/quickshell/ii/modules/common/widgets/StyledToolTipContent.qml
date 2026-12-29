@@ -11,7 +11,7 @@ Item {
     property real horizontalPadding: 10
     property real verticalPadding: 5
     /** Widest the text may run before it wraps; 0 = one line, however long. */
-    property real maxTextWidth: 0
+    property real maxTextWidth: 400
     readonly property real textWidth: root.maxTextWidth > 0
         ? Math.min(tooltipTextObject.implicitWidth, root.maxTextWidth) : tooltipTextObject.implicitWidth
     property alias font: tooltipTextObject.font
