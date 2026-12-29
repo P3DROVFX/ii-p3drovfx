@@ -155,10 +155,19 @@ applyRuntimeWindowClasses()
 -- From 0.29 opaque up this returns the base values untouched.
 local panelMasks = {}
 
+-- Layers whose glass is off for now. Global: this file runs again with every settings change.
+ii_liquid_glass_hidden = ii_liquid_glass_hidden or {}
+
 local function fitMask(entry, alpha)
     -- Never 0: a zero threshold would put glass on the empty part of the layer too.
     local threshold = math.max(math.min(entry.threshold, 0.35 * alpha), 0.003)
     return threshold, math.min(entry.feather, math.max(0.85 * alpha - threshold, 0.004))
+end
+
+local function applyMask(namespace, entry)
+    -- Nothing is drawn above a threshold of 1, so that is no glass at all.
+    local threshold = ii_liquid_glass_hidden[namespace] and 1.0 or entry.fitted or entry.threshold
+    hg.ii_layer_mask(namespace, threshold, entry.fittedFeather or entry.feather)
 end
 
 -- Lowest alpha the shell paints its panel bodies and cards with, and the one of the desktop
@@ -168,8 +177,17 @@ function ii_set_liquid_glass_surface_alpha(panelAlpha, widgetAlpha)
         return
     end
     for namespace, entry in pairs(panelMasks) do
-        local threshold, feather = fitMask(entry, entry.widget and widgetAlpha or panelAlpha)
-        hg.ii_layer_mask(namespace, threshold, feather)
+        entry.fitted, entry.fittedFeather = fitMask(entry, entry.widget and widgetAlpha or panelAlpha)
+        applyMask(namespace, entry)
+    end
+end
+
+-- Desktop widgets that blur themselves under open windows spread faint pixels far past their
+-- shapes; glass over those is a haze around every widget.
+function ii_set_liquid_glass_layer_hidden(namespace, hidden)
+    ii_liquid_glass_hidden[namespace] = hidden or nil
+    if smoothContourLens and hasRuntimeMask and panelMasks[namespace] then
+        applyMask(namespace, panelMasks[namespace])
     end
 end
 

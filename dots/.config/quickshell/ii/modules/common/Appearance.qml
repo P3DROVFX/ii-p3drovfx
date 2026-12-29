@@ -604,7 +604,10 @@ Singleton {
         for (const screen of Object.keys(root.widgetSelfBlurScreens)) {
             const blur = (root.backgroundWidgetsTranslucent || root.desktopGlassScreens[screen] === true) && root.widgetSelfBlurScreens[screen] !== true;
             out += "hl.layer_rule({ name = 'ii:appearance:background-widgets:" + screen + "', match = { namespace = '^quickshell:backgroundWidgets:" + screen + "$' }, blur = "
-                + (blur ? "true" : "false") + ", ignore_alpha = " + root.backgroundWidgetsIgnoreAlpha + " }) ";
+                + (blur ? "true" : "false") + ", ignore_alpha = " + root.backgroundWidgetsIgnoreAlpha + " }) "
+                // Liquid Glass steps aside with the blur (integrations/hyprglass/panels.lua).
+                + "if ii_set_liquid_glass_layer_hidden then ii_set_liquid_glass_layer_hidden('quickshell:backgroundWidgets:" + screen + "', "
+                + (root.widgetSelfBlurScreens[screen] === true ? "true" : "false") + ") end ";
         }
         return out;
     }
