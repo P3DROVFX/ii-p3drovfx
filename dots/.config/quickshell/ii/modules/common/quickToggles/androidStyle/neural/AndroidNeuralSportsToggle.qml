@@ -33,7 +33,7 @@ NeuralTile {
 
     // The loader owns exactly one subscription, even in a kept-warm sidebar.
     Loader {
-        active: root.live && SportsService.apiEnabled
+        active: root.polling && SportsService.apiEnabled
         sourceComponent: QtObject {
             Component.onCompleted: SportsService.acquireWidgetSubscriber()
             Component.onDestruction: SportsService.releaseWidgetSubscriber()

@@ -12,6 +12,7 @@ Item {
 
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
+    property string selectedWidgetId: ""
 
     // Every gallery card re-runs mapToItem() when this changes. Quantising the
     // scroll position keeps that off the per-pixel path: the load/unload
@@ -1055,6 +1056,7 @@ Item {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                widgetsConfigRoot.selectedWidgetId = cardItem.widgetData.widgetId;
                                 widgetsConfigRoot.activeSubPage = Qt.resolvedUrl(cardItem.widgetData.configPage);
                             }
                         }
@@ -1285,6 +1287,10 @@ Item {
 
     ConfigSubPageHost {
         id: subPageOverlay
+        onSubPageLoaded: item => {
+            if (item.hasOwnProperty("desktopWidgetId"))
+                item.desktopWidgetId = widgetsConfigRoot.selectedWidgetId;
+        }
         anchors.fill: parent
         z: 10
     }

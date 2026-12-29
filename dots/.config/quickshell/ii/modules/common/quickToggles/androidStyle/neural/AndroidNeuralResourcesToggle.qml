@@ -61,7 +61,7 @@ NeuralTile {
     }
 
     ResourceMetricRequests {
-        active: root.live
+        active: root.polling
         metrics: ({
             disk: root.count >= 3,
             swap: root.count >= 4 && !root.gpu,

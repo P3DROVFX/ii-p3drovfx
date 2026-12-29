@@ -36,5 +36,6 @@ AtAGlanceRequirementRow 1.0 AtAGlanceRequirementRow.qml
 
 DesktopNeuralCalendarConfig 1.0 DesktopNeuralCalendarConfig.qml
 DesktopNeuralClockConfig 1.0 DesktopNeuralClockConfig.qml
+DesktopNeuralWidgetConfig 1.0 DesktopNeuralWidgetConfig.qml
 DesktopNeuralMediaConfig 1.0 DesktopNeuralMediaConfig.qml
 DesktopNeuralWeatherConfig 1.0 DesktopNeuralWeatherConfig.qml

@@ -14,7 +14,12 @@ AndroidWidgetTileBase {
     readonly property alias card: card
     readonly property real roomWidth: body.width
     readonly property real roomHeight: body.height
-    readonly property bool live: shownOnScreen && (!panel || pageIndex < 0 || pageIndex === panel.currentPage)
+    // Desktop copies still belong to the wallpaper canvas. Its visibility
+    // gate pauses polling and its drag handler owns presses on the card.
+    readonly property var desktopHost: buttonData?.desktopHost ?? null
+    readonly property bool live: shownOnScreen && (desktopHost ? desktopHost.live
+        : !panel || pageIndex < 0 || pageIndex === panel.currentPage)
+    readonly property bool polling: live && !desktopHost?.isPreview
     readonly property bool responding: live && !editMode && !Appearance.reducedMotion
     readonly property bool lifted: responding && card.hovered && !card.hoveredButton
     readonly property real shortSide: Math.min(surface.width, surface.height)
@@ -25,7 +30,7 @@ AndroidWidgetTileBase {
     signal activated()
 
     // Leave a core under the diffuse corners even on a 56 px row.
-    surfaceColor: Qt.alpha(card.colSurface, 0.52)
+    surfaceColor: desktopHost ? "transparent" : Qt.alpha(card.colSurface, 0.52)
     // Only paint extends into the gap. The glow fades out halfway to the
     // next tile, without a large clipped layer or an enlarged hit target.
     clipContent: false
@@ -34,9 +39,11 @@ AndroidWidgetTileBase {
         id: card
         anchors.fill: parent
         radius: root.surfaceRadius
-        paintMargin: Math.max(1, Math.min(6, root.cellSpacing / 2))
+        colSurface: root.desktopHost ? root.desktopHost.cardColor : defaultSurface
+        paintMargin: root.desktopHost ? 22 : Math.max(1, Math.min(6, root.cellSpacing / 2))
+        sideFade: root.desktopHost ? 12 : paintMargin
         enabled: !root.editMode && !root.isUnused
-        interactive: root.actionName !== ""
+        interactive: !root.desktopHost && root.actionName !== ""
         accessibleName: root.actionName
         requireReleaseInside: true
         onClicked: root.activated()

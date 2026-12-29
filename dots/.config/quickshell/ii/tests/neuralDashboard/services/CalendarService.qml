@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    property bool eventsAvailable: true
     property var events: [
         { startDate: new Date(2026, 11, 28), endDate: new Date(2026, 11, 28), allDay: true, content: "Aniversário da Bia" },
         { startDate: new Date(2026, 11, 28, 15), endDate: new Date(2026, 11, 28, 16), content: "Almoço" },

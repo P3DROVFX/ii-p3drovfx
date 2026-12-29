@@ -52,7 +52,7 @@ Loader {
     readonly property string resolvedType: root.modelData?.type ?? ""
     readonly property var spec: root.toggleRegistry[root.resolvedType] ?? null
 
-    z: item ? item.z : 0
+    z: (item as Item)?.z ?? 0
     asynchronous: false
 
     function syncSource() {
@@ -78,7 +78,9 @@ Loader {
         });
     }
 
-    onResolvedTypeChanged: root.syncSource()
+    // Desktop widgets can receive their type after construction. Wait for
+    // its file lookup before loading instead of reading the previous spec.
+    onSpecChanged: root.syncSource()
     Component.onCompleted: root.syncSource()
 
     readonly property var toggleRegistry: ({

@@ -519,6 +519,9 @@ AbstractWidget {
     // everyone else uses the per-instance Item scale.
     readonly property var _widgetSizeConsumers: ({
         "android_search_bar": true, "at_a_glance": true,
+        "neural_clock_orbit": true, "neural_clock_horizon": true, "neural_date_year": true,
+        "neural_calendar_month": true, "neural_devices_levels": true, "neural_bluetooth_wave": true,
+        "neural_water_tide": true, "neural_water_petals": true, "neural_search": true,
         "todo_focus": true, "todo_board": true, "todo_column": true, "timer_pomodoro": true, "timer_stopwatch": true, "timer_countdown": true, "translator_widget": true, "water_glass": true, "phone_key": true, "phone_deck": true, "phone_tower": true, "send_drop": true, "session_grid": true,
         "wellbeing_screen_ring": true, "wellbeing_limits": true, "wellbeing_bedtime": true, "wellbeing_vitals": true, "wellbeing_break": true, "wellbeing_day": true, "people_birthday": true, "people_birthdays": true, "people_holiday": true, "people_countdowns": true, "people_favorites": true, "home_devices": true, "github_contributions_2x1": true, "github_contributions_1x2": true,
         "weather_neural": true, "weather_neural_square": true, "weather_pattern": true, "weather_silhouette": true, "weather_strip": true, "weather_dial": true, "weather_monolith": true, "weather_daylight": true, "weather_ranges": true, "weather_ribbon": true, "weather_collage": true,
@@ -546,7 +549,8 @@ AbstractWidget {
     // bool").
     readonly property bool _usesWidgetSizeKey: {
         try {
-            return Boolean(_scaleSection && _scaleSection.widgetSize !== undefined && _widgetSizeConsumers[configEntryName] === true);
+            return Boolean(_scaleSection && _scaleSection.widgetSize !== undefined && (_widgetSizeConsumers[configEntryName] === true
+                || configEntryName.startsWith("neural_dashboard_")));
         } catch (e) {
             return false;
         }

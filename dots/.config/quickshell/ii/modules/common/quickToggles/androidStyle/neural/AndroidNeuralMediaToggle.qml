@@ -30,7 +30,7 @@ NeuralTile {
     Timer {
         interval: 1000
         repeat: true
-        running: root.live && root.playing && root.length > 0 && (record.visible || seek.active)
+        running: root.polling && root.playing && root.length > 0 && (record.visible || seek.active)
         onTriggered: root.player?.positionChanged()
     }
 

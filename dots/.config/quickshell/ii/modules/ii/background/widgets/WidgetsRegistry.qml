@@ -9,6 +9,25 @@ import qs.modules.common
 Singleton {
     id: root
 
+    // The desktop stores each shape separately. Both gallery loaders and
+    // the canvas pass styleOverride, even before a preview has an instance.
+    function neuralSizes(face, category, icon, name, description) {
+        return ["1x1", "2x1", "1x2"].map(size => {
+            const key = "neural_dashboard_" + face.toLowerCase() + "_" + size;
+            return {
+                widgetId: key,
+                name: name + " (" + size + ")",
+                category, icon, description,
+                qmlPath: Qt.resolvedUrl("NeuralDashboardWidget.qml"),
+                styleOverride: key,
+                tileType: "neural" + face + "Widget",
+                columns: size === "2x1" ? 4 : 2,
+                rows: size === "1x2" ? 4 : 2,
+                configPage: "widgets/DesktopNeuralWidgetConfig.qml"
+            };
+        });
+    }
+
     // List of built-in widgets
     readonly property var builtinWidgets: [
         {
@@ -1541,6 +1560,105 @@ Singleton {
             "description": Translation.tr("1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors."),
             "configPage": "widgets/DesktopGithubContributionsConfig.qml"
         },
+        {
+            "widgetId": "neural_clock_orbit",
+            "name": Translation.tr("Neural Orbit (1x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralOrbitClockWidget.qml"),
+            "icon": "timelapse",
+            "description": Translation.tr("The hour in the center and the minutes moving along the dial."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_clock_horizon",
+            "name": Translation.tr("Neural Horizon (2x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralHorizonClockWidget.qml"),
+            "icon": "wb_twilight",
+            "description": Translation.tr("Follow the day from midnight to midnight and see your next alarm."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_date_year",
+            "name": Translation.tr("Neural Year (1x1)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralYearWidget.qml"),
+            "icon": "date_range",
+            "description": Translation.tr("Twelve columns show the year unfolding. Choose a month to open it."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_calendar_month",
+            "name": Translation.tr("Neural Almanac (1x2)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralAlmanacWidget.qml"),
+            "icon": "calendar_month",
+            "description": Translation.tr("Browse months and choose a day to see its agenda."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_devices_levels",
+            "name": Translation.tr("Neural Batteries (1x2)"),
+            "category": "Devices",
+            "qmlPath": Qt.resolvedUrl("bluetooth/NeuralBatteriesWidget.qml"),
+            "icon": "battery_charging_full",
+            "description": Translation.tr("Battery levels for your computer, phone and connected Bluetooth devices."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_bluetooth_wave",
+            "name": Translation.tr("Neural Bluetooth (2x1)"),
+            "category": "Devices",
+            "qmlPath": Qt.resolvedUrl("bluetooth/NeuralBluetoothWidget.qml"),
+            "icon": "bluetooth_connected",
+            "description": Translation.tr("Cycle through connected devices and check earbud and case batteries when available."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_water_tide",
+            "name": Translation.tr("Neural Tide (1x1)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("utility/NeuralTideWidget.qml"),
+            "icon": "water_drop",
+            "description": Translation.tr("A water gauge that rises with each glass you log."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_water_petals",
+            "name": Translation.tr("Neural Hydration (1x2)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("utility/NeuralHydrationWidget.qml"),
+            "icon": "local_florist",
+            "description": Translation.tr("A flower for your daily water goal and a seven-day drinking history."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        {
+            "widgetId": "neural_search",
+            "name": Translation.tr("Neural Search (2x1)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("utility/NeuralSearchWidget.qml"),
+            "icon": "search",
+            "description": Translation.tr("Launcher search with three shortcuts you can customize."),
+            "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
+        },
+        ...root.neuralSizes("Clock", "Clock", "schedule", Translation.tr("Neural Dial"),
+            Translation.tr("Analog hands, digital time and the next alarm.")),
+        ...root.neuralSizes("Media", "Media", "album", Translation.tr("Neural Vinyl"),
+            Translation.tr("Record sleeve, playback position and player controls.")),
+        ...root.neuralSizes("Weather", "Weather", "partly_cloudy_day", Translation.tr("Neural Forecast"),
+            Translation.tr("Current conditions and temperature ranges for the next few days.")),
+        ...root.neuralSizes("Timer", "Utility", "timer", Translation.tr("Neural Stopwatch"),
+            Translation.tr("Record laps, pause and reset the stopwatch.")),
+        ...root.neuralSizes("Pomodoro", "Utility", "filter_vintage", Translation.tr("Neural Focus"),
+            Translation.tr("A petal for each step of your focus or break.")),
+        ...root.neuralSizes("Resources", "Resources", "data_usage", Translation.tr("Neural Rings"),
+            Translation.tr("Concentric gauges for CPU, memory, storage and graphics.")),
+        ...root.neuralSizes("Sports", "Utility", "scoreboard", Translation.tr("Neural Scoreboard"),
+            Translation.tr("Live scores, upcoming games and standings.")),
+        ...root.neuralSizes("Calendar", "Date", "date_range", Translation.tr("Neural Week"),
+            Translation.tr("Choose a weekday and see the events on your calendar.")),
+        ...root.neuralSizes("Countdown", "Utility", "hourglass_top", Translation.tr("Neural Hourglass"),
+            Translation.tr("Follow the countdown, pause it or add a minute.")),
     ]
 
     // Extension widgets from WidgetExtensionManager

@@ -13,18 +13,21 @@ GRID = "modules/common/quickToggles/androidStyle"
 QT = Path("/usr/lib64/qt6/bin")
 
 
-def build_modules(tmp):
+def build_modules(tmp, extra_sources=""):
     def module(name, files):
         base = tmp / name.replace(".", "/")
         base.mkdir(parents=True, exist_ok=True)
-        lines = ["module " + name]
+        qmldir = base / "qmldir"
+        lines = qmldir.read_text().splitlines() if qmldir.exists() else ["module " + name]
         for key, body in files.items():
             if isinstance(body, Path):
                 body = body.read_text()
             (base / (key + ".qml")).write_text(body)
             prefix = "singleton " if "pragma Singleton" in body else ""
-            lines.append(f"{prefix}{key} 1.0 {key}.qml")
-        (base / "qmldir").write_text("\n".join(lines) + "\n")
+            entry = f"{prefix}{key} 1.0 {key}.qml"
+            if entry not in lines:
+                lines.append(entry)
+        qmldir.write_text("\n".join(lines) + "\n")
         return base
 
     def singleton(body):
@@ -36,6 +39,17 @@ def build_modules(tmp):
     module("Quickshell", {"Singleton": "import QtQuick\nItem {}"})
     module("qs", {"GlobalStates": singleton("""
         property bool sidebarRightOpen: true
+        property bool editLockLayout: false
+        property bool screenLocked: false
+        property bool lockScreenCentered: false
+        property bool presetHoldMotion: false
+        property bool workspaceRestoreInProgress: false
+        property string editModeMonitor: ""
+        property var editDrawerReveals: ({})
+        property string editDrawerDropScreen: ""
+        function openSettingsPage(page, section, tab) { lastOpened = tab }
+        function openSearchPanel(panel, query, prefix) { lastOpened = panel }
+        function toggleSearchOnly() { lastOpened = "search" }
         property string lastOpened: ""
         function openClockApp(tab) { lastOpened = tab }
         function openMusicApp() { lastOpened = "music" }
@@ -84,7 +98,7 @@ def build_modules(tmp):
     shutil.copyfile(ROOT / "modules/ii/background/widgets/weather/WeatherMood.js", weather / "WeatherMood.js")
 
     data = json.loads((ROOT / "translations/pt_BR.json").read_text())
-    sources = "".join(p.read_text() for p in (ROOT / (GRID + '/neural')).glob("*.qml"))
+    sources = extra_sources + "".join(p.read_text() for p in (ROOT / (GRID + '/neural')).glob("*.qml"))
     phrases = {k: v for k, v in data.items() if k in sources}
     services = {
         "Translation": singleton("""
@@ -109,20 +123,21 @@ def build_modules(tmp):
     }
     services.update({p.stem: p for p in (TEST / "services").glob("*.qml")})
     module("qs.services", services)
+    return module, singleton, real
 
 
-def main():
-    with tempfile.TemporaryDirectory(prefix="ii-neural-dashboard-") as tmp:
-        build_modules(Path(tmp))
+def run_tests(build, test):
+    with tempfile.TemporaryDirectory(prefix="ii-neural-") as tmp:
+        build(Path(tmp))
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                    QSG_RENDER_LOOP="basic", QT_QUICK_CONTROLS_STYLE="Basic", QT_FORCE_STDERR_LOGGING="1")
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("WAYLAND_SOCKET", None)
         env.pop("QT_QPA_PLATFORMTHEME", None)
-        subprocess.run([str(QT / "qmltestrunner"), "-import", tmp, "-input", str(TEST), "-o", "-,txt"],
+        subprocess.run([str(QT / "qmltestrunner"), "-import", tmp, "-input", str(test), "-o", "-,txt"],
                        env=env, check=True)
 
 
 if __name__ == "__main__":
-    main()
+    run_tests(build_modules, TEST)
