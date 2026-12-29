@@ -454,9 +454,10 @@ Item {
     }
 
     // ── Panels (Queue / Related) ────────────────────────────────────────────
-    // The last panel stays while it leaves.
-    property string panel: ""
-    onModeChanged: if (root.sidePanelMode) root.panel = root.mode
+    // The last panel stays while it leaves. Check `root.mode` directly inside onModeChanged
+    // (derived `sidePanelMode` may not have re-evaluated yet when the signal fires).
+    property string panel: (root.mode === "queue" || root.mode === "related") ? root.mode : ""
+    onModeChanged: if (root.mode === "queue" || root.mode === "related") root.panel = root.mode
     Item {
         id: panels
         readonly property real enter: (1 - root.aside) * 24

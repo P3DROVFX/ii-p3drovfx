@@ -17,7 +17,7 @@ Item {
     readonly property bool fullPageStyle: MusicStore.npFullPage
     readonly property string tab: root.np?.shownTab || ""
 
-    readonly property bool showMixQueue: root.fullPageStyle && root.mixActive && root.tab === "queue"
+    readonly property bool showMixQueue: root.fullPageStyle && !Boolean(root.np?.reliefStyle) && root.mixActive && root.tab === "queue"
     readonly property bool showMixLyrics: root.fullPageStyle && !Boolean(root.np?.reliefStyle) && root.mixActive && MusicStore.mixLyricsPage && root.tab === "lyrics"
 
     // Latch tracks so the title/cover never flashes on the transition end frame
