@@ -47,6 +47,7 @@ Item {
         return Item.Bottom;
     }
     readonly property bool hasDevice: KdeConnectService.activeDeviceId !== "" && KdeConnectService.activeReachable
+    readonly property bool dropHovering: phoneDropArea.containsDrag
     readonly property string deviceName: KdeConnectService.activeDeviceDisplayName || Translation.tr("No connected phone")
     readonly property int deviceCharge: KdeConnectService.activeDevice?.charge ?? -1
     readonly property bool isRunning: PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning
@@ -165,15 +166,35 @@ Item {
         }
     }
 
+    DropArea {
+        id: phoneDropArea
+        anchors.fill: parent
+        z: 20
+        onDropped: drop => {
+            const urls = [];
+            for (const u of drop.urls ?? [])
+                urls.push(u.toString());
+            if (urls.length === 0 && drop.hasText) {
+                for (const line of String(drop.text).split(/\r?\n/)) {
+                    if (line.indexOf("file://") === 0)
+                        urls.push(line.trim());
+                }
+            }
+            if (urls.length > 0 && FileShelf.sendToPhone(urls))
+                drop.accept(Qt.CopyAction);
+        }
+    }
+
     Rectangle {
         id: pill
         anchors.centerIn: parent
         width: root.width - root.dotMargin * 2
         height: root.isVertical ? root.buttonSize : root.height - root.dotMarginV * 2
-        // Lit while the phone's screen is open on this one.
+        // Lit while the phone's screen is open on this one, or when files hover to drop.
         radius: Math.min(width, height) / 2
         color: !root.widgetShape ? pill.plateColor : "transparent"
-        property color plateColor: root.theme.card(root.isRunning ? Appearance.colors.colPrimaryContainer
+        property color plateColor: root.theme.card(root.dropHovering ? Appearance.colors.colPrimary
+            : root.isRunning ? Appearance.colors.colPrimaryContainer
             : root.phoneHovered ? Appearance.colors.colSurfaceContainerHighest
             : Appearance.colors.colSurfaceContainerHigh)
         Behavior on plateColor {

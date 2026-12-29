@@ -52,7 +52,7 @@ UtilityTile {
         : tile.entryCount === 1 ? Translation.tr("Shelf · 1 item")
         : Translation.tr("Shelf · %1 items").arg(tile.entryCount)
     panelSubtitle: tile.entryCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(tile.entryCount)
-    panelWidth: 380
+    panelWidth: 420
     menuActions: [
         {
             id: "togglePhone",

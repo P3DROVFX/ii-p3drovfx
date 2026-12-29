@@ -503,7 +503,28 @@ Scope {
                         : controlsWindow.effectiveWidth
                     height: controlsWindow.stripHeight
                     radius: Appearance.rounding.full
-                    color: Appearance.colors.colLayer1
+                    color: stripDropArea.containsDrag
+                        ? Appearance.colors.colPrimaryContainer
+                        : Appearance.colors.colLayer1
+
+                    DropArea {
+                        id: stripDropArea
+                        anchors.fill: parent
+                        z: 30
+                        onDropped: drop => {
+                            const urls = [];
+                            for (const u of drop.urls ?? [])
+                                urls.push(u.toString());
+                            if (urls.length === 0 && drop.hasText) {
+                                for (const line of String(drop.text).split(/\r?\n/)) {
+                                    if (line.indexOf("file://") === 0)
+                                        urls.push(line.trim());
+                                }
+                            }
+                            if (urls.length > 0 && FileShelf.sendToPhone(urls))
+                                drop.accept(Qt.CopyAction);
+                        }
+                    }
 
                     Behavior on x {
                         enabled: !controlsWindow.dragging
@@ -671,6 +692,80 @@ Scope {
                             id: standardControls
                             visible: !controlsWindow.controlsExpanded
                             spacing: 4
+
+                            // Snap mirrored phone screen directly to PC clipboard (image/png, Ctrl+V ready) + Drop Shelf
+                            TabletWindowControlButton {
+                                id: snapClipboardButton
+                                property bool snapped: false
+                                symbol: snapClipboardButton.snapped ? "check" : "photo_camera"
+                                controlSize: controlsWindow.stripHeight - 10
+                                colBackground: snapClipboardButton.snapped
+                                    ? Appearance.colors.colPrimaryContainer
+                                    : Appearance.colors.colLayer2
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                scale: pressed ? 0.90 : (hovered ? 1.08 : 1.0)
+
+                                Timer {
+                                    id: snapFlashTimer
+                                    interval: 1200
+                                    onTriggered: snapClipboardButton.snapped = false
+                                }
+
+                                Behavior on scale {
+                                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(snapClipboardButton)
+                                }
+
+                                contentItem: MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: snapClipboardButton.symbol
+                                    iconSize: Math.round((controlsWindow.stripHeight - 10) * 0.5)
+                                    color: snapClipboardButton.snapped
+                                        ? Appearance.colors.colOnPrimaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
+
+                                StyledToolTip {
+                                    requireOverlay: false
+                                    text: Translation.tr("Copy phone screen to clipboard (PNG) & Drop Shelf")
+                                }
+
+                                releaseAction: () => {
+                                    IiLinkService.snapPhoneMirrorToClipboard(path => {
+                                        FileShelf.add([path]);
+                                        snapClipboardButton.snapped = true;
+                                        snapFlashTimer.restart();
+                                    });
+                                }
+                            }
+
+                            // Pull phone clipboard (image or text) straight to PC clipboard
+                            TabletWindowControlButton {
+                                id: pullClipButton
+                                visible: FileShelf.activePhoneDev !== ""
+                                symbol: "content_paste_go"
+                                controlSize: controlsWindow.stripHeight - 10
+                                colBackground: Appearance.colors.colLayer2
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                scale: pressed ? 0.90 : (hovered ? 1.08 : 1.0)
+
+                                Behavior on scale {
+                                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(pullClipButton)
+                                }
+
+                                contentItem: MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: "content_paste_go"
+                                    iconSize: Math.round((controlsWindow.stripHeight - 10) * 0.5)
+                                    color: Appearance.colors.colOnLayer1
+                                }
+
+                                StyledToolTip {
+                                    requireOverlay: false
+                                    text: Translation.tr("Pull phone clipboard (text or image) to PC")
+                                }
+
+                                releaseAction: () => IiLinkService.pullPhoneClipboard(FileShelf.activePhoneDev)
+                            }
 
                             // Toggle --flex-display vs Normal mode
                             TabletWindowControlButton {
@@ -930,6 +1025,36 @@ Scope {
                                     text: Translation.tr("Notifications")
                                 }
                                 releaseAction: () => PhoneMirrorService.openNotifications()
+                            }
+
+                            // Send PC clipboard to phone
+                            TabletWindowControlButton {
+                                symbol: "send_to_mobile"
+                                controlSize: controlsWindow.stripHeight - 10
+                                scale: pressed ? 0.90 : (hovered ? 1.08 : 1.0)
+                                Behavior on scale {
+                                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                                }
+                                StyledToolTip {
+                                    requireOverlay: false
+                                    text: Translation.tr("Send PC clipboard to phone")
+                                }
+                                releaseAction: () => IiLinkService.sendClipboardToPhone()
+                            }
+
+                            // Pick / browse phone files
+                            TabletWindowControlButton {
+                                symbol: "folder_open"
+                                controlSize: controlsWindow.stripHeight - 10
+                                scale: pressed ? 0.90 : (hovered ? 1.08 : 1.0)
+                                Behavior on scale {
+                                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                                }
+                                StyledToolTip {
+                                    requireOverlay: false
+                                    text: Translation.tr("Pick files from phone to Drop Shelf")
+                                }
+                                releaseAction: () => FileShelf.pickPhoneFiles()
                             }
 
                             // Power

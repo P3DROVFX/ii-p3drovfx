@@ -113,17 +113,43 @@ GridLayout {
                 onDragFinished: grid.dragged(card.path)
             }
 
-            ClockCardAction {
-                visible: grid.removable && cardHover.hovered
+            property bool copiedFlash: false
+            Timer {
+                id: copyFlashTimer
+                interval: 1200
+                onTriggered: card.copiedFlash = false
+            }
+
+            Row {
+                visible: cardHover.hovered || card.copiedFlash
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: 12
-                implicitWidth: 28
-                implicitHeight: 28
-                symbol: "close"
-                tip: Translation.tr("Remove")
-                colContent: ClockStyle.colOnSurface
-                onClicked: grid.removeRequested(card.path)
+                spacing: 4
+
+                ClockCardAction {
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    symbol: card.copiedFlash ? "check" : "content_copy"
+                    tip: card.copiedFlash ? Translation.tr("Copied") : Translation.tr("Copy to clipboard")
+                    colContent: card.copiedFlash ? ClockStyle.colPrimary : ClockStyle.colOnSurface
+                    onClicked: {
+                        if (FileShelf.copyToClipboard(card.path)) {
+                            card.copiedFlash = true;
+                            copyFlashTimer.restart();
+                        }
+                    }
+                }
+
+                ClockCardAction {
+                    visible: grid.removable && cardHover.hovered
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    symbol: "close"
+                    tip: Translation.tr("Remove")
+                    colContent: ClockStyle.colOnSurface
+                    onClicked: grid.removeRequested(card.path)
+                }
             }
         }
     }

@@ -1853,8 +1853,110 @@ Singleton {
             return "bad_arg";
         Cliphist.markInternalCopy();
         Quickshell.clipboardText = text;
+        root._recordPhoneClip({
+            kind: "text",
+            text: text,
+            path: "",
+            dev: dev,
+            at: Date.now()
+        });
         root._announceClip(dev, text.replace(/\s+/g, " ").trim().slice(0, 160));
         return "";
+    }
+
+    /// Latest clipboard item received from the phone (text, copied image, or screenshot)
+    /// and a rolling history of the last 10 items for the Drop Shelf's Clipboard tab.
+    property var lastPhoneClip: null
+    property var phoneClipHistory: []
+    readonly property string phoneClipDir: `${FileUtils.trimFileProtocol(Directories.cache)}/iilink/phoneclip`
+
+    function _recordPhoneClip(entry): void {
+        root.lastPhoneClip = entry;
+        const key = entry.kind === "image" ? entry.path : entry.text;
+        const filtered = (root.phoneClipHistory ?? []).filter(it => (it.kind === "image" ? it.path : it.text) !== key);
+        root.phoneClipHistory = [entry].concat(filtered).slice(0, 10);
+    }
+
+    /// Asks the connected phone to read its current clipboard (text or image) and push it here.
+    function pullPhoneClipboard(deviceId): bool {
+        const dev = deviceId ? root._peerOf(deviceId) : (root.clipDev || Object.keys(root.connections)[0] || "");
+        if (!dev || root.connections[dev] === undefined)
+            return false;
+        return root.phoneAct(dev, "pullClip");
+    }
+
+    /// Copies a local file to the Wayland clipboard: images as genuine image/png (for VS Code,
+    /// Chromium, Discord, Electron paste), other files as text/uri-list.
+    function copyFileToClipboard(path): bool {
+        const clean = FileUtils.trimFileProtocol(String(path ?? "")).trim();
+        if (clean === "")
+            return false;
+        const isImg = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(clean);
+        if (isImg) {
+            Quickshell.execDetached([`${Directories.scriptPath}/clipboard/copy_image_to_clipboard.py`, clean]);
+        } else {
+            Quickshell.execDetached(["sh", "-c", 'printf "file://%s\r\n" "$1" | wl-copy --type text/uri-list', "sh", clean]);
+        }
+        return true;
+    }
+
+    /// Captures the mirrored phone screen over ADB directly to a PNG file, copies it to the
+    /// Wayland clipboard as image/png (immediate Ctrl+V in VS Code), and invokes `onDone(path)`.
+    property var _mirrorSnapCallback: null
+    Process {
+        id: mirrorSnapProc
+        property string dest: ""
+        onExited: code => {
+            const path = mirrorSnapProc.dest;
+            const cb = root._mirrorSnapCallback;
+            mirrorSnapProc.dest = "";
+            root._mirrorSnapCallback = null;
+            if (code !== 0 || path === "")
+                return;
+            root._recordPhoneClip({
+                kind: "image",
+                text: "",
+                path: path,
+                dev: root.clipDev || Object.keys(root.connections)[0] || "",
+                at: Date.now()
+            });
+            root._announceClip(root.clipDev || "", Translation.tr("Phone screen copied"));
+            if (typeof cb === "function")
+                cb(path);
+        }
+    }
+
+    Process {
+        id: phoneClipImgProc
+        property string dest: ""
+        property string dev: ""
+        onExited: code => {
+            const p = phoneClipImgProc.dest;
+            const d = phoneClipImgProc.dev;
+            phoneClipImgProc.dest = "";
+            phoneClipImgProc.dev = "";
+            if (code === 0 && p !== "")
+                root._recordPhoneClip({ kind: "image", text: "", path: p, dev: d, at: Date.now() });
+        }
+    }
+
+    function snapPhoneMirrorToClipboard(onDone): bool {
+        if (mirrorSnapProc.running)
+            return false;
+        const stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss");
+        const dest = `${root.phoneClipDir}/mirror-${stamp}.png`;
+        root._mirrorSnapCallback = onDone ?? null;
+        KdeConnectService.withAdbTarget(args => {
+            const adbArgs = Array.isArray(args) ? args : [];
+            mirrorSnapProc.dest = dest;
+            mirrorSnapProc.command = [
+                "sh", "-c",
+                'dir="$1"; dest="$2"; copy="$3"; shift 3; mkdir -p -- "$dir" && adb "$@" exec-out screencap -p > "$dest" && [ -s "$dest" ] && "$copy" "$dest" && ls -1t "$dir" 2>/dev/null | tail -n +13 | while IFS= read -r f; do rm -f -- "$dir/$f"; done',
+                "sh", root.phoneClipDir, dest, `${Directories.scriptPath}/clipboard/copy_image_to_clipboard.py`
+            ].concat(adbArgs);
+            mirrorSnapProc.running = true;
+        });
+        return true;
     }
 
     /// Says a copy arrived: a popup only (phone-like: never kept in the history).
@@ -4934,17 +5036,29 @@ Singleton {
             phoneShot.dest = dest;
             phoneShot.command = ["sh", "-c", 'mkdir -p -- "$1" && mv -f -- "$2" "$3" && chmod 644 -- "$3" && "$4" "$3"', "sh", root.phoneShotDir, path, dest, `${Directories.scriptPath}/clipboard/copy_image_to_clipboard.py`];
             phoneShot.running = true;
+            root._recordPhoneClip({ kind: "image", text: "", path: dest, dev: dev, at: Date.now() });
             root.sendTo(dev, { t: "ok", id: id });
             return;
         }
-        // An image copied on the phone: onto this clipboard as PNG, then gone from disk.
+        // An image copied on the phone: keep a rolling copy in phoneClipDir (for dragging
+        // and re-copying from the Drop Shelf) AND put it on the Wayland clipboard as PNG.
         if (ev.purpose === "clip") {
             if (!root.clipEnabled)
                 return refuse("disabled");
             if (!root._imageName.test(name))
                 return refuse("bad_arg");
+            const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : ".png";
+            const dest = `${root.phoneClipDir}/clip-${Date.now()}${ext}`;
             Cliphist.markInternalCopy();
-            Quickshell.execDetached([`${Directories.scriptPath}/clipboard/copy_image_to_clipboard.py`, "--delete", path]);
+            phoneClipImgProc.running = false;
+            phoneClipImgProc.dest = dest;
+            phoneClipImgProc.dev = dev;
+            phoneClipImgProc.command = [
+                "sh", "-c",
+                'dir="$1"; src="$2"; dest="$3"; copy="$4"; mkdir -p -- "$dir" && mv -f -- "$src" "$dest" && chmod 644 -- "$dest" && "$copy" "$dest" && ls -1t "$dir" 2>/dev/null | tail -n +13 | while IFS= read -r f; do rm -f -- "$dir/$f"; done',
+                "sh", root.phoneClipDir, path, dest, `${Directories.scriptPath}/clipboard/copy_image_to_clipboard.py`
+            ];
+            phoneClipImgProc.running = true;
             root._announceClip(dev, Translation.tr("An image"));
             root.sendTo(dev, { t: "ok", id: id });
             return;
