@@ -24,6 +24,13 @@ Singleton {
     // own head instead of the app's; they open on the player, not on the last tab).
     readonly property bool npArtColors: ["cover", "marquee", "curtain", "relief"].includes(npStyle)
     readonly property bool npFullPage: ["marquee", "curtain", "relief"].includes(npStyle)
+    property alias artColorScheme: prefs.artColorScheme
+    property alias artColorsNowPlayingOnly: prefs.artColorsNowPlayingOnly
+    readonly property var artColorSchemes: [
+        "scheme-fidelity", "scheme-content", "scheme-vibrant", "scheme-expressive",
+        "scheme-tonal-spot", "scheme-intense", "scheme-neutral", "scheme-monochrome",
+        "scheme-fruit-salad", "scheme-rainbow", "auto"
+    ]
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
     property int dockReserve: MusicStyle.contentBottomDock
@@ -1747,6 +1754,8 @@ Singleton {
             property string homeStyle: "rail"
             property string dockStyle: "cover"
             property string npStyle: "classic"
+            property string artColorScheme: "scheme-fidelity"
+            property bool artColorsNowPlayingOnly: false
             property bool railCollapsed: false
             property real volume: 0.8
             property bool muted: false
@@ -1777,6 +1786,8 @@ Singleton {
                 prefs.dockStyle = "cover";
             if (!root.npStyles.includes(prefs.npStyle))
                 prefs.npStyle = "classic";
+            if (!root.artColorSchemes.includes(prefs.artColorScheme))
+                prefs.artColorScheme = "scheme-fidelity";
             prefs.volume = Math.max(0, Math.min(1, prefs.volume));
             if (!["topLeft", "topRight", "bottomLeft", "bottomRight"].includes(prefs.miniCorner)) prefs.miniCorner = "bottomRight";
             prefs.episodeSpeed = Math.max(0.5, Math.min(3, prefs.episodeSpeed || 1));

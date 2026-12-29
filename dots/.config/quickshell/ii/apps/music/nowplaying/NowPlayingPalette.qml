@@ -7,8 +7,8 @@ import "PaletteCache.js" as PaletteCache
 
 // Colours of the cover Now Playing, made from the cover (Tocando agora — capa): samples the
 // dominant colour on a small canvas and generates an isolated Material 3 scheme via Matugen
-// using the shell's configured palette type (including scheme-intense boost), falling back
-// to scheme-fidelity and an in-process OKLCH scheme until Matugen finishes or if it fails.
+// using scheme-fidelity (preserving the cover's true hue and chroma), falling back to an
+// in-process OKLCH scheme until Matugen finishes or if it fails.
 Item {
     id: root
     property string coverUrl: ""
@@ -29,9 +29,16 @@ Item {
         width: MusicStyle.npPaletteGrid
         height: MusicStyle.npPaletteGrid
         opacity: 0
-        readonly property string src: root.coverUrl ? MusicStyle.thumb(root.coverUrl, MusicStyle.npPaletteSample) : ""
+        property bool thumbFailed: false
+        readonly property string rawSrc: root.coverUrl ? MusicStyle.normalizeImageUrl(root.coverUrl) : ""
+        readonly property string thumbSrc: root.coverUrl ? MusicStyle.thumb(root.coverUrl, MusicStyle.npPaletteSample) : ""
+        readonly property string src: (thumbFailed || !thumbSrc) ? rawSrc : thumbSrc
         property string loadedSrc: ""
         property int sampleToken: 0
+        Connections {
+            target: root
+            function onCoverUrlChanged() { sampler.thumbFailed = false; }
+        }
         onSrcChanged: {
             const prev = loadedSrc;
             const next = src;
@@ -42,6 +49,10 @@ Item {
             if (next) {
                 loadImage(next);
                 if (isImageError(next)) {
+                    if (!thumbFailed && thumbSrc && rawSrc && thumbSrc !== rawSrc) {
+                        thumbFailed = true;
+                        return;
+                    }
                     root.resetSample();
                     root.clearGeneratedPalette();
                     requestPaint();
@@ -58,6 +69,10 @@ Item {
             if (!src || src !== loadedSrc)
                 return;
             if (isImageError(src)) {
+                if (!thumbFailed && thumbSrc && rawSrc && thumbSrc !== rawSrc) {
+                    thumbFailed = true;
+                    return;
+                }
                 root.resetSample();
                 root.clearGeneratedPalette();
                 requestPaint();
@@ -102,7 +117,10 @@ Item {
                 const sat = c / (1 - Math.abs(2 * l - 1) || 1);
                 let h = mx === r ? ((g - b) / c) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
                 h = ((h / 6) % 1 + 1) % 1;
-                const weight = sat * (1 - Math.abs(l - 0.5) * 1.4);
+                // Weight by actual RGB chroma * saturation while keeping deep/dark accents
+                // (e.g. dark red on black/white covers) alive instead of discarding them.
+                const lightWeight = Math.max(0.15, 1 - Math.abs(l - 0.48) * 1.15);
+                const weight = c * sat * lightWeight;
                 if (weight <= 0) continue;
                 const k = Math.min(bins - 1, Math.floor(h * bins));
                 w[k] += weight;
@@ -153,10 +171,13 @@ Item {
         "scheme-vibrant"
     ]
     readonly property string rawShellScheme: String(Config.options?.appearance?.palette?.type ?? "").trim().toLowerCase()
-    readonly property string paletteScheme: allowedSchemes.indexOf(rawShellScheme) >= 0 ? rawShellScheme : "scheme-fidelity"
+    readonly property string chosenScheme: String(MusicStore.artColorScheme || "scheme-fidelity").trim().toLowerCase()
+    readonly property string paletteScheme: allowedSchemes.indexOf(chosenScheme) >= 0
+        ? chosenScheme
+        : (allowedSchemes.indexOf(rawShellScheme) >= 0 ? rawShellScheme : "scheme-fidelity")
 
     readonly property bool dark: Appearance.m3colors.darkmode
-    readonly property bool chromatic: sampled && sampleSat > 0.08
+    readonly property bool chromatic: sampled && sampleSat > 0.06
     // The shell's colour, never MusicStyle's: that one follows this palette (the app scheme).
     readonly property real targetHue: chromatic ? sampleHue : Math.max(0, Appearance.m3colors.m3primary.hslHue)
     // Chroma follows the cover: a muted cover gives a muted scheme, never a flat grey.

@@ -291,6 +291,60 @@ MusicPage {
             height: MusicStyle.gap
             visible: root.tab === "appearance"
         }
+        // Album art colour extraction: scheme selector + optional Now Playing-only scope.
+        MusicPane {
+            width: parent.width
+            visible: root.tab === "appearance"
+            title: Translation.tr("Album art colors")
+            description: Translation.tr("How Cover, Marquee, Curtain and Relief build colours from the playing track's artwork.")
+            MusicSwitchRow {
+                Layout.fillWidth: true
+                symbol: "fullscreen"
+                title: Translation.tr("Only inside Now playing")
+                description: Translation.tr("Limit album art colours to Now playing and keep the rest of ii Music on the shell theme.")
+                checked: MusicStore.artColorsNowPlayingOnly
+                onToggled: value => MusicStore.artColorsNowPlayingOnly = value
+            }
+            MusicText {
+                Layout.topMargin: MusicStyle.gapSmall
+                text: Translation.tr("Color scheme")
+                color: MusicStyle.colOnSurface
+                font.pixelSize: MusicStyle.textLabelSize
+                font.weight: MusicStyle.textLabelWeight
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: MusicStyle.gapSmall
+                readonly property var schemes: [
+                    { id: "scheme-fidelity",    label: Translation.tr("Fidelity") },
+                    { id: "scheme-content",     label: Translation.tr("Content") },
+                    { id: "scheme-vibrant",     label: Translation.tr("Vibrant") },
+                    { id: "scheme-expressive",  label: Translation.tr("Expressive") },
+                    { id: "scheme-tonal-spot",  label: Translation.tr("Tonal Spot") },
+                    { id: "scheme-intense",     label: Translation.tr("Intense") },
+                    { id: "scheme-neutral",     label: Translation.tr("Neutral") },
+                    { id: "scheme-monochrome",  label: Translation.tr("Monochrome") },
+                    { id: "scheme-fruit-salad", label: Translation.tr("Fruit Salad") },
+                    { id: "scheme-rainbow",     label: Translation.tr("Rainbow") },
+                    { id: "auto",               label: Translation.tr("Follow shell") }
+                ]
+                Repeater {
+                    model: parent.schemes
+                    MusicChip {
+                        required property var modelData
+                        exclusiveRole: true
+                        label: modelData.label
+                        selected: MusicStore.artColorScheme === modelData.id
+                        onClicked: MusicStore.artColorScheme = modelData.id
+                    }
+                }
+            }
+        }
+        Item {
+            width: parent.width
+            height: MusicStyle.gap
+            visible: root.tab === "appearance"
+        }
         ColumnLayout {
             width: parent.width
             spacing: MusicStyle.gap

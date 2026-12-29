@@ -24,7 +24,10 @@ Rectangle {
     Binding {
         target: MusicStyle
         property: "dynamic"
-        value: MusicStore.npArtColors && coverPalette.sampled && coverPalette.coverUrl ? coverPalette.m3 : null
+        value: MusicStore.npArtColors
+            && (!MusicStore.artColorsNowPlayingOnly || MusicStore.nowPlayingOpen)
+            && coverPalette.sampled && coverPalette.coverUrl
+            ? coverPalette.m3 : null
     }
 
     // The cover Now Playing's palette, for the header while it is open over it.
