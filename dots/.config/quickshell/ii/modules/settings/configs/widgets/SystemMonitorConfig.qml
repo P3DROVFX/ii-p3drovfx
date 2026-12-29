@@ -228,6 +228,18 @@ ContentPage {
                 }
             ]
         }
+
+        ConfigSpinBox {
+            icon: "schedule"
+            text: Translation.tr("GPU polling interval (ms)")
+            value: Config.options.resources.gpuInterval
+            from: 500
+            to: 10000
+            stepSize: 500
+            onValueChanged: {
+                Config.options.resources.gpuInterval = value;
+            }
+        }
     }
 
     ContentSection {
