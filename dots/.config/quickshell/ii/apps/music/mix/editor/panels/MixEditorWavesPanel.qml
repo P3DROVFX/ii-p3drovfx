@@ -114,10 +114,11 @@ GridLayout {
                 readonly property bool isLast: index === root.loopItems.length - 1
                 readonly property bool active: Math.abs(parseFloat(modelData.id) - currentVal) < 0.001
 
-                Layout.fillWidth: true
+                Layout.fillWidth: !lb.isFirst
                 Layout.preferredHeight: 36
-                Layout.minimumWidth: 34
-                implicitWidth: 34
+                Layout.minimumWidth: lb.isFirst ? Math.ceil(lbLbl.implicitWidth) + 20 : 28
+                Layout.preferredWidth: lb.isFirst ? Math.ceil(lbLbl.implicitWidth) + 20 : 34
+                implicitWidth: Layout.preferredWidth
                 topLeftRadius: (lb.active || lb.isFirst) ? 18 : 7
                 bottomLeftRadius: (lb.active || lb.isFirst) ? 18 : 7
                 topRightRadius: (lb.active || lb.isLast) ? 18 : 7
@@ -455,7 +456,7 @@ GridLayout {
                             readonly property bool isLast: index === root.softItems.length - 1
                             readonly property bool active: Math.abs(parseFloat(modelData.id) - Number(root.ed?.softEntryBeats ?? 0)) < 0.001
 
-                            Layout.preferredWidth: sb.isFirst ? 61 : 44
+                            Layout.preferredWidth: sb.isFirst ? Math.max(61, Math.ceil(sbLbl.implicitWidth) + 22) : 44
                             Layout.preferredHeight: 36
                             topLeftRadius: (sb.active || sb.isFirst) ? 18 : 7
                             bottomLeftRadius: (sb.active || sb.isFirst) ? 18 : 7
@@ -479,6 +480,7 @@ GridLayout {
                             contentItem: Item {
                                 anchors.fill: parent
                                 MusicText {
+                                    id: sbLbl
                                     anchors.centerIn: parent
                                     text: String(sb.modelData.label)
                                     font.pixelSize: 13

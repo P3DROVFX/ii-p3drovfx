@@ -193,7 +193,7 @@ RowLayout {
     RippleButton {
         id: autoBtn
         Layout.preferredHeight: root.tiny ? 40 : MusicStyle.mixToolbarHeight
-        implicitWidth: root.tiny ? 40 : (root.ultraCompact ? 48 : 100)
+        implicitWidth: root.tiny ? 40 : (root.ultraCompact ? 48 : Math.max(100, autoRow.implicitWidth + 36))
         buttonRadius: root.tiny ? 20 : 24
         colBackground: MusicStyle.colSecondaryContainer
         colBackgroundHover: MusicStyle.colSecondaryContainerHover

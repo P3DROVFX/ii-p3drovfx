@@ -511,6 +511,9 @@ class MixDaemon:
         if op == "updatePreview":
             return self.engine.update_preview(req.get("transition") or {})
 
+        if op == "seekPreview":
+            return self.engine.seek_preview(float(req.get("timelineT") or 0.0))
+
         if op == "stopPreview":
             return self.engine.stop_preview()
 

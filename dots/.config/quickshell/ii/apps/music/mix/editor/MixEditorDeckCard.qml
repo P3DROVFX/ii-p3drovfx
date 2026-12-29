@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import qs.modules.common.widgets
 import qs.services
@@ -21,17 +22,80 @@ Rectangle {
     signal speedIncremented()
     signal speedReset()
 
+    property bool thumbFailed: false
+    readonly property string rawCoverInput: String(root.track?.coverUrl || root.track?.thumbnail || "")
+    onRawCoverInputChanged: thumbFailed = false
+    readonly property string rawUrl: MusicStyle.normalizeImageUrl(root.rawCoverInput)
+    readonly property string resizedUrl: MusicStyle.thumb(root.rawCoverInput, 256)
+    readonly property string coverUrl: (root.thumbFailed || !root.resizedUrl) ? root.rawUrl : root.resizedUrl
+
+    readonly property color bgColor: root.isDeckA ? MusicStyle.colPrimaryContainer : MusicStyle.colTertiaryContainer
     readonly property color fgColor: root.isDeckA ? MusicStyle.colOnPrimaryContainer : MusicStyle.colOnTertiaryContainer
-    readonly property color chipBg: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.16)
-    readonly property color chipHover: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.24)
-    readonly property color chipActive: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.32)
+    readonly property bool hasCover: root.coverUrl.length > 0 && coverBgImg.status === Image.Ready
+    readonly property color chipBg: hasCover ? Qt.rgba(bgColor.r, bgColor.g, bgColor.b, 0.62) : Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.16)
+    readonly property color chipHover: hasCover ? Qt.rgba(bgColor.r, bgColor.g, bgColor.b, 0.78) : Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.24)
+    readonly property color chipActive: hasCover ? Qt.rgba(bgColor.r, bgColor.g, bgColor.b, 0.88) : Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.32)
 
     implicitWidth: 200
-    color: root.isDeckA ? MusicStyle.colPrimaryContainer : MusicStyle.colTertiaryContainer
+    color: root.bgColor
     topLeftRadius: 28
     bottomLeftRadius: 28
     topRightRadius: MusicStyle.mixInnerRadiusWide
     bottomRightRadius: MusicStyle.mixInnerRadiusWide
+
+    // Blurred album art background filling the whole card, masked in a single MultiEffect pass
+    // (no nested FBO layers) to the card's asymmetric rounded corners.
+    Image {
+        id: coverBgImg
+        anchors.fill: parent
+        visible: false
+        source: root.coverUrl
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        sourceSize: Qt.size(256, 256)
+        onStatusChanged: {
+            if (status === Image.Error && !root.thumbFailed
+                && root.resizedUrl !== root.rawUrl && root.rawUrl.length > 0) {
+                root.thumbFailed = true;
+            }
+        }
+    }
+    Rectangle {
+        id: cardMask
+        anchors.fill: parent
+        visible: false
+        layer.enabled: true
+        color: "black"
+        topLeftRadius: root.topLeftRadius
+        bottomLeftRadius: root.bottomLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomRightRadius: root.bottomRightRadius
+    }
+    MultiEffect {
+        anchors.fill: parent
+        visible: root.hasCover
+        source: coverBgImg
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blur: 0.38
+        blurMax: 16
+        maskEnabled: true
+        maskSource: cardMask
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: root.hasCover
+        topLeftRadius: root.topLeftRadius
+        bottomLeftRadius: root.bottomLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomRightRadius: root.bottomRightRadius
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(root.bgColor.r, root.bgColor.g, root.bgColor.b, 0.30) }
+            GradientStop { position: 0.55; color: Qt.rgba(root.bgColor.r, root.bgColor.g, root.bgColor.b, 0.45) }
+            GradientStop { position: 1.0; color: Qt.rgba(root.bgColor.r, root.bgColor.g, root.bgColor.b, 0.60) }
+        }
+    }
 
     Item {
         anchors.fill: parent
@@ -44,49 +108,41 @@ Rectangle {
         readonly property real bpmRowY: Math.round((innerH - 40 - 40 - 48) * 0.5 + 48)
         readonly property real speedRowY: innerH - 40
 
-        // Track identity row (y = 0, h = 48)
-        RowLayout {
+        // Track identity block (y = 0, h = 48) — album art lives behind the card
+        ColumnLayout {
             x: 0
             y: 0
             width: parent.width
             height: 48
-            spacing: 10
+            spacing: 2
 
-            MusicCover {
-                Layout.preferredWidth: 48
-                Layout.preferredHeight: 48
-                size: 48
-                radius: 14
-                url: String(root.track?.coverUrl || root.track?.thumbnail || "")
-            }
+            Item { Layout.fillHeight: true }
 
-            ColumnLayout {
+            MusicText {
                 Layout.fillWidth: true
-                spacing: 0
-
-                MusicText {
-                    Layout.fillWidth: true
-                    text: String(root.track?.title || Translation.tr("Track"))
-                    font.pixelSize: 17
-                    font.weight: 750
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: 21
-                    color: root.fgColor
-                    elide: Text.ElideRight
-                }
-
-                MusicText {
-                    Layout.fillWidth: true
-                    text: String(root.track?.artistsText || "")
-                    font.pixelSize: 13
-                    font.weight: 450
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: 18
-                    color: root.fgColor
-                    opacity: 0.85
-                    elide: Text.ElideRight
-                }
+                text: String(root.track?.title || Translation.tr("Track"))
+                font.pixelSize: 17
+                font.weight: 750
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 21
+                color: root.fgColor
+                elide: Text.ElideRight
             }
+
+            MusicText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: String(root.track?.artistsText || "")
+                font.pixelSize: 13
+                font.weight: 500
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 18
+                color: root.fgColor
+                opacity: 0.88
+                elide: Text.ElideRight
+            }
+
+            Item { Layout.fillHeight: true }
         }
 
         // BPM + Camelot key split row (h = 40; y = 67 normal / 89 expanded)

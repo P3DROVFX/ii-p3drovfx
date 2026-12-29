@@ -78,6 +78,8 @@ QtObject {
     readonly property bool previewBusy: Boolean(MusicMix.preview.busy)
     readonly property string previewPhase: String(MusicMix.preview.phase || "preroll")
     readonly property real previewTimeline: Number(MusicMix.preview.timeline || 0)
+    readonly property real previewPrerollSec: Number(MusicMix.preview.prerollSec || 0)
+    readonly property real previewPostrollSec: Number(MusicMix.preview.postrollSec || 0)
 
     // Timing & alignment
     readonly property real beatSecA: 60.0 / Math.max(40.0, root.bpmA)
@@ -606,6 +608,10 @@ QtObject {
 
     function stopPreview(): void {
         MusicMix.preview.stop();
+    }
+
+    function seekPreview(timelineT: real, immediate: bool): void {
+        MusicMix.preview.seek(timelineT, Boolean(immediate));
     }
 
     function pushUndo(): void { root.session.pushUndoSnapshot(); }

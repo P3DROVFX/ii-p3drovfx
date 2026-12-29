@@ -593,36 +593,104 @@ Item {
         height: root.laneH
     }
 
-    // Playhead overlay (only visible when previewing)
+    // Playhead overlay (only visible when previewing; draggable by the pill or vertical needle)
     Item {
+        id: playheadOverlay
         visible: root.ed.previewPlaying
         x: root.deckW + root.laneGap
         y: 0
         width: root.trackW
         height: root.height
         clip: true
+        z: 10
 
-        readonly property real ph: root.ed.previewTimeline
+        property bool dragging: false
+        property real dragPh: 0
+
+        onVisibleChanged: if (!visible) dragging = false
+
+        readonly property real minPh: root.ed.previewPrerollSec > 0
+            ? -(root.ed.previewPrerollSec / Math.max(0.5, root.ed.windowSecA))
+            : -1.0
+        readonly property real maxPh: (root.ed.bars > 0 ? 1.0 : 0.0) + (root.ed.previewPostrollSec > 0
+            ? (root.ed.previewPostrollSec / Math.max(0.5, root.ed.windowSecB))
+            : 1.0)
+        readonly property real ph: dragging ? dragPh : root.ed.previewTimeline
         // A cut is drawn with 2 bars per quarter of the track, the unit of the timeline there.
         readonly property real unitW: root.ed.bars > 0 ? root.overlapW : root.trackW * 0.25
         readonly property real phX: root.overlapStartX + ph * unitW
 
-        Rectangle {
-            x: parent.phX - 1.5
+        function xToPh(localX: real): real {
+            const raw = (localX - root.overlapStartX) / Math.max(1, unitW);
+            return Math.max(minPh, Math.min(maxPh, raw));
+        }
+
+        function beginScrub(localX: real): void {
+            dragging = true;
+            dragPh = xToPh(localX);
+            root.ed.seekPreview(dragPh, false);
+        }
+
+        function moveScrub(localX: real): void {
+            if (!dragging) return;
+            dragPh = xToPh(localX);
+            root.ed.seekPreview(dragPh, false);
+        }
+
+        function endScrub(localX: real): void {
+            if (!dragging) return;
+            dragPh = xToPh(localX);
+            root.ed.seekPreview(dragPh, true);
+            dragging = false;
+        }
+
+        // Wide invisible grab strip along the vertical needle so dragging is effortless.
+        Item {
+            id: needleGrab
+            x: playheadOverlay.phX - 9
             y: 0
-            width: 3
+            width: 18
             height: parent.height
-            radius: 1.5
-            color: MusicStyle.colOnSurface
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 0
+                width: (playheadOverlay.dragging || needleMouse.containsMouse || pillMouse.containsMouse) ? 4 : 3
+                height: parent.height
+                radius: width * 0.5
+                color: MusicStyle.colOnSurface
+                Behavior on width {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                }
+            }
+
+            MouseArea {
+                id: needleMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: playheadOverlay.dragging ? Qt.ClosedHandCursor : Qt.SizeHorCursor
+                onPressed: mouse => playheadOverlay.beginScrub(needleMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onPositionChanged: mouse => playheadOverlay.moveScrub(needleMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onReleased: mouse => playheadOverlay.endScrub(needleMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onCanceled: playheadOverlay.dragging = false
+            }
         }
 
         Rectangle {
-            x: Math.max(0, Math.min(parent.width - width, parent.phX - width * 0.5))
+            id: phPill
+            x: Math.max(0, Math.min(parent.width - width, playheadOverlay.phX - width * 0.5))
             y: root.laneH + 3
             height: root.rulerH - 6
             width: phLbl.implicitWidth + 22
             radius: 14
             color: MusicStyle.colOnSurface
+            scale: playheadOverlay.dragging ? 1.06 : (pillMouse.containsMouse ? 1.03 : 1.0)
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation { duration: MusicStyle.motionFast.duration }
+            }
             MusicText {
                 id: phLbl
                 anchors.centerIn: parent
@@ -631,12 +699,24 @@ Item {
                 color: MusicStyle.colBackground
                 text: {
                     // Outside the mix, the time in the song that is sounding; inside, bar and beat.
-                    const ph = parent.parent.ph;
+                    const ph = playheadOverlay.ph;
                     if (ph < 0) return MusicStyle.formatTime(1000 * Math.max(0, root.ed.outCueSec + ph * root.ed.windowSecA));
                     if (root.ed.bars <= 0 || ph >= 1) return MusicStyle.formatTime(1000 * Math.max(0, root.ed.inCueSec + ph * root.ed.windowSecB));
                     const b = Math.floor(ph * root.ed.bars * 4);
                     return (Math.floor(b / 4) + 1) + "." + ((b % 4) + 1);
                 }
+            }
+            MouseArea {
+                id: pillMouse
+                anchors.fill: parent
+                anchors.margins: -3
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: playheadOverlay.dragging ? Qt.ClosedHandCursor : Qt.SizeHorCursor
+                onPressed: mouse => playheadOverlay.beginScrub(pillMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onPositionChanged: mouse => playheadOverlay.moveScrub(pillMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onReleased: mouse => playheadOverlay.endScrub(pillMouse.mapToItem(playheadOverlay, mouse.x, 0).x)
+                onCanceled: playheadOverlay.dragging = false
             }
         }
     }

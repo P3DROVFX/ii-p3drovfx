@@ -4035,6 +4035,177 @@ class DualDeckEngine:
                     self._pv_reset_loop_locked()
         return {"ok": True, "reloaded": True}
 
+    def seek_preview(self, timeline_t: float) -> dict[str, Any]:
+        """Seek the active editor preview loop to a timelineT coordinate (in-RAM, instant)."""
+        with self._lock:
+            if self._mode != "preview" or not self._pv_src_a or not self._pv_src_b:
+                return {"ok": False}
+
+            pre = self._pv_preroll_samples
+            tr = self._pv_trans_samples
+            post = self._pv_postroll_samples
+            total = max(BLOCK_SIZE, pre + tr + post)
+
+            out_cue, in_cue, _preroll_s, _tr_s, _post_s = self._compute_preview_timings(
+                self._pv_trans, self._pv_meta_a, self._pv_meta_b
+            )
+            bpm_a = float(self._pv_meta_a.get("bpm") or 120.0)
+            bpm_b = float(self._pv_meta_b.get("bpm") or 120.0)
+            speed_a_pv = clamp(float(self._pv_trans.get("speed_override_a", self._pv_trans.get("speedA", 1.0))), 0.75, 1.30)
+            speed_b_pv = clamp(float(self._pv_trans.get("speed_override_b", self._pv_trans.get("speedB", 1.0))), 0.75, 1.30)
+            bm_mode = str(self._pv_trans.get("beatmatch_mode") or ("ramp" if self._pv_trans.get("beatmatch", True) else "off"))
+            bars_raw = int(self._pv_trans.get("bars") if self._pv_trans.get("bars") is not None else 8)
+            bars_vis = bars_raw if bars_raw > 0 and tr > 0 else 2
+            bar_a = (60.0 / max(bpm_a * speed_a_pv, 40.0)) * 4.0
+            trans_a_vis = max(0.5, bars_vis * bar_a)
+            trans_b_vis = max(0.5, bars_vis * self._preview_bar_b(bpm_a, bpm_b, bm_mode, speed_a_pv, speed_b_pv))
+
+            t_val = float(timeline_t)
+            if t_val < 0.0:
+                rem_pre_sec = -t_val * trans_a_vis
+                target_phase = int(round(clamp(pre - rem_pre_sec * SAMPLE_RATE, 0.0, float(pre))))
+            elif tr > 0 and t_val < 1.0:
+                tr_sec_inv = tr / float(SAMPLE_RATE)
+                total_beats = max(1e-6, self.compute_beat_phase(bpm_a, bpm_b, 1.0, tr_sec_inv, bm_mode, speed_a_pv, speed_b_pv))
+                lo, hi = 0.0, 1.0
+                for _ in range(20):
+                    mid = 0.5 * (lo + hi)
+                    b_mid = self.compute_beat_phase(bpm_a, bpm_b, mid, tr_sec_inv, bm_mode, speed_a_pv, speed_b_pv) / total_beats
+                    if b_mid < t_val:
+                        lo = mid
+                    else:
+                        hi = mid
+                tp = 0.5 * (lo + hi)
+                target_phase = pre + int(round(tp * tr))
+            else:
+                base = 1.0 if tr > 0 else 0.0
+                post_el_sec = max(0.0, (t_val - base) * trans_b_vis)
+                target_phase = pre + tr + int(round(clamp(post_el_sec * SAMPLE_RATE, 0.0, float(max(0, post - BLOCK_SIZE)))))
+
+            target_phase = int(clamp(target_phase, 0, max(0, total - BLOCK_SIZE)))
+
+            ratio_pre = clamp(1.0 / speed_a_pv, 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
+            actual_preroll_src_sec = (pre / float(SAMPLE_RATE)) * speed_a_pv
+            ea = bpm_a * speed_a_pv
+            _, eb_matched, rel, mult = effective_bpm_with_multiplier(ea, bpm_b * speed_b_pv)
+            is_ramp_sync = bm_mode in ("ramp", "half_double_smart") and rel <= AUTO_BEATMATCH_MAX_DIFF
+            tr_sec = tr / float(SAMPLE_RATE) if tr > 0 else 0.0
+
+            def _source_offsets_at(t_prog: float) -> tuple[float, float]:
+                if tr <= 0 or tr_sec <= 1e-6:
+                    return 0.0, 0.0
+                tp_c = clamp(t_prog, 0.0, 1.0)
+                if is_ramp_sync:
+                    delta_a = (tr_sec / max(40.0, bpm_a)) * (
+                        ea * tp_c + (eb_matched - ea) * beatmatch_ramp_integral(tp_c)
+                    )
+                else:
+                    delta_a = tp_c * tr_sec * speed_a_pv
+                delay_b_sec = max(0.0, -in_cue)
+                active_b_sec = max(0.0, tp_c * tr_sec - delay_b_sec)
+                if is_ramp_sync:
+                    t_delay = clamp(delay_b_sec / max(0.05, tr_sec), 0.0, 1.0)
+                    if tp_c <= t_delay:
+                        delta_b = 0.0
+                    else:
+                        int_bpm = (
+                            ea * (tp_c - t_delay)
+                            + (eb_matched - ea) * (beatmatch_ramp_integral(tp_c) - beatmatch_ramp_integral(t_delay))
+                        )
+                        delta_b = (tr_sec / max(40.0, bpm_b * mult)) * int_bpm
+                elif bm_mode == "hold_a" and rel <= AUTO_BEATMATCH_MAX_DIFF:
+                    delta_b = active_b_sec * (ea / max(40.0, bpm_b * mult))
+                else:
+                    delta_b = active_b_sec * speed_b_pv
+                return delta_a, delta_b
+
+            if target_phase < pre:
+                elapsed_pre_src = (target_phase / float(SAMPLE_RATE)) * speed_a_pv
+                pos_a = max(0.0, out_cue - actual_preroll_src_sec + elapsed_pre_src)
+                pos_b = max(0.0, in_cue)
+                st0 = evaluate_transition(
+                    self._pv_trans, 0.0, ea, bpm_b * speed_b_pv,
+                    self._pv_meta_a.get("camelot"), self._pv_meta_b.get("camelot"),
+                    float(self._pv_meta_a.get("energyAvg") or 0.5), float(self._pv_meta_b.get("energyAvg") or 0.5),
+                    0.0, float(self._pv_meta_a.get("duration") or 180.0), float(self._pv_meta_b.get("duration") or 180.0),
+                )
+                _, ratio_b_0, _, _, _ = self.compute_beatmatch_state(bpm_a, bpm_b, 0.0, bm_mode, speed_a_pv, speed_b_pv, 1.0)
+                soft_b = normalize_soft_entry_beats(self._pv_trans.get("soft_entry_beats", 0.0))
+                if tr <= 0:
+                    ratio_b_0 = clamp(1.0 / speed_b_pv, 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
+                    gain_b_0, eq_b_0, flt_b_0 = 1.0, (1.0, 1.0, 1.0), 0.5
+                    entry_ms_b = BOUNDARY_MICRO_RAMP_MS
+                else:
+                    gain_b_0, eq_b_0, flt_b_0 = float(st0["gainB"]), st0["eqB"], float(st0["filterYB"])
+                    entry_ms_b = 0.0 if soft_b > 0.0 else (BOUNDARY_MICRO_RAMP_MS if gain_b_0 > 1e-4 else DECK_B_ENTRY_FADE_MS)
+                self._pv_src_a.seek_sec(pos_a)
+                self._pv_src_b.seek_sec(pos_b)
+                self._pv_dsp_a.prewarm(
+                    self._pv_src_a.read, initial_ratio=ratio_pre, initial_gain=1.0,
+                    eq_gains=(1.0, 1.0, 1.0), filter_y=0.5, entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
+                )
+                self._pv_dsp_b.prewarm(
+                    self._pv_src_b.read, initial_ratio=ratio_b_0, initial_gain=gain_b_0,
+                    eq_gains=eq_b_0, filter_y=flt_b_0, entry_fade_ms=entry_ms_b,
+                    key_shift=float(self._pv_trans.get("key_shift_b") or 0.0),
+                )
+                self._pv_loop_stopped_a = False
+            elif tr > 0 and target_phase < pre + tr:
+                t_prog = clamp((target_phase - pre) / float(max(1, tr)), 0.0, 0.999)
+                delta_a, delta_b = _source_offsets_at(t_prog)
+                pos_a = max(0.0, out_cue + delta_a)
+                pos_b = max(0.0, max(0.0, in_cue) + delta_b)
+                st = evaluate_transition(
+                    self._pv_trans, t_prog, ea, bpm_b * speed_b_pv,
+                    self._pv_meta_a.get("camelot"), self._pv_meta_b.get("camelot"),
+                    float(self._pv_meta_a.get("energyAvg") or 0.5), float(self._pv_meta_b.get("energyAvg") or 0.5),
+                    0.0, float(self._pv_meta_a.get("duration") or 180.0), float(self._pv_meta_b.get("duration") or 180.0),
+                )
+                ra, rb, _, _, _ = self.compute_beatmatch_state(bpm_a, bpm_b, t_prog, bm_mode, speed_a_pv, speed_b_pv, 1.0)
+                self._pv_src_a.seek_sec(pos_a)
+                self._pv_src_b.seek_sec(pos_b)
+                self._pv_dsp_a.prewarm(
+                    self._pv_src_a.read, initial_ratio=ra, initial_gain=float(st["gainA"]),
+                    eq_gains=st["eqA"], filter_y=float(st["filterYA"]), entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
+                )
+                self._pv_dsp_b.prewarm(
+                    self._pv_src_b.read, initial_ratio=rb, initial_gain=float(st["gainB"]),
+                    eq_gains=st["eqB"], filter_y=float(st["filterYB"]), entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
+                    key_shift=float(self._pv_trans.get("key_shift_b") or 0.0),
+                )
+                self._pv_loop_stopped_a = False
+            else:
+                post_elapsed_sec = max(0.0, (target_phase - (pre + tr)) / float(SAMPLE_RATE))
+                _, delta_b_tr = _source_offsets_at(1.0)
+                ratio_post = clamp(1.0 / speed_b_pv, 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
+                if bm_mode == "hold_a" and tr > 0:
+                    _, _, _, _, handoff_spd = self.compute_beatmatch_state(bpm_a, bpm_b, 1.0, "hold_a", speed_a_pv, speed_b_pv, 1.0)
+                    u_end = clamp(post_elapsed_sec / float(HOLD_A_POST_RAMP_SEC), 0.0, 1.0)
+                    s_int = (u_end ** 3 - 0.5 * (u_end ** 4)) * HOLD_A_POST_RAMP_SEC + max(0.0, post_elapsed_sec - HOLD_A_POST_RAMP_SEC)
+                    delta_b_post = handoff_spd * min(post_elapsed_sec, HOLD_A_POST_RAMP_SEC) + (speed_b_pv - handoff_spd) * s_int
+                    cur_spd = handoff_spd + (speed_b_pv - handoff_spd) * (u_end * u_end * (3.0 - 2.0 * u_end))
+                    ratio_post = clamp(1.0 / max(0.65, cur_spd), 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
+                else:
+                    delta_b_post = post_elapsed_sec * speed_b_pv
+                pos_b = max(0.0, max(0.0, in_cue) + delta_b_tr + delta_b_post)
+                self._pv_src_b.seek_sec(pos_b)
+                self._pv_dsp_a.beat_loop.reset()
+                self._pv_dsp_b.beat_loop.reset()
+                self._pv_dsp_b.release_key()
+                self._pv_dsp_b.prewarm(
+                    self._pv_src_b.read, initial_ratio=ratio_post, initial_gain=1.0,
+                    eq_gains=(1.0, 1.0, 1.0), filter_y=0.5, entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
+                )
+                self._pv_loop_stopped_a = True
+
+            self._pv_phase_sample = target_phase
+            self._pv_tail = None
+            self._pv_has_wrapped = False
+            if self._out is not None:
+                self._out.flush()
+            self._wake_event.set()
+            return {"ok": True, **self._compute_preview_timeline_locked()}
+
     def stop_preview(self) -> dict[str, Any]:
         with self._lock:
             self.reserve_preview()

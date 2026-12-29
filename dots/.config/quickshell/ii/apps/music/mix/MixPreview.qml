@@ -11,6 +11,9 @@ QtObject {
     property var status: ({})
     readonly property string phase: status.phase || "preroll"
     readonly property real timeline: Number(status.timelineT ?? status.transitionProgress ?? 0)
+    readonly property real prerollSec: Number(status.prerollSec ?? 0)
+    readonly property real transitionSec: Number(status.transitionSec ?? 0)
+    readonly property real postrollSec: Number(status.postrollSec ?? 0)
 
     // Only one decode/update may be in flight. Keep the latest drag sample.
     property bool updating: false
@@ -18,6 +21,14 @@ QtObject {
     readonly property Timer flush: Timer {
         interval: 33
         onTriggered: root.sendUpdate()
+    }
+
+    // Coalesce preview playhead drags cleanly without queueing stale seeks.
+    property bool seeking: false
+    property var queuedSeek: null
+    readonly property Timer seekFlush: Timer {
+        interval: 33
+        onTriggered: root.sendSeek()
     }
 
     function start(fromTrack, toTrack, transition, cb): void {
@@ -58,11 +69,42 @@ QtObject {
         });
     }
 
+    function seek(timelineT: real, immediate: bool): void {
+        if (!root.playing) return;
+        const t = Number(timelineT);
+        root.queuedSeek = t;
+        root.status = Object.assign({}, root.status, { timelineT: t });
+        if (immediate) {
+            root.seekFlush.stop();
+            if (!root.seeking) root.sendSeek();
+        } else if (!root.seekFlush.running && !root.seeking) {
+            root.seekFlush.start();
+        }
+    }
+
+    function sendSeek(): void {
+        if (!root.playing || root.seeking || root.queuedSeek === null) return;
+        const ticket = root.revision;
+        root.seeking = true;
+        const targetT = Number(root.queuedSeek);
+        root.queuedSeek = null;
+        root.backend.request({ op: "seekPreview", timelineT: targetT }, res => {
+            if (ticket !== root.revision) return;
+            root.seeking = false;
+            if (res?.ok && res.data && typeof res.data.timelineT === "number") {
+                root.status = Object.assign({}, root.status, res.data);
+            }
+            if (root.queuedSeek !== null) root.seekFlush.start();
+        });
+    }
+
     function reset(): void {
         ++root.revision;
         root.flush.stop();
+        root.seekFlush.stop();
         root.queued = null;
-        root.updating = root.busy = root.playing = false;
+        root.queuedSeek = null;
+        root.seeking = root.updating = root.busy = root.playing = false;
         root.status = {};
     }
 
