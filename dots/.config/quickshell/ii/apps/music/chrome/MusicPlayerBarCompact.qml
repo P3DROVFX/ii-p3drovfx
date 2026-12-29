@@ -156,11 +156,15 @@ Rectangle {
                     }
 
                     RowLayout {
+                        id: compactArtistRow
                         width: parent.width
-                        spacing: MusicStyle.gapTiny
+                        spacing: MusicStyle.gapSmall
                         MusicArtistLinks {
-                            Layout.fillWidth: true
+                            Layout.fillWidth: false
                             Layout.minimumWidth: 0
+                            Layout.maximumWidth: Math.max(0, compactArtistRow.width - (sourceChip.visible
+                                ? sourceChip.implicitWidth + compactArtistRow.spacing + sourceChip.Layout.leftMargin + sourceChip.Layout.rightMargin
+                                : 0))
                             artists: (MusicMix.playback.active && MusicMix.playback.nextMixStartMs >= 0) ? [] : root.artistLinks
                             suffixText: (root.showInlineTime && root.artistLinks.length > 0) ? " · " + root.timeStr : ""
                             suffixTabular: true
@@ -180,13 +184,15 @@ Rectangle {
                             id: sourceChip
                             visible: root.showSourceChip
                             Layout.alignment: Qt.AlignVCenter
-                            Layout.maximumWidth: 112
+                            Layout.leftMargin: 2
+                            Layout.rightMargin: 4
+                            Layout.maximumWidth: 124
                             padding: 0
                             hoverEnabled: true
                             focusPolicy: Qt.TabFocus
                             activeFocusOnTab: visible
-                            implicitWidth: sourceChipRow.implicitWidth + 10
-                            implicitHeight: 17
+                            implicitWidth: sourceChipRow.implicitWidth + 16
+                            implicitHeight: 19
                             Accessible.role: Accessible.Link
                             Accessible.name: Translation.tr("Open in %1").arg(overflowMenu.playingSourceLabel)
                             onClicked: overflowMenu.openSource()
@@ -196,8 +202,8 @@ Rectangle {
                                 color: sourceChip.down
                                     ? MusicStyle.colPrimaryContainerActive
                                     : sourceChip.hovered
-                                        ? MusicStyle.colPrimaryContainer
-                                        : MusicStyle.colLayer2
+                                        ? MusicStyle.colPrimaryContainerHover
+                                        : MusicStyle.colPrimaryContainer
                                 Behavior on color {
                                     enabled: MusicStyle.animate
                                     ColorAnimation {
@@ -214,25 +220,26 @@ Rectangle {
                             contentItem: Row {
                                 id: sourceChipRow
                                 anchors.centerIn: parent
-                                spacing: 2
+                                spacing: 3
                                 MusicIcon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     symbol: "open_in_new"
                                     size: 10
-                                    color: MusicStyle.colPrimary
+                                    color: MusicStyle.colOnPrimaryContainer
                                 }
                                 MusicText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.min(implicitWidth, 82)
+                                    width: Math.min(implicitWidth, 90)
                                     text: overflowMenu.playingSourceLabel
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.pixelSize: 10
                                     font.weight: Font.Medium
-                                    color: MusicStyle.colPrimary
+                                    color: MusicStyle.colOnPrimaryContainer
                                 }
                             }
                         }
+                        Item { Layout.fillWidth: true }
                     }
                 }
             }
@@ -252,12 +259,20 @@ Rectangle {
             }
         }
 
-        MixPillButton {
+        MusicIconButton {
+            visible: MusicMix.playback.active
             Layout.alignment: Qt.AlignVCenter
-            showLabel: false
-            btnHeight: root.ctlSize
-            btnWidth: root.ctlSize
-            iconSize: 22
+            symbol: "join_inner"
+            label: MusicMix.playback.inTransition
+                ? Translation.tr("Mixing, %1%. Open live desk").arg(Math.round(MusicMix.playback.transitionProgress * 100))
+                : Translation.tr("Mix on. Open live desk")
+            kind: "text-surface"
+            pressedState: MusicMix.playback.djDeckOpen
+            size: root.ctlSize
+            iconPx: MusicStyle.iconNormal
+            Accessible.checkable: true
+            Accessible.checked: MusicMix.playback.djDeckOpen
+            onClicked: MusicMix.playback.djDeckOpen = !MusicMix.playback.djDeckOpen
         }
 
         // 2 · Grouped transport (Anterior · filled Play/Pause · Próxima).

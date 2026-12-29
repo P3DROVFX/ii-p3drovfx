@@ -45,8 +45,8 @@ Rectangle {
     readonly property real modesTransportWidth: MusicStyle.playerTransport * 4 + MusicStyle.playerEndButton
         + MusicStyle.gapTiny * 4 + MusicStyle.gapLarge + MusicStyle.playerTimeWidth * 2 + MusicStyle.gapSmall * 2
     readonly property real infoMin: root.coverPad + MusicStyle.playerBarCover + MusicStyle.gap + MusicStyle.playerInfoMinText
-    readonly property real actionsCore: MusicStyle.playerTransport * 3 + MusicStyle.playerEndButton
-        + MusicStyle.gapTiny * 3 + root.endPad
+    readonly property real actionsCore: MusicStyle.playerTransport * (MusicMix.playback.active ? 4 : 3) + MusicStyle.playerEndButton
+        + MusicStyle.gapTiny * (MusicMix.playback.active ? 4 : 3) + root.endPad
     readonly property real moreExtra: MusicStyle.playerTransport + MusicStyle.gapTiny
     readonly property real sliderExtra: MusicStyle.playerVolumeWidth + MusicStyle.gapSmall + MusicStyle.gapTiny
 
@@ -169,11 +169,15 @@ Rectangle {
                     elide: Text.ElideRight
                 }
                 RowLayout {
+                    id: artistRow
                     Layout.fillWidth: true
-                    spacing: MusicStyle.gapTiny
+                    spacing: MusicStyle.gapSmall
                     MusicArtistLinks {
-                        Layout.fillWidth: true
+                        Layout.fillWidth: false
                         Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.max(0, artistRow.width - (fullSourceChip.visible
+                            ? fullSourceChip.implicitWidth + artistRow.spacing + fullSourceChip.Layout.leftMargin + fullSourceChip.Layout.rightMargin
+                            : 0))
                         visible: hasLinks || fallbackText.length > 0
                         artists: root.artistLinks
                         fallbackText: MusicStore.subtitle(root.cur)
@@ -188,13 +192,15 @@ Rectangle {
                         id: fullSourceChip
                         visible: root.fullSourceShown
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.maximumWidth: 132
+                        Layout.leftMargin: 2
+                        Layout.rightMargin: 4
+                        Layout.maximumWidth: 148
                         padding: 0
                         hoverEnabled: true
                         focusPolicy: Qt.TabFocus
                         activeFocusOnTab: visible
-                        implicitWidth: fullSourceRow.implicitWidth + 12
-                        implicitHeight: 18
+                        implicitWidth: fullSourceRow.implicitWidth + 20
+                        implicitHeight: 20
                         Accessible.role: Accessible.Link
                         Accessible.name: Translation.tr("Open in %1").arg(root.playingSourceLabel)
                         onClicked: overflowMenu.openSource()
@@ -204,8 +210,8 @@ Rectangle {
                             color: fullSourceChip.down
                                 ? MusicStyle.colPrimaryContainerActive
                                 : fullSourceChip.hovered
-                                    ? MusicStyle.colPrimaryContainer
-                                    : MusicStyle.colLayer2
+                                    ? MusicStyle.colPrimaryContainerHover
+                                    : MusicStyle.colPrimaryContainer
                             Behavior on color {
                                 enabled: MusicStyle.animate
                                 ColorAnimation {
@@ -222,25 +228,26 @@ Rectangle {
                         contentItem: Row {
                             id: fullSourceRow
                             anchors.centerIn: parent
-                            spacing: 3
+                            spacing: 4
                             MusicIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 symbol: "open_in_new"
                                 size: 11
-                                color: MusicStyle.colPrimary
+                                color: MusicStyle.colOnPrimaryContainer
                             }
                             MusicText {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 98)
+                                width: Math.min(implicitWidth, 108)
                                 text: root.playingSourceLabel
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
-                                color: MusicStyle.colPrimary
+                                color: MusicStyle.colOnPrimaryContainer
                             }
                         }
                     }
+                    Item { Layout.fillWidth: true }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -259,7 +266,6 @@ Rectangle {
         visible: !root.isCompact
         anchors.verticalCenter: parent.verticalCenter
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: MusicMix.playback.active ? -54 : 0
         spacing: 0
 
         RowLayout {
@@ -406,10 +412,20 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         spacing: MusicStyle.gapTiny
 
-        MixPillButton {
-            Layout.alignment: Qt.AlignVCenter
-            showLabel: true
-            btnHeight: MusicStyle.mixControlHeight
+        MusicIconButton {
+            id: fullMixBtn
+            visible: MusicMix.playback.active
+            symbol: "join_inner"
+            label: MusicMix.playback.inTransition
+                ? Translation.tr("Mixing, %1%. Open live desk").arg(Math.round(MusicMix.playback.transitionProgress * 100))
+                : Translation.tr("Mix on. Open live desk")
+            kind: "text-surface"
+            pressedState: MusicMix.playback.djDeckOpen
+            size: MusicStyle.playerTransport
+            iconPx: MusicStyle.iconNormal
+            Accessible.checkable: true
+            Accessible.checked: MusicMix.playback.djDeckOpen
+            onClicked: MusicMix.playback.djDeckOpen = !MusicMix.playback.djDeckOpen
         }
 
         MusicLikeButton {
