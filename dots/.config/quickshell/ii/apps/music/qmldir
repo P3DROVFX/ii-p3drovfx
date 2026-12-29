@@ -239,6 +239,7 @@ MixDeskStyleStrip 1.0 mix/desk/MixDeskStyleStrip.qml
 MixDeskEq 1.0 mix/desk/MixDeskEq.qml
 MixDeskSliders 1.0 mix/desk/MixDeskSliders.qml
 MixDeskFxPads 1.0 mix/desk/MixDeskFxPads.qml
+MixDeskCrossfader 1.0 mix/desk/MixDeskCrossfader.qml
 MixDeskVuBars 1.0 mix/desk/MixDeskVuBars.qml
 MixBarOverlay 1.0 mix/desk/MixBarOverlay.qml
 MixPillButton 1.0 mix/desk/MixPillButton.qml

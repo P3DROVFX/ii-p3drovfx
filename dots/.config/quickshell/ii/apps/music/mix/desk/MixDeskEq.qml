@@ -9,11 +9,7 @@ import qs.music
 Rectangle {
     id: root
 
-    property bool muteLow: false
-    property bool muteMid: false
-    property bool muteHigh: false
-    signal toggleMute(string band)
-    signal valueEdited(string band, real value)
+    signal toggleMute(string key)
 
     radius: MusicStyle.radiusHuge
     color: MusicStyle.colLayer1
@@ -28,17 +24,16 @@ Rectangle {
         Repeater {
             // Fixed rows: values are read by each fader, so a drag never rebuilds it.
             model: [
-                { key: "eqLow",  band: "lo", label: Translation.tr("Bass"),   muteLabel: Translation.tr("Mute bass") },
-                { key: "eqMid",  band: "mi", label: Translation.tr("Mids"),   muteLabel: Translation.tr("Mute mids") },
-                { key: "eqHigh", band: "hi", label: Translation.tr("Treble"), muteLabel: Translation.tr("Mute treble") }
+                { key: "eqLow", label: Translation.tr("Bass"),   muteLabel: Translation.tr("Mute bass") },
+                { key: "eqMid", label: Translation.tr("Mids"),   muteLabel: Translation.tr("Mute mids") },
+                { key: "eqHigh", label: Translation.tr("Treble"), muteLabel: Translation.tr("Mute treble") }
             ]
             delegate: ColumnLayout {
                 id: col
                 required property var modelData
-                readonly property real val: modelData.band === "lo" ? MusicMix.playback.liveEqLow
-                    : (modelData.band === "mi" ? MusicMix.playback.liveEqMid : MusicMix.playback.liveEqHigh)
-                readonly property bool muted: modelData.band === "lo" ? root.muteLow
-                    : (modelData.band === "mi" ? root.muteMid : root.muteHigh)
+                readonly property real val: MusicMix.playback.liveShown[modelData.key]
+                readonly property bool muted: val < 0.01
+                function edit(value: real): void { MusicMix.playback.setLiveControl({ [modelData.key]: value }); }
                 readonly property real pct: Math.round(val * 100)
                 readonly property real fillRatio: muted ? 0 : Math.max(0, Math.min(1, val / 1.4))
 
@@ -60,11 +55,11 @@ Rectangle {
                     function applyY(yPos: real): void {
                         if (height <= 0) return;
                         const norm = Math.max(0, Math.min(1, 1 - yPos / height));
-                        root.valueEdited(col.modelData.band, Math.round(norm * 140) / 100);
+                        col.edit(Math.round(norm * 140) / 100);
                     }
 
-                    Keys.onUpPressed: root.valueEdited(col.modelData.band, Math.min(1.4, col.val + 0.05))
-                    Keys.onDownPressed: root.valueEdited(col.modelData.band, Math.max(0, col.val - 0.05))
+                    Keys.onUpPressed: col.edit(Math.min(1.4, col.val + 0.05))
+                    Keys.onDownPressed: col.edit(Math.max(0, col.val - 0.05))
 
                     Rectangle {
                         anchors.fill: parent
@@ -119,7 +114,7 @@ Rectangle {
                         onPositionChanged: mouse => { if (pressed) fader.applyY(mouse.y); }
                         onWheel: wheel => {
                             const delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
-                            root.valueEdited(col.modelData.band, Math.max(0, Math.min(1.4, col.val + delta)));
+                            col.edit(Math.max(0, Math.min(1.4, col.val + delta)));
                             wheel.accepted = true;
                         }
                     }
@@ -164,7 +159,7 @@ Rectangle {
                     Accessible.checkable: true
                     Accessible.checked: col.muted
                     Accessible.name: col.modelData.muteLabel
-                    onClicked: root.toggleMute(col.modelData.band)
+                    onClicked: root.toggleMute(col.modelData.key)
 
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
 

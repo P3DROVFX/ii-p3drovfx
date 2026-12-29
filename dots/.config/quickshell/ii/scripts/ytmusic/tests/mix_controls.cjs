@@ -46,10 +46,10 @@ function bind(file, root, names) {
     return scope;
 }
 MusicMix.playback = {
-    active: false, playbackSession: 0, _prepareTicket: 0, preparing: false, backend: MusicMix, playlists: MusicMix,
+    active: false, playbackSession: 0, _prepareTicket: 0, preparing: false, liveTempoScale: 1, liveDecks: [{}, {}], backend: MusicMix, playlists: MusicMix,
     preview: { stop() {}, reset() {} }
 };
-bind("mix/MixPlayback.qml", MusicMix.playback, "prepare cancelPrepare setRepeatOne playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
+bind("mix/MixPlayback.qml", MusicMix.playback, "prepare cancelPrepare _handOver setRepeatOne playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
 bind("MusicPlayer.qml", MusicPlayer, "startMix restoreNormalQueue leaveMix queueRowsCopy syncMixEndMode _syncMixQueueIfActive _clearSeekGuard pause resume seek selectTrack next previous applyCurrentFromQueue toggleShuffle queueUids applyOrderToModel bumpQueueVersion cycleRepeat stop");
 const bridge = bind("MusicMpris.qml", {}, "setShuffle setLoopStatus");
 const source = read("MusicMpris.qml");

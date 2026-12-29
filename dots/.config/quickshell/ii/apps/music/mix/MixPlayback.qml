@@ -34,11 +34,25 @@ QtObject {
     // ── Live DJ Deck Performance Controls ────────────────────────────────────
     property bool npDeskOpen: false
     property bool djDeckOpen: false
-    property real liveEqLow: 1.0
-    property real liveEqMid: 1.0
-    property real liveEqHigh: 1.0
-    property real liveFilter: 0.0                // -1.0 (LPF) .. 0 .. +1.0 (HPF)
-    property string liveFxPad: "none"
+    readonly property var neutralDeck: ({ eqLow: 1.0, eqMid: 1.0, eqHigh: 1.0, filter: 0.0, fxPad: "none", fxAmount: 1.0 })
+    property var liveDecks: [neutralDeck, neutralDeck]   // the song playing, the next one
+    property string liveTarget: "both"                   // "a", "b" or "both": what the knobs turn
+    readonly property var liveShown: liveDecks[liveTarget === "b" ? 1 : 0]
+    readonly property real liveEqLow: liveShown.eqLow
+    readonly property real liveEqMid: liveShown.eqMid
+    readonly property real liveEqHigh: liveShown.eqHigh
+    readonly property real liveFilter: liveShown.filter  // -1.0 (LPF) .. 0 .. +1.0 (HPF)
+    readonly property string liveFxPad: liveShown.fxPad
+    readonly property real liveFxAmount: liveShown.fxAmount
+    readonly property bool liveTouched: Math.abs(liveTempoScale - 1) >= 0.005 || liveDecks.some(d => d.fxPad !== "none"
+        || Math.abs(d.filter) >= 0.01 || Math.abs(d.eqLow - 1) >= 0.01 || Math.abs(d.eqMid - 1) >= 0.01 || Math.abs(d.eqHigh - 1) >= 0.01)
+
+    // A transition made by hand: it starts on the next bar and the crossfader takes it to the end.
+    property bool byHand: false
+    property bool handWaiting: false
+    property real liveFader: 0.0
+    // The songs changed places: a hand still on the crossfader has to let go first.
+    signal handDone()
     property real liveTempoScale: 1.0            // 0.92 .. 1.08
     signal statusUpdated(real positionMs, real durationMs, int index, bool inTransition, real transitionProgress)
     signal trackChanged(int index, string videoId, real positionMs, real durationMs)
@@ -83,6 +97,12 @@ QtObject {
             const durMs = Number(msg.duration || 0) * 1000;
             root.inTransition = !!msg.inTransition;
             root.transitionProgress = Number(msg.transitionProgress || 0);
+            if (msg.byHand) {
+                root.byHand = true;
+                root.handWaiting = false;
+            } else if (root.byHand) {
+                root._handOver();
+            }
             if (typeof msg.playbackRate === "number" && msg.playbackRate > 0)
                 root.playbackRate = msg.playbackRate;
             root.nextMixStartMs = (typeof msg.nextMixStartSec === "number" && msg.nextMixStartSec >= 0)
@@ -101,6 +121,15 @@ QtObject {
             root.activeTransitionPreset = msg.active ? String(msg.presetName || "auto") : "";
             root.activeFromId = msg.active ? String(msg.fromVideoId || "") : "";
             root.activeToId = msg.active ? String(msg.toVideoId || "") : "";
+            if (msg.active) {
+                root.byHand = msg.presetName === "by_hand";
+                root.handWaiting = false;
+            } else {
+                root._handOver();
+            }
+        } else if (ev === "liveState") {
+            root.liveDecks = msg.decks;
+            root.liveTempoScale = Number(msg.tempoScale);
         } else if (ev === "trackChanged") {
             const idx = root._rowOf(msg);
             const vid = String(msg.videoId || "");
@@ -124,6 +153,7 @@ QtObject {
 
     function disconnectBackend(): void {
         root.loadingTrack = false;
+        root._handOver();
         if (root.active) {
             root.active = false;
             root.inTransition = false;
@@ -135,26 +165,57 @@ QtObject {
         if (root.active) root.backend.request({ op: "repeatOne", value: enabled }, null);
     }
 
+    function _sendLive(patch): void {
+        if (root.backend.daemonReady) root.backend.request(Object.assign({ op: "setLiveControl" }, patch), null);
+    }
+
     function setLiveControl(patch): void {
         if (!patch || typeof patch !== "object") return;
         if (patch.resetAll) {
-            root.liveEqLow = 1.0;
-            root.liveEqMid = 1.0;
-            root.liveEqHigh = 1.0;
-            root.liveFilter = 0.0;
-            root.liveFxPad = "none";
+            root.liveDecks = [root.neutralDeck, root.neutralDeck];
             root.liveTempoScale = 1.0;
-        } else {
-            if (patch.eqLow !== undefined) root.liveEqLow = Math.max(0, Math.min(1.45, Number(patch.eqLow)));
-            if (patch.eqMid !== undefined) root.liveEqMid = Math.max(0, Math.min(1.45, Number(patch.eqMid)));
-            if (patch.eqHigh !== undefined) root.liveEqHigh = Math.max(0, Math.min(1.45, Number(patch.eqHigh)));
-            if (patch.filter !== undefined) root.liveFilter = Math.max(-1, Math.min(1, Number(patch.filter)));
-            if (patch.fxPad !== undefined) root.liveFxPad = String(patch.fxPad || "none");
-            if (patch.tempoScale !== undefined) root.liveTempoScale = Math.max(0.92, Math.min(1.08, Number(patch.tempoScale)));
+            root._sendLive(patch);
+            return;
         }
-        if (root.backend.daemonReady) {
-            root.backend.request(Object.assign({ op: "setLiveControl" }, patch), null);
+        if (patch.tempoScale !== undefined) root.liveTempoScale = Math.max(0.92, Math.min(1.08, Number(patch.tempoScale)));
+        const limits = { eqLow: [0, 1.45], eqMid: [0, 1.45], eqHigh: [0, 1.45], filter: [-1, 1], fxAmount: [0, 1] };
+        const change = {};
+        for (const key in limits)
+            if (patch[key] !== undefined) change[key] = Math.max(limits[key][0], Math.min(limits[key][1], Number(patch[key])));
+        if (patch.fxPad !== undefined) change.fxPad = String(patch.fxPad || "none");
+        const target = root.liveTarget;
+        root.liveDecks = root.liveDecks.map((d, i) => target === "both" || target === "ab"[i] ? Object.assign({}, d, change) : d);
+        root._sendLive(Object.assign({}, patch, change, target === "both" ? {} : { deck: target }));
+    }
+
+    function setFader(value: real): void {
+        if (!root.active || root.inTransition && !root.byHand) return;
+        const next = Math.max(0, Math.min(1, value));
+        if (!root.inTransition && !root.handWaiting) {
+            if (next <= 0) return;
+            root.handWaiting = true;
+            root.backend.request({ op: "triggerMixNow", presetName: "by_hand" }, res => {
+                if (res.ok && res.data?.ok) return;
+                root.handWaiting = false;
+                root.liveFader = 0;
+                root.handDone();
+                MusicStore.toast(Translation.tr("The next song is not ready to mix yet"), "info", "info", "", null);
+            });
         }
+        root.liveFader = next;
+        root._sendLive({ fader: next });
+    }
+
+    function handBack(): void {
+        root._handOver();
+        root.backend.request({ op: "handBack" }, null);
+    }
+
+    function _handOver(): void {
+        const was = root.byHand || root.handWaiting;
+        root.byHand = root.handWaiting = false;
+        root.liveFader = 0;
+        if (was) root.handDone();
     }
 
     function resetLiveControls(): void {
@@ -217,11 +278,9 @@ QtObject {
         root.backend.request({ op: "volume", value: MusicStore.volume }, null);
         root.backend.request({ op: "muted", value: MusicStore.muted }, null);
         root.backend.request({ op: "normalize", value: MusicStore.normalize }, null);
-        root.backend.request({
-            op: "setLiveControl",
-            eqLow: root.liveEqLow, eqMid: root.liveEqMid, eqHigh: root.liveEqHigh,
-            filter: root.liveFilter, fxPad: root.liveFxPad, tempoScale: root.liveTempoScale
-        }, null);
+        root._handOver();
+        root.liveDecks.forEach((d, i) => root.backend.request(
+            Object.assign({ op: "setLiveControl", tempoScale: root.liveTempoScale }, d, { deck: "ab"[i] }), null));
         root.backend.request({
             op: "playQueue", session: session, keep: keep,
             startSec: Math.max(0, startMs / 1000), paused: paused,

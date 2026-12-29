@@ -14,12 +14,8 @@ Item {
     signal closed()
 
     property string selectedPreset: "club_overlap"
-    property bool muteLow: false
-    property bool muteMid: false
-    property bool muteHigh: false
-    property real savedLow: 1.0
-    property real savedMid: 1.0
-    property real savedHigh: 1.0
+    // Where a muted band was, per deck.
+    property var savedBands: ({})
     property var nextTrack: null
 
     readonly property var curTrack: MusicPlayer.current
@@ -33,13 +29,7 @@ Item {
     }
     readonly property real baseBpmA: Number(root.metaA?.bpm || 0)
     readonly property bool isNarrow: root.width < 960
-    readonly property bool isDirty: root.muteLow || root.muteMid || root.muteHigh
-        || MusicMix.playback.liveFxPad !== "none"
-        || Math.abs(MusicMix.playback.liveFilter) >= 0.01
-        || Math.abs(MusicMix.playback.liveTempoScale - 1.0) >= 0.005
-        || Math.abs(MusicMix.playback.liveEqLow - 1.0) >= 0.01
-        || Math.abs(MusicMix.playback.liveEqMid - 1.0) >= 0.01
-        || Math.abs(MusicMix.playback.liveEqHigh - 1.0) >= 0.01
+    readonly property bool isDirty: MusicMix.playback.liveTouched
 
     property real enterProgress: 0.0
 
@@ -91,57 +81,16 @@ Item {
         } : null;
     }
 
-    function toggleBandMute(band: string): void {
-        if (band === "lo") {
-            if (!root.muteLow) {
-                root.savedLow = MusicMix.playback.liveEqLow > 0.02 ? MusicMix.playback.liveEqLow : 1.0;
-                root.muteLow = true;
-                MusicMix.playback.setLiveControl({ eqLow: 0.0 });
-            } else {
-                root.muteLow = false;
-                MusicMix.playback.setLiveControl({ eqLow: root.savedLow });
-            }
-        } else if (band === "mi") {
-            if (!root.muteMid) {
-                root.savedMid = MusicMix.playback.liveEqMid > 0.02 ? MusicMix.playback.liveEqMid : 1.0;
-                root.muteMid = true;
-                MusicMix.playback.setLiveControl({ eqMid: 0.0 });
-            } else {
-                root.muteMid = false;
-                MusicMix.playback.setLiveControl({ eqMid: root.savedMid });
-            }
-        } else if (band === "hi") {
-            if (!root.muteHigh) {
-                root.savedHigh = MusicMix.playback.liveEqHigh > 0.02 ? MusicMix.playback.liveEqHigh : 1.0;
-                root.muteHigh = true;
-                MusicMix.playback.setLiveControl({ eqHigh: 0.0 });
-            } else {
-                root.muteHigh = false;
-                MusicMix.playback.setLiveControl({ eqHigh: root.savedHigh });
-            }
-        }
-    }
-
-    function setBandValue(band: string, value: real): void {
-        if (band === "lo") {
-            root.muteLow = false;
-            MusicMix.playback.setLiveControl({ eqLow: value });
-        } else if (band === "mi") {
-            root.muteMid = false;
-            MusicMix.playback.setLiveControl({ eqMid: value });
-        } else if (band === "hi") {
-            root.muteHigh = false;
-            MusicMix.playback.setLiveControl({ eqHigh: value });
-        }
+    function toggleBandMute(key: string): void {
+        const live = MusicMix.playback;
+        const slot = live.liveTarget + key;
+        const value = live.liveShown[key];
+        if (value > 0.01) root.savedBands[slot] = value;
+        live.setLiveControl({ [key]: value > 0.01 ? 0.0 : (root.savedBands[slot] ?? 1.0) });
     }
 
     function releaseAll(): void {
-        root.muteLow = false;
-        root.muteMid = false;
-        root.muteHigh = false;
-        root.savedLow = 1.0;
-        root.savedMid = 1.0;
-        root.savedHigh = 1.0;
+        root.savedBands = {};
         MusicMix.playback.resetLiveControls();
     }
 
@@ -195,7 +144,7 @@ Item {
 
             MixDeskHeader {
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.isNarrow ? 290 : 336
+                Layout.preferredHeight: root.isNarrow ? 290 : Math.max(270, Math.min(336, root.height - 522))
                 curTrack: root.curTrack
                 nextTrack: root.nextTrack
                 metaA: root.metaA
@@ -207,10 +156,11 @@ Item {
 
             // Body: fixed fit on desktop (>= 960px), scrollable stacked layout on narrow windows.
             Flickable {
+                id: body
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width
-                contentHeight: root.isNarrow ? bodyCol.implicitHeight : height
+                contentHeight: bodyCol.height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: root.isNarrow || contentHeight > height + 1
@@ -218,7 +168,7 @@ Item {
                 ColumnLayout {
                     id: bodyCol
                     width: parent.width
-                    height: root.isNarrow ? implicitHeight : Math.max(implicitHeight, parent.height)
+                    height: root.isNarrow ? implicitHeight : Math.max(implicitHeight, body.height)
                     spacing: 10
 
                     Item {
@@ -240,6 +190,11 @@ Item {
                                 selectedPreset: root.selectedPreset
                                 stacked: root.isNarrow
                                 onPresetSelected: presetId => root.selectedPreset = presetId
+                            }
+
+                            MixDeskCrossfader {
+                                Layout.fillWidth: true
+                                stacked: root.isNarrow
                             }
 
                             // 3-column desktop grid (340 | flex | 440) or vertical stack on narrow.
@@ -341,11 +296,7 @@ Item {
             MixDeskEq {
                 Layout.preferredWidth: 340
                 Layout.fillHeight: true
-                muteLow: root.muteLow
-                muteMid: root.muteMid
-                muteHigh: root.muteHigh
-                onToggleMute: band => root.toggleBandMute(band)
-                onValueEdited: (band, value) => root.setBandValue(band, value)
+                onToggleMute: key => root.toggleBandMute(key)
             }
             MixDeskSliders {
                 Layout.fillWidth: true
@@ -366,11 +317,7 @@ Item {
             MixDeskEq {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 280
-                muteLow: root.muteLow
-                muteMid: root.muteMid
-                muteHigh: root.muteHigh
-                onToggleMute: band => root.toggleBandMute(band)
-                onValueEdited: (band, value) => root.setBandValue(band, value)
+                onToggleMute: key => root.toggleBandMute(key)
             }
             MixDeskSliders {
                 Layout.fillWidth: true
@@ -379,7 +326,7 @@ Item {
             }
             MixDeskFxPads {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 300
+                Layout.preferredHeight: 340
             }
         }
     }

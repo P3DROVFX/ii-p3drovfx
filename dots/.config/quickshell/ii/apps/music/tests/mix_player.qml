@@ -138,6 +138,25 @@ ApplicationWindow {
         } },
         { name: "playlist_next", when: () => !win.playback.loadingTrack && MusicPlayer.positionMs > 350, run: () => {
             check("next_follows_page", MusicPlayer.current.videoId === "mix_t2" && MusicPlayer.currentIndex === 1);
+            // By hand: the crossfader brings the next song in.
+            win.playback.liveTarget = "b";
+            win.playback.setLiveControl({ eqLow: 0.5 });
+            win.playback.liveTarget = "both";
+            win.playback.setFader(0.4);
+            check("hand_waits_for_the_bar", win.playback.handWaiting && win.playback.liveDecks[0].eqLow === 1 && win.playback.liveDecks[1].eqLow === 0.5);
+        } },
+        { name: "hand_mixes", when: () => win.playback.byHand && Math.abs(win.playback.transitionProgress - 0.4) < 0.01, run: () => {
+            check("hand_mixes", win.playback.inTransition && !win.playback.handWaiting && MusicPlayer.currentIndex === 1);
+            win.playback.setFader(1);
+        } },
+        { name: "hand_finishes", when: () => MusicPlayer.currentIndex === 2 && !win.playback.byHand && win.playback.liveDecks[0].eqLow === 0.5, run: () => {
+            check("hand_finishes", win.playback.liveFader === 0 && win.playback.liveDecks[1].eqLow === 1, win.playback.liveDecks);
+            win.playback.setFader(0.3);
+        } },
+        { name: "hand_gives_up", when: () => win.playback.byHand, run: () => {
+            win.playback.handBack();
+            check("hand_gives_up", !win.playback.byHand && win.playback.liveFader === 0 && MusicPlayer.currentIndex === 2);
+            win.playback.resetLiveControls();
             MusicPlayer.toggleQueueMix();
             // One song from anywhere, with Mix left on: it starts normally and the mixer takes over.
             MusicStore.mixAlways = true;

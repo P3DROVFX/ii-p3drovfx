@@ -179,8 +179,7 @@ ShellRoot {
             MusicMix.playback.vuA = 0.72;
             MusicMix.playback.vuB = 0.68;
             if (cn === "desk_mixing") {
-                MusicMix.playback.liveFilter = -0.46;
-                MusicMix.playback.liveFxPad = "echo_34";
+                MusicMix.playback.setLiveControl({ filter: -0.46, fxPad: "echo_34" });
             }
         }
 
@@ -206,8 +205,7 @@ ShellRoot {
                 MusicMix.playback.activeTransitionPreset = "blend";
                 MusicStore.nowPlayingTab = "";
                 if (cn === "np_mix_desk") {
-                    MusicMix.playback.liveFilter = -0.46;
-                    MusicMix.playback.liveFxPad = "echo_34";
+                    MusicMix.playback.setLiveControl({ filter: -0.46, fxPad: "echo_34" });
                     MusicMix.playback.npDeskOpen = true;
                 }
             } else if (cn === "np_queue") {
