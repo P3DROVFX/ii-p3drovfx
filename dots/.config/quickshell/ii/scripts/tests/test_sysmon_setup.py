@@ -25,9 +25,18 @@ class SetupTest(unittest.TestCase):
         self.tool("uname", "echo x86_64")
         self.tool("test-pkg-config", "exit 0")
         self.tool("curl", "exit 22")
-        self.tool("test-cxx", """
+        # Stands in for sysmon. Not a copy of /bin/echo: uutils' picks its command from its own name.
+        self.echo = self.root / "echo-args"
+        subprocess.run(["cc", "-x", "c", "-o", self.echo, "-"], text=True, check=True, input="""
+            #include <stdio.h>
+            int main(int argc, char **argv) {
+                for (int i = 1; i < argc; i++) printf(i > 1 ? " %s" : "%s", argv[i]);
+                puts("");
+            }
+        """)
+        self.tool("test-cxx", f"""
             while [[ $1 != -o ]]; do shift; done
-            cp /bin/echo "$2"
+            cp {self.echo} "$2"
         """)
 
     def tool(self, name, body):
@@ -43,11 +52,11 @@ class SetupTest(unittest.TestCase):
         return result.stderr
 
     def test_download_then_reuse_and_manual_build(self):
-        self.tool("curl", """
+        self.tool("curl", f"""
             while [[ $1 != -o ]]; do shift; done
             case "$3" in
-              */sysmon-x86_64) cp /bin/echo "$2" ;;
-              */SHA256SUMS) sha256sum /bin/echo | sed 's|/bin/echo|sysmon-x86_64|' > "$2" ;;
+              */sysmon-x86_64) cp {self.echo} "$2" ;;
+              */SHA256SUMS) sha256sum {self.echo} | sed 's|{self.echo}|sysmon-x86_64|' > "$2" ;;
               *) exit 1 ;;
             esac
         """)
