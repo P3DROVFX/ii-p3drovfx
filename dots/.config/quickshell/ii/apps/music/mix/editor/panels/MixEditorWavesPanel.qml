@@ -250,6 +250,48 @@ GridLayout {
                     font.weight: 650
                     color: root.ed?.beatsAligned ? MusicStyle.colOnSurfaceVariant : MusicStyle.colError
                 }
+                Item { Layout.fillWidth: true }
+
+                // How far apart the kicks of the two songs land; pressed, B moves to close it.
+                RippleButton {
+                    id: kicks
+                    readonly property var off: root.ed?.kickOffset ?? null
+                    readonly property bool fixable: Boolean(root.ed?.canAlignKicks)
+                    visible: (root.ed?.bars ?? 0) > 0 && kicks.off !== null
+                    enabled: kicks.fixable
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Layout.maximumWidth: implicitWidth
+                    Layout.preferredHeight: 32
+                    implicitWidth: kicksLabel.implicitWidth + (kicks.fixable ? 24 : 0)
+                    buttonRadius: 16
+                    colBackground: kicks.fixable ? MusicStyle.colSecondaryContainer : "transparent"
+                    colBackgroundHover: MusicStyle.colSecondaryContainerHover
+                    colRipple: MusicStyle.colSecondaryContainerActive
+                    activeFocusOnTab: kicks.fixable
+                    Accessible.name: kicksLabel.text
+                    onClicked: root.ed?.alignKicks()
+                    contentItem: Item {
+                        MusicText {
+                            id: kicksLabel
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width)
+                            elide: Text.ElideRight
+                            text: {
+                                if (!kicks.off) return "";
+                                if (root.ed.kicksTogether) return Translation.tr("Kicks together");
+                                if (!kicks.off.steady) return Translation.tr("Kicks drift apart");
+                                return (kicks.off.ms > 0 ? Translation.tr("Kicks of B %1 ms late") : Translation.tr("Kicks of B %1 ms early")).arg(Math.abs(kicks.off.ms));
+                            }
+                            font.pixelSize: 14
+                            font.weight: 650
+                            font.features: MusicStyle.tabular
+                            color: kicks.fixable ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurfaceVariant
+                        }
+                    }
+                    MusicToolTip { visible: kicks.hovered && kicks.fixable; text: Translation.tr("Move B so the kicks land together") }
+                    MusicFocusRing { target: kicks }
+                }
             }
 
             Item { Layout.fillHeight: true }

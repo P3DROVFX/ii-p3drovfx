@@ -41,6 +41,7 @@ Singleton {
     property alias mixer: prefs.mixer                  // the mixer is optional, off until chosen
     property alias mixAlways: prefs.mixAlways          // like shuffle: stays on for whatever plays
     property alias mixOrder: prefs.mixOrder            // songs that fit each other go together
+    property alias mixKickMarks: prefs.mixKickMarks         // the editor marks where the kicks land
     property alias mixCurvesBehind: prefs.mixCurvesBehind   // the editor shows the other tools' curves
     property alias mixLyricsPage: prefs.mixLyricsPage  // lyrics get their own page while mixing
     property alias mixTaste: prefs.mixTaste            // "smooth" | "club" | "wild"
@@ -1767,6 +1768,7 @@ Singleton {
             property bool mixOrder: true
             property string mixTaste: "club"
             property bool mixCurvesBehind: false
+            property bool mixKickMarks: true
             property bool mixLyricsPage: true
             property real episodeSpeed: 1
             property string miniCorner: "bottomRight"

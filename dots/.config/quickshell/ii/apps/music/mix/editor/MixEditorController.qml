@@ -98,6 +98,18 @@ QtObject {
     readonly property var harmony: MixLogic.harmonyInfo(root.analysisA?.camelot || root.fromTrack?.camelot || "", root.analysisB?.camelot || root.toTrack?.camelot || "")
     readonly property var bpmDiff: MixLogic.bpmDiffInfo(root.bpmA, root.bpmB)
 
+    // Kicks: where they land in each song, on the timeline of the mix, and how far apart.
+    readonly property var _kicksA: MixLogic.kickTimes(root.analysisA)
+    readonly property var _kicksB: MixLogic.kickTimes(root.analysisB)
+    readonly property var kickPlacesA: root.bars > 0 ? MixLogic.kickPlaces(root._kicksA, root.outCueSec, root.windowSecA, root.loopABeats * root.beatSecA, -1, 1) : []
+    readonly property var kickPlacesB: root.bars > 0 ? MixLogic.kickPlaces(root._kicksB, root.inCueSec, root.windowSecB, root.loopBBeats * root.beatSecB, 0, 2) : []
+    readonly property var kickOffset: MixLogic.kickOffset(root.kickPlacesA, root.kickPlacesB, root.windowSecA, root.beatSecA)
+    readonly property bool kicksTogether: Boolean(root.kickOffset) && Math.abs(root.kickOffset.ms) <= 12 && root.kickOffset.steady
+    readonly property bool canAlignKicks: Boolean(root.kickOffset) && !root.kicksTogether && root.kickOffset.steady
+    function alignKicks(): void {
+        if (root.canAlignKicks) root.setCue(false, root.inCueSec + root.kickOffset.ms / 1000 * root.windowSecB / root.windowSecA, true, true);
+    }
+
     readonly property bool _targetA: root.curveTarget === "A" || root.curveTarget === "both"
     readonly property bool _targetB: root.curveTarget === "B" || root.curveTarget === "both"
 

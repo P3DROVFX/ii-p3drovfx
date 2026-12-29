@@ -269,6 +269,22 @@ Item {
                     overlapEndX: root.overlapEndX
                 }
 
+                MixEditorKickLayer {
+                    anchors.fill: parent
+                    visible: MusicStore.mixKickMarks && root.ed.bars > 0
+                    opacity: root.cueMode ? 1 : 0.35
+                    isDeckA: lane.isDeckA
+                    places: lane.isDeckA ? root.ed.kickPlacesA : root.ed.kickPlacesB
+                    others: lane.isDeckA ? root.ed.kickPlacesB : root.ed.kickPlacesA
+                    windowSec: root.ed.windowSecA
+                    beatSec: root.ed.beatSecA
+                    ink: lane.fg
+                    overlapStartX: root.overlapStartX
+                    overlapEndX: root.overlapEndX
+                    from: lane.blockStart
+                    to: lane.blockEnd
+                }
+
                 // Curve layer (cross-fades on tool change)
                 MixEditorCurveLayer {
                     anchors.fill: parent
@@ -485,7 +501,7 @@ Item {
         readonly property bool on: MusicStore.mixCurvesBehind
         visible: root.ed.bars > 0
         y: root.laneH + 4
-        width: root.deckW
+        width: root.deckW - kicksBtn.width - 4
         height: root.rulerH - 8
         buttonRadius: height / 2
         colBackground: behindBtn.on ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
@@ -510,7 +526,7 @@ Item {
                 MusicText {
                     id: behindLabel
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, root.deckW - 44)
+                    width: Math.min(implicitWidth, behindBtn.width - 44)
                     elide: Text.ElideRight
                     text: Translation.tr("Other curves")
                     font.pixelSize: 13
@@ -521,6 +537,37 @@ Item {
         }
         MusicToolTip { visible: behindBtn.hovered; text: Translation.tr("Show the curves of the other tools behind this one") }
         MusicFocusRing { target: behindBtn }
+    }
+
+    // And where the kicks of the two songs land.
+    RippleButton {
+        id: kicksBtn
+        readonly property bool on: MusicStore.mixKickMarks
+        visible: root.ed.bars > 0
+        x: root.deckW - width
+        y: behindBtn.y
+        width: 40
+        height: behindBtn.height
+        buttonRadius: height / 2
+        colBackground: kicksBtn.on ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
+        colBackgroundHover: kicksBtn.on ? MusicStyle.colPrimaryHover : MusicStyle.colSecondaryContainerHover
+        colRipple: kicksBtn.on ? MusicStyle.colPrimaryActive : MusicStyle.colSecondaryContainerActive
+        activeFocusOnTab: true
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: Translation.tr("Mark the kicks")
+        Accessible.checked: kicksBtn.on
+        onClicked: MusicStore.mixKickMarks = !MusicStore.mixKickMarks
+        contentItem: Item {
+            MusicIcon {
+                anchors.centerIn: parent
+                symbol: "align_justify_center"
+                size: 18
+                filled: MusicStyle.mixIconFilled
+                color: kicksBtn.on ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer
+            }
+        }
+        MusicToolTip { visible: kicksBtn.hovered; text: Translation.tr("Mark where the kicks of both songs land") }
+        MusicFocusRing { target: kicksBtn }
     }
 
     // Bar ruler between tracks (drag to select range)
@@ -559,6 +606,26 @@ Item {
                 color: (barNum >= root.ed.rangeStartBar && barNum <= root.ed.rangeEndBar)
                     ? MusicStyle.colOnSecondaryContainer
                     : MusicStyle.colSubtext
+            }
+        }
+
+        Repeater {
+            model: MusicStore.mixKickMarks && root.ed.bars > 0 ? 2 : 0
+            delegate: MixEditorKickLayer {
+                id: ticks
+                required property int index
+                anchors.fill: parent
+                ruler: true
+                isDeckA: ticks.index === 0
+                places: ticks.isDeckA ? root.ed.kickPlacesA : root.ed.kickPlacesB
+                others: ticks.isDeckA ? root.ed.kickPlacesB : root.ed.kickPlacesA
+                windowSec: root.ed.windowSecA
+                beatSec: root.ed.beatSecA
+                ink: MusicStyle.colOnSurfaceVariant
+                overlapStartX: root.overlapStartX
+                overlapEndX: root.overlapEndX
+                from: Math.max(0, root.overlapStartX - 3)
+                to: Math.min(ruler.width, root.overlapEndX + 3)
             }
         }
 

@@ -187,4 +187,26 @@ console.log("Playlist order and deck sync passed");
     assert.equal(Logic.nothingFits(song(124, "8A"), [far, null]), false);
     assert.equal(Logic.misfits(song(124, "8A"), [far, near, null]), 1);
 
+    // Kicks: found where the bass jumps, placed on the mix, and how far those of B come after A's.
+    const drums = (period, from) => {
+        const low = [];
+        for (let i = 0; i < 150 * 40; i++) { const t = (i / 150 - from) % period; low.push(i / 150 >= from ? 0.1 + 0.8 * Math.exp(-t * 9) : 0.1); }
+        return {waveformLow: low, waveformFps: 150};
+    };
+    const kicks = Logic.kickTimes(drums(0.5, 1));
+    assert.ok(Math.abs(kicks.length - 78) <= 1, String(kicks.length));
+    assert.ok(kicks.every((t, i) => Math.abs(t - 1 - i * 0.5) < 0.015));
+    assert.equal(Logic.kickTimes(null).length, 0);
+    assert.equal(Logic.kickTimes({waveformLow: new Array(3000).fill(0.4), waveformFps: 150}).length, 0);
+    const onA = Logic.kickPlaces(kicks, 9, 16, 0, -1, 1);
+    const offset = cue => Logic.kickOffset(onA, Logic.kickPlaces(Logic.kickTimes(drums(0.5, 1)), cue, 16, 0, 0, 2), 16, 0.5);
+    assert.equal(offset(5).ms, 0);
+    assert.ok(Math.abs(offset(5 - 0.04).ms - 40) <= 2);         // B's kicks come late
+    assert.ok(Math.abs(offset(5 + 0.03).ms + 30) <= 2);
+    assert.equal(offset(5).steady, true);
+    assert.equal(Logic.kickOffset(onA, [], 16, 0.5), null);
+    // Another tempo drifts: moving B would not close it. A loop repeats its own kicks.
+    assert.equal(Logic.kickOffset(onA, Logic.kickPlaces(Logic.kickTimes(drums(0.53, 1)), 5, 16, 0, 0, 2), 16, 0.5).steady, false);
+    assert.equal(Logic.kickPlaces([9.01, 9.51, 10.01, 12.01], 9, 16, 1, 0, 1).length, 32);
+
 }

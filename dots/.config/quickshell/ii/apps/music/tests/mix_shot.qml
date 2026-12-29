@@ -340,19 +340,13 @@ ShellRoot {
         }
     }
 
+    // editor_waves.json: { a, b } are analyses as the engine gives them, with optional cues.
     function applyEditorWavesIfOpen() {
-        return;
-        const a = MusicMix.editor.analysisA;
-        const b = MusicMix.editor.analysisB;
-        if (!a || !b) return;
-        MusicMix.editor.analysisA = Object.assign({}, a, {
-            waveform: test.editorWaveData.wfA,
-            peaks: test.editorWaveData.wfA
-        });
-        MusicMix.editor.analysisB = Object.assign({}, b, {
-            waveform: test.editorWaveData.wfB,
-            peaks: test.editorWaveData.wfB
-        });
+        const editor = MusicMix.editor, data = test.editorWaveData;
+        if (!data?.a || !data.b || !editor.analysisA || !editor.analysisB) return;
+        editor.analysisA = Object.assign({}, editor.analysisA, data.a);
+        editor.analysisB = Object.assign({}, editor.analysisB, data.b);
+        if (data.cues) editor.patch({ out_start_sec: data.cues[0], outCueSec: data.cues[0], in_start_sec: data.cues[1], inCueSec: data.cues[1] }, false, true);
     }
 
     function findByType(item, typeHint) {

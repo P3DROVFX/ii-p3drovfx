@@ -759,6 +759,72 @@ function nothingFits(here, metas) {
     });
 }
 
+// ── Kicks (the marks of the editor) ──
+// When the bass drum hits, in seconds: where the bass jumps up, as strong as the hits around it.
+function kickTimes(analysis) {
+    var low = analysis && analysis.waveformLow, fps = Number(analysis && analysis.waveformFps || 150);
+    if (!low || !(low.length > fps) || !(fps > 0)) return [];
+    var reach = Math.max(2, Math.round(fps * 0.03)), apart = Math.round(fps * 0.2), block = Math.round(fps * 4);
+    var rises = [];
+    for (var i = 1; i < low.length - reach; i++) {
+        var from = Number(low[i - 1]), top = from;
+        for (var k = 0; k < reach; k++) top = Math.max(top, Number(low[i + k]));
+        rises.push(top - from);
+    }
+    // The strongest hit of each stretch and its neighbours: a quiet part has quieter kicks.
+    var strongest = [];
+    for (var b = 0; b * block < rises.length; b++) strongest.push(rises.slice(b * block, (b + 1) * block).reduce(function(m, r) { return Math.max(m, r); }, 0));
+    var out = [], last = -apart, lastRise = 0;
+    for (var n = 1; n < rises.length - 1; n++) {
+        if (rises[n] < rises[n - 1] || rises[n] <= rises[n + 1]) continue;
+        var at = Math.floor(n / block);
+        if (rises[n] < Math.max(0.12, 0.55 * Math.max(strongest[at], 0.8 * (strongest[at - 1] || 0), 0.8 * (strongest[at + 1] || 0)))) continue;
+        // Half way up, between two samples.
+        var start = Number(low[n]), half = start + rises[n] / 2, j = n;
+        while (j < n + reach && Number(low[j + 1]) < half) j++;
+        var step = Number(low[j + 1]) - Number(low[j]);
+        var when = (j + (step > 0 ? Math.min(1, Math.max(0, (half - Number(low[j])) / step)) : 0)) / fps;
+        if (n - last < apart) {
+            if (rises[n] > lastRise * 1.15) { out[out.length - 1] = when; last = n; lastRise = rises[n]; }
+            continue;
+        }
+        out.push(when);
+        last = n;
+        lastRise = rises[n];
+    }
+    return out;
+}
+
+// Where the kicks fall on the timeline of the mix (0..1 = the mix), from `lo` to `hi`. A loop
+// repeats its own.
+function kickPlaces(kicks, cueSec, windowSec, loopSec, lo, hi) {
+    var out = [];
+    for (var i = 0; i < kicks.length; i++) {
+        var from = kicks[i] - cueSec, x = from / windowSec;
+        if (loopSec > 0.05 && x >= 0 && x < 1) {
+            if (from < loopSec) for (var at = from; at < windowSec; at += loopSec) out.push(at / windowSec);
+        } else if (x >= lo && x <= hi) out.push(x);
+    }
+    return out.sort(function(a, b) { return a - b; });
+}
+
+// How late the kicks of B come after those of A during the mix, in ms (negative: early). Null
+// when there are too few to tell. `steady`: the same all along, so moving B can close it.
+function kickOffset(placesA, placesB, windowSec, beatSec) {
+    var off = [];
+    var inside = placesA.filter(function(x) { return x >= -0.02 && x <= 1.02; });
+    placesB.forEach(function(x) {
+        if (x < 0 || x > 1 || inside.length === 0) return;
+        var near = inside.reduce(function(best, a) { return Math.abs(a - x) < Math.abs(best - x) ? a : best; });
+        var sec = (x - near) * windowSec;
+        if (Math.abs(sec) < beatSec / 2) off.push(sec * 1000);
+    });
+    if (off.length < 3) return null;
+    var middle = function(list) { return list.slice().sort(function(a, b) { return a - b; })[Math.floor(list.length / 2)]; };
+    var ms = middle(off);
+    return { ms: Math.round(ms), pairs: off.length, steady: middle(off.map(function(o) { return Math.abs(o - ms); })) <= 25 };
+}
+
 function bpmDiffInfo(bpmA, bpmB) {
     var a = Number(bpmA || 0);
     var b = Number(bpmB || 0);
