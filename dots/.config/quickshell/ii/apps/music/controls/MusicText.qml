@@ -21,6 +21,11 @@ StyledText {
         const next = MusicStyle.axesFor(font.weight);
         if (next !== autoAxes) autoAxes = next;
     }
-    onFontChanged: syncAxes()
-    Component.onCompleted: syncAxes()
+    // While the item is being built the font changes inside the evaluation of that very binding.
+    property bool built: false
+    onFontChanged: if (built) syncAxes()
+    Component.onCompleted: {
+        built = true;
+        syncAxes();
+    }
 }

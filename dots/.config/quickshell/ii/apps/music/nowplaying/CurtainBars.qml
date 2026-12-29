@@ -9,7 +9,10 @@ import qs.music
 Item {
     id: root
     property real ratio: 0
-    property string coverUrl: ""
+    property NowPlayingTurn turn: null
+    // Where the next song is mixed in, 0…1; -1 when it is not.
+    property real mixStart: -1
+    property real mixEnd: -1
     property string timeText: ""
     property string totalText: ""
     property var bands: []
@@ -47,22 +50,36 @@ Item {
         return out;
     }
 
-    Image {
-        id: cover
+    // The covers of the two songs. Each fills the curtain, a little above its middle.
+    readonly property real side: Math.max(width, height * 1.786)
+    component Art: Image {
+        property NowPlayingSong song: null
+        readonly property string url: song?.coverUrl ?? ""
+        readonly property bool here: status === Image.Ready || (status === Image.Loading && implicitWidth > 0)
+        property real shown: here ? 1 : 0
+        Behavior on shown { enabled: MusicStyle.animate; NumberAnimation { duration: 300 } }
+        readonly property real aspect: implicitHeight > 0 ? implicitWidth / implicitHeight : 1
+        readonly property real artW: root.side * Math.max(1, aspect)
+        readonly property real artH: root.side * Math.max(1, 1 / aspect)
+        readonly property real artX: (root.width - artW) / 2
+        readonly property real artY: (root.height - artH) * 0.41
         visible: false
-        source: root.coverUrl ? MusicStyle.thumb(root.coverUrl, 1200) : ""
+        source: url ? MusicStyle.thumb(url, 1200) : ""
         asynchronous: true
         retainWhileLoading: true
         mipmap: true
     }
-    // The cover fills the curtain, a little above its middle.
-    readonly property bool hasArt: cover.status === Image.Ready || (cover.status === Image.Loading && cover.implicitWidth > 0)
-    readonly property real aspect: cover.implicitHeight > 0 ? cover.implicitWidth / cover.implicitHeight : 1
-    readonly property real side: Math.max(width, height * 1.786)
-    readonly property real artW: side * Math.max(1, aspect)
-    readonly property real artH: side * Math.max(1, 1 / aspect)
-    readonly property real artX: (width - artW) / 2
-    readonly property real artY: (height - artH) * 0.41
+    Art { id: one; song: root.turn?.one ?? null }
+    Art { id: two; song: root.turn?.two ?? null }
+    readonly property Art cover: root.turn?.flipped ? two : one
+    readonly property Art nextCover: root.turn?.flipped ? one : two
+    // The next cover comes down the bars one after the other, from the side it comes from.
+    function fallOf(at: real): real {
+        const t = root.turn;
+        if (!t || !t.turning) return 0;
+        const late = (t.direction > 0 ? 1 - at : at) * (t.paired ? 0.74 : 0.5);
+        return t.paired ? t.ease(late, late + 0.26) : t.ease(late, late + 0.5);
+    }
 
     Repeater {
         model: root.count
@@ -82,15 +99,21 @@ Item {
             height: root.height
             fragmentShader: Qt.resolvedUrl("shaders/curtainBar.frag.qsb")
 
-            property var source: cover
+            property var source: root.cover
+            property var next: root.nextCover
+            readonly property real centre: (x + width / 2) / Math.max(1, root.width)
+            property real fall: root.fallOf(Math.max(0, Math.min(1, centre)))
+            property real hasNext: root.nextCover.shown
             property vector2d size: Qt.vector2d(width, height)
             property real len: root.height * (hanging + (marking - hanging) * solid)
             property real radius: isCurrent ? 40 : width / 2
             property real faded: index > root.current ? 1 : 0
             property real solid: isCurrent ? 1 : 0
-            property real hasArt: root.hasArt ? 1 : 0
+            property real hasArt: root.cover.shown
             property real px: 1 / (Screen.devicePixelRatio || 1)
-            property vector4d art: Qt.vector4d((x - root.artX) / root.artW, -root.artY / root.artH, width / root.artW, height / root.artH)
+            function crop(a: Art): vector4d { return Qt.vector4d((x - a.artX) / a.artW, -a.artY / a.artH, width / a.artW, height / a.artH); }
+            property vector4d art: crop(root.cover)
+            property vector4d nextArt: crop(root.nextCover)
             property color tint: MusicStyle.colSecondaryContainer
             property color accent: MusicStyle.colPrimary
 
@@ -99,6 +122,19 @@ Item {
             Behavior on faded { enabled: MusicStyle.animate; NumberAnimation { duration: 260 } }
             Behavior on solid { enabled: MusicStyle.animate; NumberAnimation { duration: 200 } }
 
+            // The mix hangs below its bars.
+            Rectangle {
+                readonly property bool on: root.mixStart >= 0 && (bar.index + 1) / root.count > root.mixStart && bar.index / root.count < root.mixEnd
+                x: (parent.width - width) / 2
+                y: bar.len + 7
+                width: Math.max(4, parent.width * 0.55)
+                height: 6
+                radius: 3
+                color: MusicStyle.colTertiary
+                opacity: on ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { enabled: MusicStyle.animate; NumberAnimation { duration: 260 } }
+            }
             MusicText {
                 visible: opacity > 0
                 opacity: bar.solid

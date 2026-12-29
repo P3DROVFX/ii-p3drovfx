@@ -21,7 +21,7 @@ RowLayout {
         { id: "queue", label: Translation.tr("Up next"), symbol: "queue_music" },
         { id: "lyrics", label: Translation.tr("Lyrics"), symbol: "lyrics" },
         { id: "related", label: Translation.tr("Related"), symbol: "auto_awesome_motion" }
-    ]
+    ].concat(root.np.deskTab)
     spacing: MusicStyle.segmentedGap
 
     Repeater {

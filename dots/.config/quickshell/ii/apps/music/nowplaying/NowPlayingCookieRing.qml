@@ -15,6 +15,13 @@ Item {
     property color indicatorColor: MusicStyle.colPrimary
     property color knobBorderColor: MusicStyle.colBackground
     property real strokeWidth: MusicStyle.npCleanRingStroke
+    // Where the next song is mixed in, 0…1; -1 when it is not.
+    property real mixStart: -1
+    property real mixEnd: -1
+    property color mixColor: MusicStyle.colTertiary
+    onMixStartChanged: ringCanvas.requestPaint()
+    onMixEndChanged: ringCanvas.requestPaint()
+    onMixColorChanged: ringCanvas.requestPaint()
     property real knobRadius: MusicStyle.npCleanKnobRadius
     property real knobStroke: MusicStyle.npCleanKnobStroke
     signal seeked(real ms)
@@ -121,6 +128,26 @@ Item {
             ctx.lineWidth = root.strokeWidth;
             ctx.lineJoin = "round";
             ctx.stroke();
+
+            // The stretch of the mix.
+            if (root.mixStart >= 0 && root.mixEnd > root.mixStart) {
+                const from = root.mixStart * totalLen, to = Math.min(1, root.mixEnd) * totalLen;
+                ctx.beginPath();
+                let begun = false;
+                for (let i = 0; i < n; i++) {
+                    if (cumLen[i + 1] < from || cumLen[i] > to) continue;
+                    const a = p[i], b = p[(i + 1) % n], len = Math.max(0.0001, cumLen[i + 1] - cumLen[i]);
+                    const at = d => { const t = Math.max(0, Math.min(1, (d - cumLen[i]) / len)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+                    if (!begun) { const s0 = at(from); ctx.moveTo(s0[0], s0[1]); begun = true; }
+                    const e0 = at(to);
+                    ctx.lineTo(e0[0], e0[1]);
+                }
+                ctx.strokeStyle = root.mixColor;
+                ctx.lineWidth = root.strokeWidth;
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                ctx.stroke();
+            }
 
             // 2. Active progress path clockwise from 12 o'clock.
             const frac = Math.max(0, Math.min(1, root.shownFraction));

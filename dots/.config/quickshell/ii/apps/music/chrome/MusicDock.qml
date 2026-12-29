@@ -33,7 +33,7 @@ ColumnLayout {
         const id = String(cur.sourceId || "").trim();
         const label = root.sourceText;
         if (!id || !label) return null;
-        if (page !== "album" && page !== "playlist" && page !== "artist") return null;
+        if (!["album", "playlist", "artist", "folder"].includes(page)) return null;
         return { page: page, id: id, title: label };
     }
     readonly property string actionSourceLabel: root.sourceDiffers && root.playingSourceLabel.length > 0
@@ -242,6 +242,13 @@ ColumnLayout {
                 }
             }
 
+            MixPillButton {
+                showLabel: false
+                btnHeight: root.tight ? MusicStyle.iconButtonTiny : MusicStyle.iconButtonSmall
+                btnWidth: root.tight ? MusicStyle.iconButtonTiny : MusicStyle.iconButtonSmall
+                iconSize: 20
+            }
+
             MusicIconButton {
                 visible: root.showInlineLike
                 symbol: "favorite"
@@ -321,8 +328,24 @@ ColumnLayout {
             flat: true
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
+            mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+            mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
             playing: MusicPlayer.isPlaying
             onSeeked: ms => MusicPlayer.seek(ms)
+        }
+
+        MixBarOverlay {
+            anchors.fill: parent
+            z: 5
+            curTrack: root.track
+            cornerRadius: mini.topLeftRadius
+            showTransport: false
+            showArtists: false
+            showPercent: false
+            showExpand: false
+            coverSize: root.veryTight ? 44 : MusicStyle.dockCover
+            coverRadius: 15
+            onExpandRequested: root.expandRequested()
         }
     }
 

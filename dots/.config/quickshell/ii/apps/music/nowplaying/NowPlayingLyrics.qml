@@ -22,7 +22,12 @@ Item {
     // Only the data (lines, providers, menus): the marquee Now Playing sets the verses itself.
     property bool headless: false
     property color fadeColor: MusicStyle.colLayer1
-    readonly property var cur: MusicPlayer.current
+    property var coming: null               // the song a mix brings in, once it is the one to show
+    property real comingMs: 0
+    readonly property var cur: root.coming ?? MusicPlayer.current
+    // As listed, so the search does not start over when the engine reports its own length.
+    readonly property real lengthMs: Number(cur?.durationMs || Number(cur?.duration || 0) * 1000)
+        || (root.coming ? 0 : MusicPlayer.durationMs)
     readonly property string videoId: cur?.videoId || ""
     // Always determine source by the playing track ID, never by MusicSources.current.
     readonly property string playingSourceKind: MusicSources.sourceKindOf(videoId)
@@ -46,9 +51,12 @@ Item {
     // Lyrics the user added to this local/server track (TTML, LRC or text).
     property bool sourceCustom: false
     property string sourceFormat: ""
+    readonly property real lyricsOffsetSec: root.videoId ? MusicMix.lyricsOffsetOf(root.videoId) : 0.0
+    readonly property real syncedPositionSec: Math.max(0, (root.coming ? root.comingMs : MusicPlayer.positionMs) / 1000 + root.lyricsOffsetSec)
+    readonly property real syncedPlaybackRate: MusicMix.playback.active ? Math.max(0.5, MusicMix.playback.playbackRate) : Math.max(0.5, MusicPlayer.speed)
     readonly property int sourceCurrentIndex: {
         if (!root.isSourceTrack || root.sourceSyncedLines.length === 0) return -1;
-        const pos = MusicPlayer.positionMs / 1000;
+        const pos = root.syncedPositionSec;
         let active = 0;
         for (let i = 0; i < root.sourceSyncedLines.length; i++) {
             if (root.sourceSyncedLines[i].time <= pos + 0.05) active = i;
@@ -57,40 +65,77 @@ Item {
         return active;
     }
 
-    readonly property bool showSynced: root.isSourceTrack ? root.sourceSyncedLines.length > 0 : LyricsService.hasSyncedLines
-    readonly property bool showPlain: !showSynced && (root.isSourceTrack ? root.sourcePlain.length > 0 : LyricsService.hasPlainLyrics)
-    readonly property bool instrumental: !root.isSourceTrack && !showSynced && !showPlain && LyricsService.instrumental
-    readonly property bool searching: !showSynced && !showPlain && !instrumental && (root.isSourceTrack ? root.sourceLoading : LyricsService.searching)
+    readonly property bool hasSourceSynced: root.isSourceTrack && root.sourceSyncedLines.length > 0
+    readonly property bool hasSourcePlain: root.isSourceTrack && root.sourcePlain.length > 0
+    readonly property bool hasSourceAny: root.hasSourceSynced || root.hasSourcePlain
+    readonly property string effectiveProvider: (root.isSourceTrack && MusicStore.lyricsProvider === "ytmusic")
+        || (!root.isSourceTrack && MusicStore.lyricsProvider === "source")
+        ? "auto" : MusicStore.lyricsProvider
+    readonly property bool preferSource: root.isSourceTrack && (
+        root.effectiveProvider === "source"
+        || (root.effectiveProvider === "auto" && (root.sourceCustom || root.hasSourceSynced || (root.hasSourcePlain && !LyricsService.hasSyncedLines)))
+    )
+    readonly property bool useSourceSynced: root.preferSource && root.hasSourceSynced
+    readonly property bool useSourcePlain: root.preferSource && !root.hasSourceSynced && root.hasSourcePlain
+    readonly property bool useSourceLyrics: root.useSourceSynced || root.useSourcePlain
+    readonly property var activeSyncedLines: root.useSourceSynced ? root.sourceSyncedLines : LyricsService.syncedLines
+    readonly property string activePlainLyrics: root.useSourcePlain ? root.sourcePlain : LyricsService.plainLyrics
+
+    readonly property bool showSynced: root.useSourceSynced || (!root.preferSource && LyricsService.hasSyncedLines)
+    readonly property bool showPlain: !showSynced && (root.useSourcePlain || (!root.preferSource && root.effectiveProvider !== "source" && LyricsService.hasPlainLyrics))
+    readonly property bool instrumental: !root.useSourceLyrics && !showSynced && !showPlain && root.effectiveProvider !== "source" && LyricsService.instrumental
+    readonly property bool searching: !showSynced && !showPlain && !instrumental
+        && (root.effectiveProvider === "source" ? root.sourceLoading
+            : root.effectiveProvider === "auto" ? (root.sourceLoading || LyricsService.searching)
+            : LyricsService.searching)
     readonly property bool notFound: !showSynced && !showPlain && !instrumental && !searching
 
-    readonly property var providers: [
-        { key: "auto", icon: "auto_awesome", label: Translation.tr("Automatic") },
-        { key: "betterlyrics", icon: "subtitles", label: "BetterLyrics" },
-        { key: "lrcmux", icon: "lyrics", label: "lrcmux" },
-        { key: "netease", icon: "cloud", label: "NetEase" },
-        { key: "lrclib", icon: "timer", label: "LRCLib" },
-        { key: "ytmusic", icon: "smart_display", label: "YouTube Music" },
-        { key: "genius", icon: "music_note", label: "Genius" }
-    ]
-    readonly property var chosen: providers.find(p => p.key === MusicStore.lyricsProvider) ?? providers[0]
-    readonly property string sourceName: showSynced ? LyricsService.syncedSourceName
+    readonly property string sourceLabel: root.sourceCustom
+        ? Translation.tr("Yours · %1").arg((root.sourceFormat || "text").toUpperCase())
+        : root.isLocalTrack ? Translation.tr("Local")
+        : root.playingServerName ? root.playingServerName
+        : Translation.tr("Server")
+    readonly property var providers: {
+        const list = [{ key: "auto", icon: "auto_awesome", label: Translation.tr("Automatic") }];
+        if (root.isSourceTrack) {
+            list.push({
+                key: "source",
+                icon: root.sourceCustom ? "edit_note" : (root.isLocalTrack ? "folder" : "dns"),
+                label: root.sourceLabel
+            });
+        }
+        list.push(
+            { key: "betterlyrics", icon: "subtitles", label: "BetterLyrics" },
+            { key: "lrcmux", icon: "lyrics", label: "lrcmux" },
+            { key: "netease", icon: "cloud", label: "NetEase" },
+            { key: "lrclib", icon: "timer", label: "LRCLib" }
+        );
+        if (!root.isSourceTrack)
+            list.push({ key: "ytmusic", icon: "smart_display", label: "YouTube Music" });
+        list.push({ key: "genius", icon: "music_note", label: "Genius" });
+        return list;
+    }
+    readonly property var chosen: providers.find(p => p.key === root.effectiveProvider) ?? providers[0]
+    readonly property string sourceName: root.useSourceLyrics ? root.sourceLabel
+        : showSynced ? LyricsService.syncedSourceName
         : showPlain ? LyricsService.plainSourceName : ""
 
-    // --- Feed the service from the player (online tracks only) ---------------------
-    Binding { target: LyricsService; property: "trackKey"; value: root.videoId; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "title"; value: root.cur?.title || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "artist"; value: root.cur?.artistsText || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "album"; value: root.cur?.album || ""; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "length"; value: MusicPlayer.durationMs / 1000; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "position"; value: MusicPlayer.positionMs / 1000; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "playing"; value: MusicPlayer.isPlaying; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
-    Binding { target: LyricsService; property: "provider"; value: MusicStore.lyricsProvider; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
+    // --- Feed the service from the player (online, local, and server tracks) -------
+    readonly property string trackAlbum: String(root.cur?.albumName || (typeof root.cur?.album === "string" ? root.cur.album : "") || "")
+    Binding { target: LyricsService; property: "trackKey"; value: root.videoId; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "title"; value: root.cur?.title || ""; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "artist"; value: root.cur?.artistsText || MusicStore.subtitle(root.cur) || ""; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "album"; value: root.trackAlbum; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "length"; value: root.lengthMs / 1000; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "position"; value: root.syncedPositionSec; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "playing"; value: MusicPlayer.isPlaying; restoreMode: Binding.RestoreNone }
+    Binding { target: LyricsService; property: "provider"; value: root.effectiveProvider === "source" ? "auto" : root.effectiveProvider; restoreMode: Binding.RestoreNone }
 
     // Translation: the lines on screen go to MusicLyricsTranslation while this tab lives
     // (the binding restores [] when it closes; results stay cached per song).
     readonly property var shownLines: root.showSynced
-        ? Array.from(root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines).map(l => l?.text ?? "")
-        : root.showPlain ? String(root.isSourceTrack ? root.sourcePlain : LyricsService.plainLyrics).split("\n")
+        ? Array.from(root.activeSyncedLines).map(l => l?.text ?? "")
+        : root.showPlain ? String(root.activePlainLyrics).split("\n")
         : []
     Binding { target: MusicLyricsTranslation; property: "sourceLines"; value: root.shownLines }
     readonly property var translations: MusicLyricsTranslation.translations
@@ -111,8 +156,11 @@ Item {
     }
     Connections {
         target: LyricsService
-        enabled: !root.isSourceTrack
-        function onSeekRequested(seconds) { MusicPlayer.seek(seconds * 1000); }
+        enabled: !root.useSourceLyrics
+        function onSeekRequested(seconds) {
+            const seekMs = Math.max(0, (Number(seconds) - root.lyricsOffsetSec) * 1000);
+            MusicPlayer.seek(seekMs);
+        }
     }
 
     // Parse LRC text into [{ time, text }] sorted by time, or return empty array if plain.
@@ -288,6 +336,7 @@ Item {
         if (root.isSourceTrack) {
             loadYouTube(); // clears external state and returns without querying backend
             loadSourceLyrics();
+            LyricsService.initiliazeLyrics();
         } else {
             root.sourceSerial++;
             root.sourceLoading = false;
@@ -303,6 +352,7 @@ Item {
         if (root.isSourceTrack) {
             loadYouTube();
             loadSourceLyrics();
+            LyricsService.initiliazeLyrics();
         } else {
             LyricsService.initiliazeLyrics();
             if (LyricsService.trackKey !== root.videoId || (!LyricsService.externalHasLines && !LyricsService.externalPlain))
@@ -313,28 +363,56 @@ Item {
     function openSources(anchor): void {
         const states = LyricsService.providerStates;
         const entries = root.providers.map(p => {
-            const st = states.find(s => s.key === p.key);
-            const note = !st ? "" : st.searching ? Translation.tr("Searching")
-                : st.found ? (st.words ? Translation.tr("Word sync") : Translation.tr("Found")) : "";
+            let note = "";
+            if (p.key === "source") {
+                note = root.sourceLoading ? Translation.tr("Searching")
+                    : root.hasSourceAny ? Translation.tr("Found") : "";
+            } else {
+                const st = states.find(s => s.key === p.key);
+                note = !st ? "" : st.searching ? Translation.tr("Searching")
+                    : st.found ? (st.words ? Translation.tr("Word sync") : Translation.tr("Found")) : "";
+            }
             return {
                 icon: p.icon,
                 label: p.label,
                 shortcut: note,
-                checked: MusicStore.lyricsProvider === p.key,
+                checked: root.effectiveProvider === p.key,
                 run: () => {
                     MusicStore.lyricsProvider = p.key;
                     LyricsService.initiliazeLyrics();
                 }
             };
         });
-        MusicStore.openActions([entries, [{
+        const groups = [entries];
+        if (root.isSourceTrack) {
+            const custom = [{
+                icon: "upload_file",
+                label: root.sourceCustom ? Translation.tr("Replace with a file…") : Translation.tr("Add lyrics from a file…"),
+                shortcut: "TTML · LRC",
+                run: () => root.pickLyricsFile()
+            }, {
+                icon: "content_paste",
+                label: Translation.tr("Paste lyrics"),
+                run: () => {
+                    const text = String(Quickshell.clipboardText || "");
+                    if (text.trim()) root.saveCustomLyrics({ text: text });
+                    else MusicStore.toast(Translation.tr("The clipboard is empty"), "content_paste_off", "info", "", null);
+                }
+            }];
+            if (root.sourceCustom)
+                custom.push({ icon: "delete", label: Translation.tr("Remove custom lyrics"), run: () => root.saveCustomLyrics({ text: "" }) });
+            groups.push(custom);
+        }
+        groups.push([{
             icon: "refresh",
             label: Translation.tr("Search again"),
             run: () => {
                 LyricsService.retrySearch();
-                root.loadYouTube();
+                if (root.isSourceTrack) root.loadSourceLyrics();
+                else root.loadYouTube();
             }
-        }]], anchor);
+        }]);
+        MusicStore.openActions(groups, anchor);
     }
 
     // The player clock for MediaModeLyrics: its karaoke timer calls positionChanged().
@@ -355,7 +433,7 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                active: root.showSynced && !root.isSourceTrack && !root.cleanStyle && !root.headless
+                active: root.showSynced && !root.useSourceSynced && !root.cleanStyle && !root.headless
                 sourceComponent: MediaModeLyrics {
                     player: playerClock
                     translations: root.translations
@@ -372,13 +450,13 @@ Item {
             Item {
                 anchors.fill: parent
                 visible: root.showSynced && root.cleanStyle
-                readonly property var cleanLines: root.headless || !root.cleanStyle ? [] : root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines
-                readonly property int cleanActive: root.isSourceTrack ? root.sourceCurrentIndex : LyricsService.currentIndex
+                readonly property var cleanLines: root.headless || !root.cleanStyle ? [] : root.activeSyncedLines
+                readonly property int cleanActive: root.useSourceSynced ? root.sourceCurrentIndex : LyricsService.currentIndex
 
                 Timer {
                     interval: 120
                     repeat: true
-                    running: parent.visible && !root.isSourceTrack && MusicPlayer.isPlaying && MusicPlayer.windowVisible
+                    running: parent.visible && !root.useSourceSynced && MusicPlayer.isPlaying && MusicPlayer.windowVisible
                     onTriggered: LyricsService.tick()
                 }
 
@@ -466,7 +544,7 @@ Item {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (root.isSourceTrack) MusicPlayer.seek(cleanRow.modelData.time * 1000);
+                                if (root.useSourceSynced) MusicPlayer.seek(Math.max(0, (Number(cleanRow.modelData.time) - root.lyricsOffsetSec) * 1000));
                                 else LyricsService.changeDurationToIndex(cleanRow.index);
                             }
                         }
@@ -496,15 +574,15 @@ Item {
                 }
             }
 
-            // Synced LRC view for local / server tracks (no external LyricsService leaks).
+            // Synced LRC view for local / server embedded or sidecar lyrics.
             ListView {
                 id: sourceLyricsView
                 anchors.fill: parent
-                visible: root.showSynced && root.isSourceTrack && !root.cleanStyle
+                visible: root.showSynced && root.useSourceSynced && !root.cleanStyle
                 clip: true
                 spacing: MusicStyle.gap
                 boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-                model: root.isSourceTrack && !root.headless ? root.sourceSyncedLines : []
+                model: root.useSourceSynced && !root.headless ? root.sourceSyncedLines : []
                 readonly property int activeLine: root.sourceCurrentIndex
                 TouchpadScrollHandler {
                     id: sourceLyricsScroll
@@ -574,7 +652,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: MusicPlayer.seek(lyricRow.modelData.time * 1000)
+                        onClicked: MusicPlayer.seek(Math.max(0, (Number(lyricRow.modelData.time) - root.lyricsOffsetSec) * 1000))
                     }
                 }
             }
@@ -595,7 +673,7 @@ Item {
                     id: plainText
                     y: MusicStyle.gapLarge
                     width: parent.width
-                    text: root.headless ? "" : root.isSourceTrack ? root.sourcePlain : LyricsService.plainLyrics
+                    text: root.headless ? "" : root.activePlainLyrics
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
@@ -663,18 +741,19 @@ Item {
                 symbol: root.instrumental ? "piano" : "lyrics"
                 title: root.instrumental ? Translation.tr("Instrumental") : Translation.tr("Lyrics unavailable for this song")
                 text: root.instrumental ? ""
-                    : root.isLocalTrack ? Translation.tr("No .ttml/.lrc file or embedded lyrics. Add a TTML or LRC file")
-                    : root.isServerTrack ? Translation.tr("No lyrics available on the server")
-                    : MusicStore.lyricsProvider === "auto"
+                    : root.effectiveProvider === "source"
+                        ? (root.isLocalTrack ? Translation.tr("No .ttml/.lrc file or embedded lyrics. Add a TTML or LRC file") : Translation.tr("No lyrics available on the server"))
+                    : root.effectiveProvider === "auto"
                         ? Translation.tr("No source had lyrics for it")
                         : Translation.tr("%1 had nothing. Try another source").arg(root.chosen.label)
-                actionLabel: root.isSourceTrack ? Translation.tr("Add lyrics") : Translation.tr("Search again")
+                actionLabel: root.effectiveProvider === "source" ? Translation.tr("Add lyrics") : Translation.tr("Search again")
                 onAction: {
-                    if (root.isSourceTrack) {
+                    if (root.effectiveProvider === "source") {
                         root.pickLyricsFile();
                     } else {
                         LyricsService.retrySearch();
-                        root.loadYouTube();
+                        if (root.isSourceTrack) root.loadSourceLyrics();
+                        else root.loadYouTube();
                     }
                 }
             }
@@ -697,34 +776,35 @@ Item {
             }
             MusicButton {
                 id: sourceButton
-                visible: !root.isSourceTrack
                 kind: root.cleanStyle ? "text-neutral" : "tonal"
                 size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
-                symbol: root.chosen.icon
-                label: MusicStore.lyricsProvider === "auto"
+                symbol: root.effectiveProvider === "auto" && root.useSourceLyrics
+                    ? (root.sourceCustom ? "edit_note" : (root.isLocalTrack ? "folder" : "dns"))
+                    : root.chosen.icon
+                label: root.effectiveProvider === "auto"
                     ? (root.sourceName ? Translation.tr("Auto · %1").arg(root.sourceName) : Translation.tr("Automatic"))
                     : root.chosen.label
                 tooltip: Translation.tr("Lyrics source")
                 onClicked: root.openSources(sourceButton)
             }
-            MusicButton {
-                id: sourceLyricsButton
-                visible: root.isSourceTrack
-                kind: root.cleanStyle ? "text-neutral" : "tonal"
-                size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
-                symbol: root.sourceCustom ? "edit_note" : (root.isLocalTrack ? "folder" : "dns")
-                label: root.sourceCustom ? Translation.tr("Yours · %1").arg((root.sourceFormat || "text").toUpperCase())
-                    : root.isLocalTrack ? Translation.tr("Local · .ttml / .lrc / tags")
-                    : root.playingServerName ? Translation.tr("Server · %1").arg(root.playingServerName)
-                    : Translation.tr("Server lyrics")
-                tooltip: Translation.tr("Add, replace or reload lyrics")
-                onClicked: root.openCustomMenu(sourceLyricsButton)
-            }
             MusicBadge {
-                visible: !root.cleanStyle && !root.isSourceTrack && root.showSynced && LyricsService.hasWordTiming
+                visible: !root.cleanStyle && !root.useSourceLyrics && root.showSynced && LyricsService.hasWordTiming
                 text: Translation.tr("Word sync")
             }
             Item { Layout.fillWidth: true; visible: !(root.cleanStyle && root.showSynced) }
+            MusicButton {
+                id: syncButton
+                visible: root.showSynced
+                property bool syncOpen: false
+                kind: (syncOpen || Math.abs(root.lyricsOffsetSec) >= 0.05) ? "tonal" : "text-neutral"
+                size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
+                symbol: "tune"
+                label: Math.abs(root.lyricsOffsetSec) >= 0.05
+                    ? ((root.lyricsOffsetSec > 0 ? "+" : "−") + Math.abs(root.lyricsOffsetSec).toFixed(1) + " s")
+                    : ""
+                tooltip: Translation.tr("Lyrics sync")
+                onClicked: syncOpen = !syncOpen
+            }
             MusicButton {
                 id: translateButton
                 visible: root.showSynced || root.showPlain
@@ -739,6 +819,22 @@ Item {
                     : Translation.tr("Translate lyrics")
                 onClicked: root.openTranslation(translateButton)
             }
+        }
+    }
+
+    MixPopover {
+        opened: syncButton.syncOpen
+        anchorItem: syncButton
+        alignRight: true
+        cardWidth: 272
+        cardPadding: 0
+        onClosed: syncButton.syncOpen = false
+        NowPlayingMixSyncCard {
+            Layout.fillWidth: true
+            videoId: root.videoId
+            primaryPage: false
+            scheme: root.scheme
+            compact: true
         }
     }
 }

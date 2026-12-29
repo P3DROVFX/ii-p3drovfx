@@ -364,6 +364,28 @@ Item {
                 customContentColor: MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
                 onClicked: MusicStore.openSheet("saveQueue", {})
             }
+            MusicButton {
+                id: queueMixBtn
+                readonly property bool lit: MusicMix.playback.active || MusicMix.playback.preparing
+                visible: MusicMix.enabled
+                kind: lit ? "filled" : "tonal"
+                size: MusicStyle.buttonHeightSmall
+                padX: root.compactControls ? root.iconOnlyPadX : MusicStyle.buttonPadSmall
+                symbol: "join_inner"
+                label: root.compactControls ? "" : Translation.tr("Mix")
+                tooltip: !MusicMix.available
+                    ? MusicMix.backend.unavailableText()
+                    : (lit
+                        ? Translation.tr("Turn off Mix mode in the queue")
+                        : Translation.tr("Turn on DJ transitions in the queue"))
+                isEnabled: list.count > 0
+                colBackground: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainer")
+                colBackgroundHover: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerHover")
+                colBackgroundActive: MusicStyle.sc(root.scheme, lit ? "colTertiaryContainer" : "colSecondaryContainerActive")
+                colRipple: colBackgroundActive
+                customContentColor: MusicStyle.sc(root.scheme, lit ? "colOnTertiaryContainer" : "colOnSecondaryContainer")
+                onClicked: MusicPlayer.toggleQueueMix()
+            }
         }
         Flow {
             id: sleepRow
@@ -664,7 +686,7 @@ Item {
                     easing.bezierCurve: MusicStyle.motion.bezierCurve
                 }
                 width: list.width
-                height: slot.headerOffset + row.height
+                height: slot.headerOffset + row.height + (queueMixPill.active ? queueMixPill.height : 0)
                 z: slot.lifted ? 2 : 0
                 RowLayout {
                     anchors.left: parent.left
@@ -773,6 +795,22 @@ Item {
                             Qt.callLater(list.restoreFocus);
                             event.accepted = true;
                         }
+                    }
+                }
+                Loader {
+                    id: queueMixPill
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: row.bottom
+                    active: MusicMix.playback.active && !slot.played && slot.index < list.count - 1 && list.dragFrom < 0
+                    visible: active
+                    height: active ? 34 : 0
+                    sourceComponent: NowPlayingMixTransitionRow {
+                        scheme: root.scheme
+                        primaryPage: false
+                        playlistId: MusicMix.playback.activePlaylistId || "queue"
+                        fromTrack: MusicPlayer.queue.get(slot.index)
+                        toTrack: MusicPlayer.queue.get(slot.index + 1)
                     }
                 }
             }

@@ -2,31 +2,36 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
 // 11 Playlist / 12 Álbum (§9.12, §9.13): one component, `album` switches the hero and list.
-// Edit actions appear only once playlistPermissions says canEdit (never shown then hidden).
-// Sort chips reorder locally what is loaded; removal drops only that occurrence (setVideoId).
-MusicPage {
+// With Mix ON (playlists only), switches to the full-width Mix set layout matching MixPlaylist.
+// With Mix OFF (and always for albums), preserves the existing sidebar/hero layout with no overflow.
+MixCollectionPage {
     id: root
-    property bool album: false
-    readonly property string collectionId: args.id || ""
     readonly property var meta: MusicStore.playlists.find(p => (p.id || p.playlistId) === collectionId) || null
-    readonly property string title: query.data?.title || args.title || meta?.title || ""
+    title: query.data?.title || args.title || meta?.title || ""
     property string permission: "unknown"     // unknown | own | readonly
-    readonly property bool own: !album && permission === "own"
+    own: !album && permission === "own"
     readonly property bool canSavePlaylist: !album && permission === "readonly"
         && MusicStore.signedIn && MusicStore.isSaveablePlaylist(collectionId)
     readonly property string playlistSaveState: MusicStore.playlistSavedState(collectionId)
     readonly property bool playlistSaved: playlistSaveState === "yes"
     readonly property bool playlistSavePending: playlistSaveState === "pending"
-    // Wide windows: the collection's identity lives in a fixed sidebar (never scrolls, never
-    // clips: the cover gives way first, then the description) and the songs scroll beside it.
-    readonly property bool sideLayout: width >= MusicStyle.collectionSideMin
+
+    raw: query.items
+    readonly property bool showMixControls: !root.album && query.ok && root.raw.length > 0
+    readonly property bool mixHeroLayout: root.mixEnabled && !root.album
+    readonly property bool mixWideHero: root.width >= 900
+
+    // Wide windows with Mix OFF keep the fixed sidebar; Mix ON uses full width like the prototype.
+    readonly property bool sideLayout: !root.mixHeroLayout && width >= MusicStyle.collectionSideMin
     readonly property real sideWidth: Math.round(Math.max(MusicStyle.collectionSideWidthMin, Math.min(MusicStyle.collectionSideWidthMax, width * MusicStyle.collectionSideRatio)))
-    readonly property real listWidth: width - leftMargin
+    listWidth: width - leftMargin
     leftMargin: sideLayout ? sideWidth + MusicStyle.paneGap : 0
+
     readonly property string yearText: String(query.data?.year || "")
     readonly property bool anyExplicit: raw.some(t => t?.explicit === true)
     readonly property string description: String(query.data?.description || "").replace(/\s+/g, " ").trim()
@@ -39,22 +44,31 @@ MusicPage {
         if (!query.hasMore && totalMs > 0) parts.push(MusicStyle.longDuration(Math.round(totalMs / 1000)));
         return parts.join(" • ");
     }
-    property string sort: initialView.sort || "order"
     viewExtras: ({ sort: sort })
     pager: query
-    MusicLoadAll { query: query; active: root.sort !== "order" }
+    MusicLoadAll {
+        query: query
+        active: root.mixEnabled ? root.raw.length < MusicMix.savedOrderSize(root.mixPlaylistId) : root.sort !== "order"
+    }
 
-    readonly property var raw: query.items
-    readonly property var tracks: {
+    onPlayFromIndex: idx => {
+        if (root.mixEnabled)
+            MusicPlayer.playMixedCollection(root.mixPlaylistId, root.tracks, idx, root.title, "playlist", root.playContinuation());
+        else
+            MusicPlayer.playCollection(root.tracks, idx, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation());
+    }
+    tracks: {
+        void MusicMix.stateVersion;
+        if (root.mixEnabled) return MusicMix.orderedTracks(root.mixPlaylistId, raw);
         const list = raw.slice();
         if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
         else if (sort === "artist") list.sort((a, b) => ((a.artists || [])[0] || "").localeCompare((b.artists || [])[0] || ""));
         return list;
     }
     // "Duplicated" on every occurrence after the first.
-    readonly property var duplicates: {
+    duplicates: {
         const seen = {}, dup = {};
-        raw.forEach((t, i) => {
+        tracks.forEach((t, i) => {
             if (!t.videoId) return;
             if (seen[t.videoId]) dup[i] = true;
             seen[t.videoId] = true;
@@ -123,6 +137,7 @@ MusicPage {
             { icon: "shuffle", label: Translation.tr("Shuffle"), run: () => MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation()) }
         );
         if (root.own) groups.push([
+            { icon: "edit", label: Translation.tr("Edit"), run: () => MusicStore.openSheet("playlistEdit", { playlistId: root.collectionId, title: root.title, cover: root.cover }) },
             { icon: "delete", label: Translation.tr("Delete playlist"), danger: true, run: () => MusicStore.deletePlaylist(root.collectionId, root.title, query.hasMore ? 0 : root.raw.length) }
         ]);
         else if (root.album && MusicStore.caps.saveAlbum) groups.push([
@@ -149,28 +164,13 @@ MusicPage {
     }
 
     listRows: query.ok ? root.tracks : []
-    delegate: MusicTrackRow {
-        readonly property var modelData: root.rowData[index] ?? ({})
-        required property int index
-        width: root.listWidth
-        item: modelData
-        itemIndex: index
-        count: root.tracks.length
-        numbered: true
-        showCover: !root.album
-        showAlbum: !root.album
-        badge: root.sort === "order" && root.duplicates[index] ? Translation.tr("Duplicated") : ""
-        menuContext: root.own ? "playlistOwn" : "track"
-        menuExtra: root.own ? { ownPlaylistId: root.collectionId, ownPlaylistTitle: root.title } : null
-        onActivated: MusicPlayer.playCollection(root.tracks, index, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
-    }
-
-    // Fixed sidebar: parented to the view itself (not its content item), so it stays put.
+    // Fixed sidebar (Mix OFF wide windows only — preserves pre-PR look with no overflow)
     Loader {
         parent: root
         active: root.sideLayout
         x: 0
         y: 0
+        opacity: root.switchProgress
         width: root.sideWidth
         height: root.height - root.bottomMargin + MusicStyle.listRowGap
         sourceComponent: collectionSide
@@ -181,12 +181,10 @@ MusicPage {
             id: side
             radius: MusicStyle.radiusHuge
             color: MusicStyle.colLayer1
+            clip: true
             readonly property real pad: MusicStyle.collectionSidePad
-            readonly property real innerW: width - pad * 2
-            // Height left for the cover once the text is laid out; the description goes
-            // first when the cover would drop under its minimum. Implicit heights only, so
-            // hiding the description does not feed back into the decision.
-            readonly property real fixedH: head.implicitHeight + actionsRow.implicitHeight + actionsRow.Layout.topMargin + MusicStyle.gapLarge * 2
+            readonly property real innerW: Math.max(120, width - pad * 2)
+            readonly property real fixedH: head.implicitHeight + actionsWrap.implicitHeight + MusicStyle.gapLarge * 2 + (mixHint.visible ? mixHint.implicitHeight + MusicStyle.gapSmall : 0)
             readonly property real descH: desc.implicitHeight + MusicStyle.gapSmall
             readonly property bool descFits: root.description.length > 0
                 && height - pad * 2 - fixedH - descH >= MusicStyle.collectionCoverMin
@@ -197,6 +195,7 @@ MusicPage {
                 anchors.fill: parent
                 anchors.margins: side.pad
                 spacing: MusicStyle.gapLarge
+
                 MusicCoverComposite {
                     visible: side.coverSize >= MusicStyle.collectionCoverHide
                     Layout.alignment: Qt.AlignHCenter
@@ -212,7 +211,6 @@ MusicPage {
                     Layout.fillWidth: true
                     Layout.fillHeight: false
                     spacing: MusicStyle.gapSmall
-                    // Artist chip (album) – photo-less avatar plus name.
                     AbstractButton {
                         id: chip
                         visible: root.artistNames.length > 0
@@ -269,7 +267,6 @@ MusicPage {
                         elide: Text.ElideRight
                         axes: MusicStyle.axesDisplay
                         color: MusicStyle.colOnSurface
-                        // Long titles step down instead of fitting (fit keeps the tall box).
                         font.pixelSize: root.title.length > MusicStyle.collectionTitleLong ? MusicStyle.collectionTitleMin : MusicStyle.collectionTitleSize
                         lineHeightMode: Text.ProportionalHeight
                         lineHeight: MusicStyle.collectionTitleLine
@@ -303,83 +300,99 @@ MusicPage {
                     }
                 }
                 MusicText {
-                        id: desc
-                        Layout.fillWidth: true
-                        Layout.topMargin: -MusicStyle.gapSmall
-                        visible: side.descFits
-                        text: root.description
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textSmallSize
+                    id: desc
+                    Layout.fillWidth: true
+                    Layout.topMargin: -MusicStyle.gapSmall
+                    visible: side.descFits
+                    text: root.description
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    color: MusicStyle.colSubtext
+                    font.pixelSize: MusicStyle.textSmallSize
+                }
+                // Flow wraps cleanly so nothing ever overflows the sidebar card
+                Flow {
+                    id: actionsWrap
+                    Layout.fillWidth: true
+                    spacing: MusicStyle.gapSmall
+                    MusicIconButton {
+                        visible: root.raw.length > 0
+                        kind: "filled"
+                        size: MusicStyle.collectionPlaySize
+                        iconPx: MusicStyle.iconXL
+                        symbol: "play_arrow"
+                        label: Translation.tr("Play")
+                        onClicked: root.playFromIndex(0)
                     }
-                // Actions: the big play circle leads; the rest are tonal circles.
-                RowLayout {
-                        id: actionsRow
-                        Layout.fillWidth: true
-                        Layout.topMargin: 0
-                        spacing: MusicStyle.gapSmall
-                        MusicIconButton {
-                            visible: root.raw.length > 0
-                            kind: "filled"
-                            size: MusicStyle.collectionPlaySize
-                            iconPx: MusicStyle.iconXL
-                            symbol: "play_arrow"
-                            label: Translation.tr("Play")
-                            onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
-                        }
-                        MusicIconButton {
-                            visible: root.raw.length > 1 && MusicStore.caps.shuffle
-                            kind: "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: "shuffle"
-                            label: Translation.tr("Shuffle")
-                            onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
-                        }
-                        MusicIconButton {
-                            visible: root.album && MusicStore.caps.saveAlbum
-                            kind: MusicStore.saved[root.collectionId] === "yes" ? "filled" : "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: MusicStore.saved[root.collectionId] === "yes" ? "library_add_check" : "library_add"
-                            busy: MusicStore.saved[root.collectionId] === "pending"
-                            label: MusicStore.saved[root.collectionId] === "yes" ? Translation.tr("Saved") : Translation.tr("Save to library")
-                            onClicked: MusicStore.toggleSaved(root.collectionId)
-                        }
-                        MusicIconButton {
-                            visible: root.canSavePlaylist
-                            kind: root.playlistSaved ? "filled" : "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: root.playlistSaved ? "library_add_check" : "library_add"
-                            busy: root.playlistSavePending
-                            label: root.playlistSaved ? Translation.tr("Saved") : Translation.tr("Save to library")
-                            onClicked: MusicStore.toggleSavedPlaylist(root.collectionId)
-                        }
-                        MusicIconButton {
-                            visible: root.own
-                            kind: "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: "playlist_add"
-                            label: Translation.tr("Add songs")
-                            onClicked: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
-                        }
-                        MusicIconButton {
-                            visible: root.own
-                            kind: "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: "edit"
-                            label: Translation.tr("Edit")
-                            onClicked: MusicStore.openSheet("playlistEdit", { playlistId: root.collectionId, title: root.title, cover: root.cover })
-                        }
-                        MusicIconButton {
-                            id: sideMore
-                            visible: root.album || root.permission !== "unknown"
-                            kind: "tonal"
-                            size: MusicStyle.collectionActionSize
-                            symbol: "more_vert"
-                            label: Translation.tr("More options")
-                            onClicked: root.openMore(sideMore)
-                        }
+                    MusicIconButton {
+                        visible: root.raw.length > 1 && MusicStore.caps.shuffle
+                        kind: "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: "shuffle"
+                        label: Translation.tr("Shuffle")
+                        onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
+                    }
+                    MusicIconButton {
+                        visible: root.album && MusicStore.caps.saveAlbum
+                        kind: MusicStore.saved[root.collectionId] === "yes" ? "filled" : "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: MusicStore.saved[root.collectionId] === "yes" ? "library_add_check" : "library_add"
+                        busy: MusicStore.saved[root.collectionId] === "pending"
+                        label: MusicStore.saved[root.collectionId] === "yes" ? Translation.tr("Saved") : Translation.tr("Save to library")
+                        onClicked: MusicStore.toggleSaved(root.collectionId)
+                    }
+                    MusicIconButton {
+                        visible: root.canSavePlaylist
+                        kind: root.playlistSaved ? "filled" : "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: root.playlistSaved ? "library_add_check" : "library_add"
+                        busy: root.playlistSavePending
+                        label: root.playlistSaved ? Translation.tr("Saved") : Translation.tr("Save to library")
+                        onClicked: MusicStore.toggleSavedPlaylist(root.collectionId)
+                    }
+                    MusicIconButton {
+                        visible: root.own
+                        kind: "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: "playlist_add"
+                        label: Translation.tr("Add songs")
+                        onClicked: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
+                    }
+                    MusicIconButton {
+                        visible: root.own
+                        kind: "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: "edit"
+                        label: Translation.tr("Edit")
+                        onClicked: MusicStore.openSheet("playlistEdit", { playlistId: root.collectionId, title: root.title, cover: root.cover })
+                    }
+                    MusicIconButton {
+                        id: sideMore
+                        visible: root.album || root.permission !== "unknown"
+                        kind: "tonal"
+                        size: MusicStyle.collectionActionSize
+                        symbol: "more_vert"
+                        label: Translation.tr("More options")
+                        onClicked: root.openMore(sideMore)
+                    }
+                    MixPlaylistPill {
+                        visible: MusicMix.enabled && !root.album && root.raw.length > 1
+                        checked: root.mixEnabled
+                        compact: true
+                        onToggled: root.toggleMixState()
+                    }
+                }
+                MusicText {
+                    id: mixHint
+                    Layout.fillWidth: true
+                    Layout.topMargin: -MusicStyle.gapSmall
+                    visible: MusicMix.enabled && !root.album && root.raw.length > 1 && !root.mixEnabled
+                    text: Translation.tr("Turn Mix on so songs blend on the beat, without pauses.")
+                    wrapMode: Text.WordWrap
+                    color: MusicStyle.colSubtext
+                    font.pixelSize: 13
+                    font.weight: 450
                 }
                 Item { Layout.fillHeight: true }
             }
@@ -388,9 +401,142 @@ MusicPage {
 
     header: Column {
         width: root.listWidth
+        opacity: root.switchProgress
+        spacing: root.mixHeroLayout ? 14 : 0
+
+        // ── MIX ON: Prototype full-width hero + Set rhythm card ──────────────
+        GridLayout {
+            visible: root.mixHeroLayout
+            width: parent.width
+            columns: root.mixWideHero ? 2 : 1
+            columnSpacing: 16
+            rowSpacing: 16
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.alignment: Qt.AlignVCenter
+                Layout.topMargin: root.raw.length < 2 || !root.mixWideHero ? 24 : 0
+                spacing: 0
+
+                MusicText {
+                    text: Translation.tr("PLAYLIST · MIX ON")
+                    font.pixelSize: 13
+                    font.weight: 700
+                    font.letterSpacing: 1.6
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 18
+                    color: MusicStyle.colPrimary
+                }
+
+                MixHeroTitle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    text: root.title
+                    pixelSize: root.width >= 980 ? 96 : (root.width >= 600 ? 64 : 42)
+                }
+
+                MusicText {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 14
+                    visible: root.metaLine.length > 0
+                    text: root.metaLine
+                    font.pixelSize: 17
+                    font.weight: 500
+                    color: MusicStyle.colSubtext
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 22
+                    spacing: 8
+
+                    RippleButton {
+                        visible: root.raw.length > 0
+                        height: 52
+                        implicitWidth: Math.max(163, playLblRow.implicitWidth + 44)
+                        buttonRadius: 26
+                        colBackground: MusicStyle.colPrimary
+                        colBackgroundHover: MusicStyle.colPrimaryHover
+                        colRipple: MusicStyle.colPrimaryActive
+                        Accessible.name: Translation.tr("Play")
+                        onClicked: root.playFromIndex(0)
+                        contentItem: Item {
+                            anchors.fill: parent
+                            RowLayout {
+                                id: playLblRow
+                                anchors.centerIn: parent
+                                spacing: 8
+                                MusicIcon {
+                                    symbol: "play_arrow"
+                                    filled: true
+                                    size: 24
+                                    color: MusicStyle.colOnPrimary
+                                }
+                                MusicText {
+                                    text: Translation.tr("Play")
+                                    font.pixelSize: 16
+                                    font.weight: 650
+                                    color: MusicStyle.colOnPrimary
+                                }
+                            }
+                        }
+                    }
+
+                    MixPlaylistPill {
+                        checked: root.mixEnabled
+                        onToggled: root.toggleMixState()
+                    }
+
+                    MusicIconButton {
+                        visible: root.raw.length > 1 && MusicStore.caps.shuffle
+                        kind: "tonal"
+                        size: 52
+                        iconPx: 24
+                        symbol: "shuffle"
+                        label: Translation.tr("Shuffle")
+                        onClicked: MusicPlayer.playShuffled(root.tracks, root.title, "playlist", root.collectionId, root.playContinuation())
+                    }
+
+                    MusicIconButton {
+                        visible: root.own
+                        kind: "tonal"
+                        size: 52
+                        iconPx: 24
+                        symbol: "playlist_add"
+                        label: Translation.tr("Add songs")
+                        onClicked: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
+                    }
+
+                    MusicIconButton {
+                        id: mixMoreBtn
+                        visible: root.permission !== "unknown"
+                        kind: "tonal"
+                        size: 52
+                        iconPx: 24
+                        symbol: "more_vert"
+                        label: Translation.tr("More options")
+                        onClicked: root.openMore(mixMoreBtn)
+                    }
+                }
+            }
+
+            MixSetRhythm {
+                visible: root.raw.length >= 2   // One song has no rhythm to show.
+                Layout.fillWidth: !root.mixWideHero
+                Layout.preferredWidth: root.mixWideHero ? 410 : -1
+                Layout.preferredHeight: root.mixWideHero ? 276 : 210
+                Layout.alignment: Qt.AlignTop
+                playlistId: root.mixPlaylistId
+                tracks: root.tracks
+                onTrackClicked: idx => root.positionViewAtIndex(idx, ListView.Beginning)
+            }
+        }
+
+        // ── MIX OFF (or Album): existing MusicHero ───────────────────────────
         MusicHero {
             id: hero
-            visible: !root.sideLayout
+            visible: !root.sideLayout && !root.mixHeroLayout
             width: parent.width
             spec: root.album ? MusicStyle.heroSpec.album : MusicStyle.heroSpec.playlist
             caption: root.album ? (root.raw.length === 1 ? Translation.tr("Single") : Translation.tr("Album"))
@@ -406,7 +552,12 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "play_arrow"
                 label: Translation.tr("Play")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
+                onClicked: root.playFromIndex(0)
+            }
+            MixPlaylistPill {
+                visible: MusicMix.enabled && !root.album && root.raw.length > 1
+                checked: root.mixEnabled
+                onToggled: root.toggleMixState()
             }
             MusicButton {
                 visible: !hero.narrow && root.album && root.raw.length > 1 && MusicStore.caps.shuffle
@@ -567,7 +718,6 @@ MusicPage {
                     radius: MusicStyle.bannerRadius
                     url: root.cover
                 }
-                // Artist chip over the cover's lower-left corner.
                 AbstractButton {
                     id: albumArtistChip
                     visible: root.artistNames.length > 0
@@ -619,9 +769,48 @@ MusicPage {
                 }
             }
         }
+
+        // Mix off hint line on narrow hero
+        MusicText {
+            visible: !root.album && !root.sideLayout && !root.mixHeroLayout && root.raw.length > 1
+            width: parent.width
+            text: Translation.tr("Turn Mix on so songs blend on the beat, without pauses.")
+            wrapMode: Text.WordWrap
+            color: MusicStyle.colSubtext
+            font.pixelSize: 13
+            font.weight: 450
+            bottomPadding: MusicStyle.gapSmall
+        }
+
+        // Status banners (analysing, missing deps card, failures, needs 2 songs)
+        MixStatusBanners {
+            id: mixBanners
+            width: parent.width
+            visible: !root.album && (root.mixEnabled || root.mixWantedUnavailable)
+            playlistId: root.mixPlaylistId
+            tracks: root.raw
+            own: root.own
+            mixWanted: root.mixEnabled || root.mixWantedUnavailable
+            showDepsCard: !MusicMix.available && (root.mixEnabled || root.mixWantedUnavailable)
+            showNeed2: root.mixEnabled && MusicMix.available && root.raw.length < 2
+            onMixerReady: root.mixerBecameReady()
+            onAddSongsRequested: MusicStore.openSheet("addSongs", { playlistId: root.collectionId, title: root.title })
+        }
+
+        // Mix toolbar (replaced by the 64px analysing banner while analysing)
+        MixToolbar {
+            width: parent.width
+            visible: root.mixHeroLayout && MusicMix.available && root.raw.length >= 2 && !root.isAnalyzing && !mixBanners.analysisShown
+            playlistId: root.mixPlaylistId
+            playlistTitle: root.title
+            tracks: root.raw
+            compact: root.listWidth < 680
+        }
+
+        // Sort chips (only when Mix is OFF)
         RowLayout {
             width: parent.width
-            visible: !root.album && query.ok && root.raw.length > 1
+            visible: !root.album && !root.mixHeroLayout && query.ok && root.raw.length > 1
             spacing: MusicStyle.gap
             MusicChipRow {
                 items: [
@@ -640,7 +829,7 @@ MusicPage {
                 font.pixelSize: MusicStyle.textSmallSize
             }
         }
-        Item { width: 1; height: MusicStyle.gap }
+        Item { width: 1; height: root.mixHeroLayout ? 4 : MusicStyle.gap }
         MusicQueryState {
             width: parent.width
             query: query

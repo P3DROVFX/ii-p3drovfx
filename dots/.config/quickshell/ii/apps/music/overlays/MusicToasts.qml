@@ -84,21 +84,21 @@ Item {
                 visible: !!root.current?.icon
                 symbol: root.current?.icon || ""
                 size: MusicStyle.iconNormal
-                color: root.isError ? MusicStyle.colError : MusicStyle.colInverseOnSurface
+                color: root.isError ? MusicStyle.colOnSurface : MusicStyle.colInverseOnSurface
             }
             MusicText {
                 Layout.fillWidth: true
                 text: root.current?.text || ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                color: root.isError ? MusicStyle.colError : MusicStyle.colInverseOnSurface
+                color: root.isError ? MusicStyle.colOnSurface : MusicStyle.colInverseOnSurface
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.menuItemTextWeight
             }
             MusicButton {
                 visible: !!root.current?.actionLabel
                 label: root.current?.actionLabel || ""
-                kind: root.isError ? "error" : "text-inverse"
+                kind: root.isError ? "text" : "text-inverse"
                 size: MusicStyle.buttonHeightSmall
                 onClicked: {
                     const fn = root.current?.actionFn;

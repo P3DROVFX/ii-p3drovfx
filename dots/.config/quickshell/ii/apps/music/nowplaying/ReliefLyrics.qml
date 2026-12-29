@@ -1,34 +1,52 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import qs.music
 
-// Lyrics of the relief Now Playing: the verse being sung is big and sharp, the ones around it
-// go out of focus with distance. Scrolling by hand brings every line into focus and stops
-// following until the reader asks for the current verse again. A verse plays from it when
-// clicked; right click has the lyrics source and the translation.
+// Inline Relief lyrics over the topography:
+// - Shows strictly 3 focused paragraphs (previous, current, next) with large hero typography
+//   and smooth depth blur.
+// - Verse transitions use the same staggered chain ripple + soft overshoot bounce as
+//   MediaModeLyrics (fixed row slots + accumulated chainOffset so rapid changes never cancel
+//   or snap back).
+// - Gently sways with the topography drift and bass rhythm (clamped inside safe margins),
+//   while reliefLyricsWave.frag refracts and reflects each circular bass wave from the cover.
 Item {
     id: root
     required property NowPlayingClock clock
     required property ReliefMap map
+    property point pageOrigin: Qt.point(0, 0)
+    // In a mix the lyrics go to the new song while they are hidden, and not when the engine is done
+    // with the old one: they are back before that.
+    property var coming: null
+    readonly property real ms: root.coming ? comingClock.ms : root.clock.ms
+    NowPlayingClock {
+        id: comingClock
+        active: root.coming !== null
+        source: MusicMix.playback.incomingPositionMs
+        limit: 0
+    }
 
     // Providers, translation and the menus are the lyrics tab's own.
     NowPlayingLyrics {
         id: lyrics
         headless: true
+        coming: root.coming
+        comingMs: MusicMix.playback.incomingPositionMs
         visible: false
         width: 0
         height: 0
     }
     readonly property bool synced: lyrics.showSynced
     readonly property var lines: root.synced
-        ? Array.from(lyrics.isSourceTrack ? lyrics.sourceSyncedLines : LyricsService.syncedLines)
+        ? Array.from(lyrics.activeSyncedLines)
         : lyrics.showPlain ? Array.from(lyrics.shownLines).map(t => ({ text: t })) : []
     readonly property int current: {
         if (!root.synced) return -1;
-        const at = root.clock.ms / 1000 + 0.05;
+        const at = root.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
         let i = -1;
         while (i + 1 < root.lines.length && root.lines[i + 1].time <= at) i++;
         return i;
@@ -38,216 +56,387 @@ Item {
         return text || (root.synced ? "♪" : " ");
     }
 
-    // Verses that would need a third line are set smaller; past 42 px they get the line.
-    property int verseSize: 66
-    Text {
-        id: probe
-        visible: false
-        width: root.width
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        font.family: MusicStyle.fontTitle
-        font.letterSpacing: -1.3
-        font.variableAxes: MusicStyle.axesReliefVerse
+    // 3-paragraph layout geometry: fixed row height eliminates layout-reflow fights during
+    // verse transitions, matching MediaModeLyrics.
+    readonly property real heroFontSize: root.width < 420 ? 44 : Math.max(54, Math.min(72, Math.round(root.width * 0.105)))
+    readonly property real rowHeight: Math.max(110, Math.min(188, Math.round(root.height / 3.05)))
+    readonly property real viewportEdgePadding: Math.max(0, (root.height - root.rowHeight) / 2)
+    readonly property real sideScale: 0.56
+    readonly property int maxBlur: 12
+
+    // Song cadence for adaptive chain duration (same formula as MediaModeLyrics).
+    readonly property real songPaceMs: {
+        const ls = root.lines;
+        if (!ls || ls.length < 3 || !root.synced) return 0;
+        const gaps = [];
+        for (let i = 1; i < ls.length; i++) {
+            const g = (Number(ls[i].time) - Number(ls[i - 1].time)) * 1000;
+            if (isFinite(g) && g > 120 && g < 20000) gaps.push(g);
+        }
+        if (gaps.length === 0) return 0;
+        gaps.sort((a, b) => a - b);
+        return gaps[Math.floor(gaps.length / 2)];
     }
-    function sizeVerse(): void {
-        if (root.current < 0) return;
-        probe.text = root.textAt(root.current);
-        for (const size of [66, 58, 50, 42]) {
-            root.verseSize = size;
-            probe.font.pixelSize = size;
-            if (probe.lineCount <= 2) break;
+    function chainDurationFor(index: int): int {
+        const ls = root.lines;
+        const line = ls[index];
+        const nextLine = ls[index + 1];
+        let paceMs = root.songPaceMs > 0 ? root.songPaceMs : 1100;
+        if (line && nextLine && root.synced) {
+            const d = (Number(nextLine.time) - Number(line.time)) * 1000;
+            if (isFinite(d) && d > 0) paceMs = root.songPaceMs > 0 ? Math.min(d, root.songPaceMs * 1.35) : d;
+        }
+        const raw = Math.max(520, Math.min(1150, paceMs * 0.72));
+        return Math.round(raw * (Appearance.animMultiplier > 0 ? Appearance.animMultiplier : 1));
+    }
+
+    // Smootherstep for crisp center focus transitions.
+    function focusEasing(linearFocus: real): real {
+        const t = Math.max(0, Math.min(1, linearFocus));
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    // Staggered chain ripple state shared with delegates (identical to MediaModeLyrics).
+    property bool browsing: false
+    property real chainDelta: 0
+    property int chainDirection: 1
+    property bool chainActive: false
+    property double chainStartMs: 0
+    property int chainDuration: 760
+    readonly property int chainStaggerMs: 75
+    readonly property int chainMaxRank: 4
+    readonly property real bounceLevel: 1.08
+    signal chainStarted()
+    signal chainCancelled()
+
+    Timer {
+        id: chainSettleTimer
+        repeat: false
+        onTriggered: root.chainActive = false
+    }
+
+    function targetContentY(index: int): real {
+        if (root.lines.length === 0) return lyricsList.originY;
+        const clamped = Math.max(0, Math.min(root.lines.length - 1, index));
+        return lyricsList.originY + clamped * root.rowHeight;
+    }
+
+    function startRowChain(deltaY: real): void {
+        const limit = root.rowHeight * 2.2;
+        root.chainDelta = Math.max(-limit, Math.min(limit, deltaY));
+        root.chainDirection = deltaY >= 0 ? 1 : -1;
+        root.chainDuration = root.chainDurationFor(Math.max(0, root.current));
+        root.chainStartMs = Date.now();
+        root.chainActive = true;
+        chainSettleTimer.interval = root.chainDuration
+            + root.chainMaxRank * root.chainStaggerMs + 80;
+        chainSettleTimer.restart();
+        root.chainStarted();
+    }
+
+    function settleRows(): void {
+        chainSettleTimer.stop();
+        root.chainActive = false;
+        root.chainCancelled();
+    }
+
+    function centerCurrentLine(animated: bool): void {
+        if (!root.synced || root.browsing || root.rowHeight <= 0) return;
+        const idx = root.current >= 0 ? root.current : 0;
+        const targetY = root.targetContentY(idx);
+        const deltaY = targetY - lyricsList.contentY;
+        lyricsList.contentY = targetY;
+
+        if (!animated || !MusicStyle.animate || root.current < 0) {
+            root.settleRows();
+            return;
+        }
+        if (Math.abs(deltaY) > 0.5) root.startRowChain(deltaY);
+    }
+
+    function browse(): void {
+        if (!root.synced) return;
+        if (!root.browsing) {
+            root.browsing = true;
+            root.settleRows();
         }
     }
 
-    // Where each line goes. They are placed here, not in a Column, so all of them travel
-    // together with the scroll when the verse changes.
-    readonly property int verseAt: 106      // top of the current verse in the panel
-    property bool browsing: false
-    property bool placed: false             // the first layout does not animate
-    property real total: 0
-    property real lastTop: 0
-    function place(): void {
-        if (rows.count !== root.lines.length || root.width <= 0) return;
-        let y = root.synced ? root.verseAt - 10 : 0;
-        for (let i = 0; i < rows.count; i++) {
-            const row = rows.itemAt(i);
-            if (!row) return;
-            row.place = y + (row.now ? 10 : 0);
-            root.lastTop = row.place;
-            y = row.place + row.implicitHeight + (row.now ? 14 : 0) + 14;
-        }
-        root.total = y;
-        root.followVerse();
-        if (!root.placed) firstLook.start();
-    }
-    // Timers and not Qt.callLater, which would still run after the panel is gone.
-    Timer { id: later; interval: 0; onTriggered: root.place() }
-    Timer { id: firstLook; interval: 0; onTriggered: root.placed = true }
-    function followVerse(): void {
-        if (root.browsing || !root.synced) return;
-        const to = Math.max(0, (rows.itemAt(root.current)?.place ?? root.verseAt) - root.verseAt);
-        if (!root.placed || !MusicStyle.animate) {
-            glide.stop();
-            view.contentY = to;
-        } else if (!glide.running || glide.to !== to) {
-            glide.to = to;
-            glide.restart();
-        }
-    }
-    function browse(): void {
-        glide.stop();
-        if (root.synced) root.browsing = true;
-    }
     function resume(): void {
         root.browsing = false;
-        root.followVerse();
+        root.centerCurrentLine(true);
     }
+
+    property string shownId: ""
+    NumberAnimation {
+        id: arrive
+        target: swayHost
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: 420
+        easing.type: Easing.OutCubic
+    }
+
     onCurrentChanged: {
-        root.sizeVerse();
-        later.restart();
+        if (!root.browsing) root.centerCurrentLine(true);
     }
-    onWidthChanged: {
-        root.sizeVerse();
-        later.restart();
+    onRowHeightChanged: {
+        root.settleRows();
+        Qt.callLater(() => root.centerCurrentLine(false));
     }
     onLinesChanged: {
-        root.placed = false;
+        const id = lyrics.videoId;
+        if (root.shownId && root.shownId !== id && MusicStyle.animate) arrive.restart();
+        root.shownId = id;
         root.browsing = false;
-        view.contentY = 0;
-        root.sizeVerse();
-        later.restart();
+        root.settleRows();
+        Qt.callLater(() => root.centerCurrentLine(false));
     }
+    Component.onCompleted: Qt.callLater(() => root.centerCurrentLine(false))
 
-    Flickable {
-        id: view
+    // Gentle low-frequency sway synchronized with the topography's drift & bass rhythm.
+    // Bounded strictly within ±7 px / ±0.45° so text stays easy to read and never clips.
+    readonly property real swayEnergy: (MusicStyle.animate && root.map && (root.map.playing || root.map.pulse > 0.01))
+        ? Math.min(1, 0.25 + root.map.pulse * 0.75 + root.map.beat * 0.35)
+        : 0
+    readonly property real swayTime: root.map ? root.map.time : 0
+    readonly property real swayX: Math.sin(root.swayTime * 1.4) * 5.0 * root.swayEnergy
+    readonly property real swayY: (Math.cos(root.swayTime * 1.1) * 4.0 + (root.map ? root.map.beat * 2.5 : 0)) * root.swayEnergy
+    readonly property real swayAngle: Math.sin(root.swayTime * 0.85) * 0.45 * root.swayEnergy
+
+    Item {
+        id: swayHost
         anchors.fill: parent
-        contentHeight: Math.max(height, root.synced ? root.lastTop - root.verseAt + height : root.total)
-        boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-        onMovementStarted: root.browse()
-        TouchpadScrollHandler {
-            flickable: view
-            forceEnabled: true
-            bounce: MusicStyle.scrollBounce
-            onScrolled: root.browse()
-        }
-        NumberAnimation {
-            id: glide
-            target: view
-            property: "contentY"
-            duration: 520
-            easing.type: Easing.OutQuint
-        }
+        transform: [
+            Translate {
+                x: root.swayX
+                y: root.swayY
+            },
+            Rotation {
+                origin.x: swayHost.width * 0.35
+                origin.y: swayHost.height * 0.5
+                angle: root.swayAngle
+            }
+        ]
 
-        Repeater {
-            id: rows
+        ListView {
+            id: lyricsList
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            clip: true
+            boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             model: root.lines.length
-            Item {
-                id: line
-                required property int index
-                readonly property bool now: index === root.current
-                readonly property int far: index - root.current
-                readonly property int size: !root.synced ? 28 : now ? root.verseSize : far === 1 ? 30 : far === 2 ? 28 : 26
-                readonly property string text: root.textAt(index)
-                readonly property string translated: now ? lyrics.translations?.[text] ?? "" : ""
-                property real place: 0
-                // The next verse is as sharp as this one.
-                readonly property real blurTo: !root.synced || root.browsing || now || far === 1 || !MusicStyle.animate ? 0
-                    : Math.abs(far) <= (far > 0 ? 2 : 1) ? 0.7 : 1.6
-                property real blurred: blurTo
-                readonly property real clarity: !root.synced || root.browsing || now || far === 1 ? 1
-                    : Math.abs(far) <= (far > 0 ? 2 : 1) ? 0.95 : 0.85
-                // Lines leave at the panel's edges by fading, never cut.
-                readonly property real seenAt: y - view.contentY
-                readonly property real edge: Math.max(0, Math.min(1, 1 + seenAt / 28, 1 + (view.height - seenAt - implicitHeight) / 28))
-                y: place
-                width: view.width
-                height: implicitHeight
-                implicitHeight: words.implicitHeight + (other.visible ? other.implicitHeight + 6 : 0)
-                opacity: clarity * edge
-                visible: edge > 0
-                Accessible.role: Accessible.ListItem
-                Accessible.name: text
-                onImplicitHeightChanged: later.restart()
-                Component.onCompleted: later.restart()
-                Behavior on y {
-                    enabled: MusicStyle.animate && root.placed
-                    NumberAnimation { duration: 520; easing.type: Easing.OutQuint }
-                }
-                Behavior on blurred { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            currentIndex: -1
+            reuseItems: false
+            onDraggingChanged: if (dragging) root.browse()
+            onFlickingChanged: if (flicking) root.browse()
 
-                Text {
-                    id: words
-                    width: parent.width
-                    text: line.text
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: line.now && root.verseSize > 42 ? 2 : 4
-                    elide: Text.ElideRight
-                    color: MusicStyle.reliefInk
-                    renderType: Text.QtRendering
-                    renderTypeQuality: Text.VeryHighRenderTypeQuality
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: line.now ? Math.round(line.size * 68 / 66) : line.size + 8
-                    font.family: MusicStyle.fontTitle
-                    font.pixelSize: line.size
-                    font.letterSpacing: -line.size * 0.02
-                    font.variableAxes: line.now ? MusicStyle.axesReliefVerse : MusicStyle.axesReliefText
-                    // The type is set at its new size at once and grows into it by scale: no
-                    // glyphs are made for the sizes between.
-                    transformOrigin: Item.TopLeft
-                    property int was: 0
-                    readonly property int size: line.size
-                    onSizeChanged: {
-                        if (size === was) return;
-                        if (was > 0 && root.placed && MusicStyle.animate && line.visible) {
-                            grow.from = was / size * scale;
-                            grow.restart();
-                        }
-                        was = size;
-                    }
+            TouchpadScrollHandler {
+                flickable: lyricsList
+                forceEnabled: true
+                bounce: MusicStyle.scrollBounce
+                onScrolled: root.browse()
+            }
+
+            header: Item {
+                width: lyricsList.width
+                height: root.synced ? root.viewportEdgePadding : 24
+            }
+            footer: Item {
+                width: lyricsList.width
+                height: root.synced ? root.viewportEdgePadding : 48
+            }
+
+            delegate: Item {
+                id: lyricRow
+                required property int index
+
+                property real chainOffset: 0
+                readonly property string text: root.textAt(index)
+                readonly property bool isCurrent: index === root.current
+                readonly property string translated: isCurrent ? (lyrics.translations?.[text] ?? "") : ""
+
+                // Continuous viewport-relative position (drives smooth focus, scale, blur, and 3-row window).
+                readonly property real centerYInViewport: y - lyricsList.contentY + height * 0.5 + chainOffset
+                readonly property real signedDistRows: root.rowHeight > 0
+                    ? (centerYInViewport - lyricsList.height * 0.5) / root.rowHeight
+                    : 0
+                readonly property real distRows: Math.abs(signedDistRows)
+                readonly property real focusFactor: root.synced && !root.browsing
+                    ? root.focusEasing(1 - Math.min(1, distRows))
+                    : 1.0
+
+                // Strictly 3 paragraphs visible while following (prev ≈ -1, current ≈ 0, next ≈ +1);
+                // rows beyond ±1.15 dissolve smoothly to 0 so no 4th paragraph peeks in.
+                readonly property real windowFade: !root.synced || root.browsing
+                    ? 1.0
+                    : Math.max(0, Math.min(1, 1 - (distRows - 1.02) / 0.32))
+                readonly property real targetOpacity: !root.synced || root.browsing
+                    ? 0.92
+                    : (signedDistRows < -0.15
+                        ? (0.38 + 0.62 * focusFactor)
+                        : (0.56 + 0.44 * focusFactor)) * windowFade
+                readonly property real targetBlur: !root.synced || root.browsing || !MusicStyle.animate
+                    ? 0
+                    : (signedDistRows < -0.15
+                        ? (1 - focusFactor) * 7.2
+                        : (1 - focusFactor) * 5.2)
+                readonly property real rowScale: !root.synced || root.browsing
+                    ? 0.52
+                    : (root.sideScale + (1.0 - root.sideScale) * focusFactor)
+
+                width: lyricsList.width
+                height: root.synced ? root.rowHeight : Math.max(48, wordsCol.implicitHeight + 16)
+
+                function beginChain(): void {
+                    chainAnimation.stop();
+                    const limit = root.rowHeight * 2.2;
+                    lyricRow.chainOffset = Math.max(-limit, Math.min(limit,
+                        lyricRow.chainOffset + root.chainDelta));
+
+                    const lead = root.chainDirection > 0
+                        ? root.current - 1 : root.current + 1;
+                    const rank = Math.min(root.chainMaxRank, Math.max(0,
+                        root.chainDirection > 0 ? lyricRow.index - lead : lead - lyricRow.index));
+                    const elapsed = Date.now() - root.chainStartMs;
+                    chainAnimation.startDelay = Math.max(0, Math.round(
+                        rank * root.chainStaggerMs - elapsed));
+                    chainAnimation.restart();
+                }
+
+                function settle(): void {
+                    chainAnimation.stop();
+                    lyricRow.chainOffset = 0;
+                }
+
+                Component.onCompleted: {
+                    if (root.chainActive) beginChain();
+                }
+
+                Connections {
+                    target: root
+                    function onChainStarted() { lyricRow.beginChain(); }
+                    function onChainCancelled() { lyricRow.settle(); }
+                }
+
+                SequentialAnimation {
+                    id: chainAnimation
+                    property int startDelay: 0
+                    PauseAnimation { duration: chainAnimation.startDelay }
                     NumberAnimation {
-                        id: grow
-                        target: words
-                        property: "scale"
-                        to: 1
-                        duration: 420
-                        easing.type: Easing.OutQuint
+                        target: lyricRow
+                        property: "chainOffset"
+                        to: 0
+                        duration: root.chainDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.45, 0.12, 0.45, root.bounceLevel, 1, 1]
                     }
-                    layer.enabled: line.blurred > 0.05 && line.visible
+                }
+
+                Item {
+                    id: rowVisual
+                    anchors.fill: parent
+                    opacity: lyricRow.targetOpacity
+                    visible: opacity > 0.005
+                    transform: Translate { y: lyricRow.chainOffset }
+
+                    Column {
+                        id: wordsCol
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        spacing: 6
+                        transformOrigin: Item.Left
+                        scale: lyricRow.rowScale
+
+                        Text {
+                            id: words
+                            width: parent.width
+                            text: lyricRow.text
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            color: MusicStyle.reliefInk
+                            renderType: Text.QtRendering
+                            renderTypeQuality: Text.VeryHighRenderTypeQuality
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: Math.round(root.heroFontSize * 1.06)
+                            font.family: MusicStyle.fontTitle
+                            font.pixelSize: root.heroFontSize
+                            font.letterSpacing: -root.heroFontSize * 0.022
+                            font.variableAxes: MusicStyle.axesReliefVerse
+                        }
+
+                        MusicText {
+                            visible: lyricRow.translated.length > 0
+                            width: parent.width
+                            text: lyricRow.translated
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            color: MusicStyle.reliefInk
+                            opacity: 0.85
+                            font.pixelSize: Math.round(root.heroFontSize * 0.34)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    layer.enabled: lyricRow.targetBlur > 0.15 && rowVisual.visible
+                    layer.smooth: true
                     layer.effect: MultiEffect {
                         blurEnabled: true
-                        blurMax: 8
-                        blur: line.blurred * 2.4 / 8
+                        blurMax: root.maxBlur
+                        blur: Math.min(1.0, lyricRow.targetBlur / root.maxBlur)
                     }
                 }
-                MusicText {
-                    id: other
-                    y: words.implicitHeight + 6
-                    width: parent.width
-                    visible: line.translated.length > 0
-                    text: line.translated
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    color: MusicStyle.reliefInk
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                }
+
                 MouseArea {
                     anchors.fill: parent
-                    enabled: root.synced
+                    enabled: root.synced && lyricRow.windowFade > 0.05
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
+                        const targetSec = Math.max(0, Number(root.lines[lyricRow.index]?.time ?? 0));
+                        const seekMs = Math.max(0, (targetSec - lyrics.lyricsOffsetSec) * 1000);
                         root.browsing = false;
-                        MusicPlayer.seek(root.lines[line.index].time * 1000);
-                        root.followVerse();
+                        MusicPlayer.seek(seekMs);
+                        root.centerCurrentLine(true);
                     }
                 }
             }
         }
     }
 
+    // Optical bass-wave lens & topography wave reflection over the lyrics text.
+    ShaderEffectSource {
+        id: viewSource
+        anchors.fill: swayHost
+        sourceItem: swayHost
+        hideSource: MusicStyle.animate
+        visible: false
+        smooth: true
+    }
+    ShaderEffect {
+        anchors.fill: swayHost
+        visible: MusicStyle.animate
+        property var source: viewSource
+        property vector2d size: Qt.vector2d(width, height)
+        property vector2d origin: Qt.vector2d(root.pageOrigin.x, root.pageOrigin.y)
+        property vector2d peak: root.map ? root.map.activePeak : Qt.vector2d(0, 0)
+        property real peakRadius: root.map ? root.map.activePeakRadius : 1
+        property real grain: root.map ? root.map.grain : 1
+        property real pulse: root.map ? root.map.pulse : 0
+        property real beat: root.map ? root.map.beat : 0
+        property vector4d swells: root.map ? root.map.swells : Qt.vector4d(0, 0, 0, 0)
+        property color inkColor: MusicStyle.reliefInk
+        fragmentShader: Qt.resolvedUrl("shaders/reliefLyricsWave.frag.qsb")
+    }
+
     Text {
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         visible: lyrics.searching || lyrics.instrumental || lyrics.notFound
         text: lyrics.searching ? Translation.tr("Searching for lyrics") : lyrics.instrumental ? Translation.tr("Instrumental") : Translation.tr("Lyrics unavailable for this song")
@@ -255,7 +444,7 @@ Item {
         wrapMode: Text.Wrap
         color: MusicStyle.reliefInk
         font.family: MusicStyle.fontTitle
-        font.pixelSize: 30
+        font.pixelSize: 32
         font.letterSpacing: -0.6
         font.variableAxes: MusicStyle.axesReliefText
     }
@@ -281,7 +470,7 @@ Item {
             menuAt.x = point.position.x;
             menuAt.y = point.position.y;
             MusicStore.openActions([[
-                { icon: "lyrics", label: Translation.tr("Lyrics source"), run: () => Qt.callLater(() => lyrics.isSourceTrack ? lyrics.openCustomMenu(menuAt) : lyrics.openSources(menuAt)) },
+                { icon: "lyrics", label: Translation.tr("Lyrics source"), run: () => Qt.callLater(() => lyrics.openSources(menuAt)) },
                 { icon: "translate", label: Translation.tr("Translate lyrics"), run: () => Qt.callLater(() => lyrics.openTranslation(menuAt)) }
             ]], menuAt);
         }

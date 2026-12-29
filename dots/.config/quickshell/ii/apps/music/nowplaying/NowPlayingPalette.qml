@@ -3,11 +3,12 @@ import Quickshell.Io
 import qs.modules.common
 import qs.services
 import qs.music
+import "PaletteCache.js" as PaletteCache
 
 // Colours of the cover Now Playing, made from the cover (Tocando agora — capa): samples the
 // dominant colour on a small canvas and generates an isolated Material 3 scheme via Matugen
-// using the shell's configured palette type (including scheme-intense boost), falling back
-// to scheme-fidelity and an in-process OKLCH scheme until Matugen finishes or if it fails.
+// using scheme-fidelity (preserving the cover's true hue and chroma), falling back to an
+// in-process OKLCH scheme until Matugen finishes or if it fails.
 Item {
     id: root
     property string coverUrl: ""
@@ -28,9 +29,16 @@ Item {
         width: MusicStyle.npPaletteGrid
         height: MusicStyle.npPaletteGrid
         opacity: 0
-        readonly property string src: root.coverUrl ? MusicStyle.thumb(root.coverUrl, MusicStyle.npPaletteSample) : ""
+        property bool thumbFailed: false
+        readonly property string rawSrc: root.coverUrl ? MusicStyle.normalizeImageUrl(root.coverUrl) : ""
+        readonly property string thumbSrc: root.coverUrl ? MusicStyle.thumb(root.coverUrl, MusicStyle.npPaletteSample) : ""
+        readonly property string src: (thumbFailed || !thumbSrc) ? rawSrc : thumbSrc
         property string loadedSrc: ""
         property int sampleToken: 0
+        Connections {
+            target: root
+            function onCoverUrlChanged() { sampler.thumbFailed = false; }
+        }
         onSrcChanged: {
             const prev = loadedSrc;
             const next = src;
@@ -41,6 +49,10 @@ Item {
             if (next) {
                 loadImage(next);
                 if (isImageError(next)) {
+                    if (!thumbFailed && thumbSrc && rawSrc && thumbSrc !== rawSrc) {
+                        thumbFailed = true;
+                        return;
+                    }
                     root.resetSample();
                     root.clearGeneratedPalette();
                     requestPaint();
@@ -57,6 +69,10 @@ Item {
             if (!src || src !== loadedSrc)
                 return;
             if (isImageError(src)) {
+                if (!thumbFailed && thumbSrc && rawSrc && thumbSrc !== rawSrc) {
+                    thumbFailed = true;
+                    return;
+                }
                 root.resetSample();
                 root.clearGeneratedPalette();
                 requestPaint();
@@ -101,7 +117,10 @@ Item {
                 const sat = c / (1 - Math.abs(2 * l - 1) || 1);
                 let h = mx === r ? ((g - b) / c) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
                 h = ((h / 6) % 1 + 1) % 1;
-                const weight = sat * (1 - Math.abs(l - 0.5) * 1.4);
+                // Weight by actual RGB chroma * saturation while keeping deep/dark accents
+                // (e.g. dark red on black/white covers) alive instead of discarding them.
+                const lightWeight = Math.max(0.15, 1 - Math.abs(l - 0.48) * 1.15);
+                const weight = c * sat * lightWeight;
                 if (weight <= 0) continue;
                 const k = Math.min(bins - 1, Math.floor(h * bins));
                 w[k] += weight;
@@ -152,10 +171,13 @@ Item {
         "scheme-vibrant"
     ]
     readonly property string rawShellScheme: String(Config.options?.appearance?.palette?.type ?? "").trim().toLowerCase()
-    readonly property string paletteScheme: allowedSchemes.indexOf(rawShellScheme) >= 0 ? rawShellScheme : "scheme-fidelity"
+    readonly property string chosenScheme: String(MusicStore.artColorScheme || "scheme-fidelity").trim().toLowerCase()
+    readonly property string paletteScheme: allowedSchemes.indexOf(chosenScheme) >= 0
+        ? chosenScheme
+        : (allowedSchemes.indexOf(rawShellScheme) >= 0 ? rawShellScheme : "scheme-fidelity")
 
     readonly property bool dark: Appearance.m3colors.darkmode
-    readonly property bool chromatic: sampled && sampleSat > 0.08
+    readonly property bool chromatic: sampled && sampleSat > 0.06
     // The shell's colour, never MusicStyle's: that one follows this palette (the app scheme).
     readonly property real targetHue: chromatic ? sampleHue : Math.max(0, Appearance.m3colors.m3primary.hslHue)
     // Chroma follows the cover: a muted cover gives a muted scheme, never a flat grey.
@@ -165,8 +187,6 @@ Item {
 
     // Isolated Matugen palette cache (stores both dark and light modes per seed+scheme).
     readonly property int maxCacheEntries: 64
-    property var paletteCache: ({})
-    property var paletteCacheOrder: []
     property var failedPaletteKeys: ({})
     property var generatedPalette: null
     property string activePaletteKey: ""
@@ -197,8 +217,58 @@ Item {
         root.generatedPalette = null;
     }
 
+    // `blend`: a new palette eases over from the one on screen, in few steps (the whole app
+    // follows it).
+    property bool blend: false
+    // What takes these colours is out of sight (behind a Now Playing with its own): nobody sees the
+    // blend, and moving every colour of the app 18 times stalled the page in front. Each step
+    // finishes one role instead, so the same change is spread thin.
+    property bool unseen: false
+    property bool _oneByOne: false
+    readonly property int _steps: root._oneByOne ? Math.max(1, Object.keys(root._toRoles || {}).length) : 18
+    property var shownRoles: root.activeRoles
+    property var _fromRoles: null
+    property var _toRoles: null
+    property real _blendAt: 1
+    property int _blendStep: Math.round(root._blendAt * root._steps)
+    function showRoles(): void {
+        const next = root.activeRoles;
+        blendAnim.stop();
+        if (!root.blend || !MusicStyle.animate || !next || !root._toRoles) {
+            root._toRoles = next;
+            root.shownRoles = next;
+            return;
+        }
+        root._fromRoles = root.shownRoles;
+        root._blendAt = 0;
+        root._toRoles = next;
+        root._oneByOne = root.unseen;
+        blendAnim.start();
+    }
+    function blendRoles(): void {
+        const a = root._fromRoles, b = root._toRoles, t = root._blendStep / root._steps;
+        if (!a || !b) return;
+        if (t >= 1) { root.shownRoles = b; return; }
+        const out = {};
+        if (root._oneByOne) {
+            let i = 0;
+            for (const name in b) out[name] = i++ < root._blendStep ? b[name] : a[name] || b[name];
+            root.shownRoles = out;
+            return;
+        }
+        for (const name in b) {
+            const x = Qt.color(a[name] || b[name]), y = Qt.color(b[name]);
+            out[name] = root.rgbToHex((x.r + (y.r - x.r) * t) * 255, (x.g + (y.g - x.g) * t) * 255, (x.b + (y.b - x.b) * t) * 255);
+        }
+        root.shownRoles = out;
+    }
+    onActiveRolesChanged: root.showRoles()
+    on_BlendStepChanged: if (blendAnim.running || root._blendStep >= root._steps) root.blendRoles()
+    Component.onCompleted: root.showRoles()
+    NumberAnimation { id: blendAnim; target: root; property: "_blendAt"; to: 1; duration: MusicStyle.npPaletteFade * (root._oneByOne ? 2 : 1); easing.type: root._oneByOne ? Easing.Linear : Easing.InOutQuad }
+
     function activeRole(name: string): string {
-        const roles = root.activeRoles;
+        const roles = root.shownRoles;
         const value = roles ? roles[name] : "";
         return (typeof value === "string" && value.length > 0) ? value : "";
     }
@@ -210,16 +280,7 @@ Item {
 
     function cachePut(key: string, entry: var): void {
         if (!key || !entry) return;
-        const nextCache = Object.assign({}, root.paletteCache);
-        const nextOrder = root.paletteCacheOrder.filter(k => k !== key);
-        nextCache[key] = entry;
-        nextOrder.push(key);
-        while (nextOrder.length > root.maxCacheEntries) {
-            const evicted = nextOrder.shift();
-            delete nextCache[evicted];
-        }
-        root.paletteCache = nextCache;
-        root.paletteCacheOrder = nextOrder;
+        PaletteCache.put(key, entry, root.maxCacheEntries);
     }
 
     function markFailed(key: string): void {
@@ -256,7 +317,7 @@ Item {
             root.clearPendingPalette();
             return;
         }
-        const cached = root.paletteCache[key];
+        const cached = PaletteCache.get(key);
         if (cached) {
             root.clearPendingPalette();
             root.activePaletteKey = key;
@@ -331,7 +392,7 @@ Item {
             }
 
             if (root.paletteGenerationEnabled && root.pendingKey && root.pendingKey !== doneKey && root.pendingKey === root.paletteKey) {
-                const cached = root.paletteCache[root.pendingKey];
+                const cached = PaletteCache.get(root.pendingKey);
                 if (cached) {
                     root.activePaletteKey = root.pendingKey;
                     root.generatedPalette = cached;

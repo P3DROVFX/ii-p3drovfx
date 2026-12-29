@@ -56,6 +56,17 @@ Item {
                 Row {
                     Layout.alignment: Qt.AlignVCenter
                     spacing: MusicStyle.dockGap
+                    MixPillButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        showLabel: false
+                        btnHeight: MusicStyle.dockTabsCtl
+                        btnWidth: MusicStyle.dockTabsCtl
+                        iconSize: 20
+                        topLeftR: MusicStyle.dockTabsCtl / 2
+                        bottomLeftR: MusicStyle.dockTabsCtl / 2
+                        topRightR: 8
+                        bottomRightR: 8
+                    }
                     MusicIconButton {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: MusicStore.caps.like || (root.hasTrack && !MusicSources.isOnlineTrack(root.track))
@@ -111,6 +122,20 @@ Item {
                         onClicked: MusicStore.openQueuePanel()
                     }
                 }
+            }
+
+            MixBarOverlay {
+                anchors.fill: parent
+                z: 5
+                curTrack: root.track
+                cornerRadius: MusicStyle.dockMiniRadius
+                showTransport: false
+                showArtists: false
+                showPercent: false
+                showExpand: false
+                coverSize: MusicStyle.dockCover
+                coverRadius: 15
+                onExpandRequested: root.expandRequested()
             }
         }
 

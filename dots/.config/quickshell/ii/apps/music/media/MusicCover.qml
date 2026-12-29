@@ -38,6 +38,13 @@ Item {
 
     // Set by covers that resize while they are on screen, so the picture is decoded once.
     property real decodeSize: 0
+    // A picture that arrives while the cover is on screen fades in instead of appearing.
+    property bool fadeIn: false
+    property real arrived: root.hasImage ? 1 : 0
+    Behavior on arrived {
+        enabled: root.fadeIn && root.visible && root.hasImage && MusicStyle.animate
+        NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+    }
     property bool thumbFailed: false
     onUrlChanged: thumbFailed = false
 
@@ -93,6 +100,7 @@ Item {
     ClippingRectangle {
         anchors.fill: parent
         visible: !root.useShape && root.hasImage && !root.morphShown
+        opacity: root.arrived
         radius: root.radius
         color: "transparent"
         Image {
@@ -114,7 +122,7 @@ Item {
                 id: fallbackShape
                 animation: ShapeSwap {}
                 anchors.fill: parent
-                visible: !root.hasImage
+                visible: root.arrived < 1
                 implicitSize: root.size
                 shape: fallbackShape.getShape(root.shape)
                 color: root.fallbackBackground
@@ -149,6 +157,7 @@ Item {
                 source: sourceImage
                 maskSource: maskBox
                 visible: root.hasImage
+                opacity: root.arrived
             }
         }
     }

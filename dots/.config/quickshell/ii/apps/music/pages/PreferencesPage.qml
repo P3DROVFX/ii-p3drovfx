@@ -292,6 +292,60 @@ MusicPage {
             height: MusicStyle.gap
             visible: root.tab === "appearance"
         }
+        // Album art colour extraction: scheme selector + optional Now Playing-only scope.
+        MusicPane {
+            width: parent.width
+            visible: root.tab === "appearance"
+            title: Translation.tr("Album art colors")
+            description: Translation.tr("How Cover, Marquee, Curtain and Relief build colours from the playing track's artwork.")
+            MusicSwitchRow {
+                Layout.fillWidth: true
+                symbol: "fullscreen"
+                title: Translation.tr("Only inside Now playing")
+                description: Translation.tr("Limit album art colours to Now playing and keep the rest of ii Music on the shell theme.")
+                checked: MusicStore.artColorsNowPlayingOnly
+                onToggled: value => MusicStore.artColorsNowPlayingOnly = value
+            }
+            MusicText {
+                Layout.topMargin: MusicStyle.gapSmall
+                text: Translation.tr("Color scheme")
+                color: MusicStyle.colOnSurface
+                font.pixelSize: MusicStyle.textLabelSize
+                font.weight: MusicStyle.textLabelWeight
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: MusicStyle.gapSmall
+                readonly property var schemes: [
+                    { id: "scheme-fidelity",    label: Translation.tr("Fidelity") },
+                    { id: "scheme-content",     label: Translation.tr("Content") },
+                    { id: "scheme-vibrant",     label: Translation.tr("Vibrant") },
+                    { id: "scheme-expressive",  label: Translation.tr("Expressive") },
+                    { id: "scheme-tonal-spot",  label: Translation.tr("Tonal Spot") },
+                    { id: "scheme-intense",     label: Translation.tr("Intense") },
+                    { id: "scheme-neutral",     label: Translation.tr("Neutral") },
+                    { id: "scheme-monochrome",  label: Translation.tr("Monochrome") },
+                    { id: "scheme-fruit-salad", label: Translation.tr("Fruit Salad") },
+                    { id: "scheme-rainbow",     label: Translation.tr("Rainbow") },
+                    { id: "auto",               label: Translation.tr("Follow shell") }
+                ]
+                Repeater {
+                    model: parent.schemes
+                    MusicChip {
+                        required property var modelData
+                        exclusiveRole: true
+                        label: modelData.label
+                        selected: MusicStore.artColorScheme === modelData.id
+                        onClicked: MusicStore.artColorScheme = modelData.id
+                    }
+                }
+            }
+        }
+        Item {
+            width: parent.width
+            height: MusicStyle.gap
+            visible: root.tab === "appearance"
+        }
         ColumnLayout {
             width: parent.width
             spacing: MusicStyle.gap
@@ -365,6 +419,88 @@ MusicPage {
                     description: Translation.tr("Off. It only applies to this session and does not change your Google Account history setting.")
                     checked: MusicStore.historySync
                     onToggled: value => MusicStore.setHistorySync(value)
+                }
+            }
+            MusicPane {
+                visible: root.tab === "audio"
+                Layout.fillWidth: true
+                title: Translation.tr("Mixer")
+                MusicSwitchRow {
+                    Layout.fillWidth: true
+                    symbol: "join_inner"
+                    title: Translation.tr("Mix songs like a DJ")
+                    description: Translation.tr("Adds a Mix button to the queue and to playlists, so songs blend on the beat. Downloads and analyzes the next songs, which uses more data and processing.")
+                    last: !mixOptions.visible
+                    checked: MusicStore.mixer
+                    onToggled: value => MusicStore.mixer = value
+                }
+                ColumnLayout {
+                    id: mixOptions
+                    Layout.fillWidth: true
+                    visible: MusicStore.mixer
+                    spacing: MusicStyle.rowGap
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        last: false
+                        symbol: "all_inclusive"
+                        title: Translation.tr("Mix everything I play")
+                        description: Translation.tr("Any song, playlist or radio blends by itself. The Mix button in Now Playing and in the queue is this same switch.")
+                        checked: MusicStore.mixAlways
+                        onToggled: value => MusicStore.mixAlways = value
+                    }
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        last: !MusicStore.npFullPage
+                        symbol: "swap_vert"
+                        title: Translation.tr("Choose the order of the songs")
+                        description: Translation.tr("Puts songs that go together next to each other. What you move by hand stays where you put it.")
+                        checked: MusicStore.mixOrder
+                        onToggled: value => MusicStore.mixOrder = value
+                    }
+                    MusicSwitchRow {
+                        Layout.fillWidth: true
+                        first: false
+                        visible: MusicStore.npFullPage
+                        symbol: "lyrics"
+                        title: Translation.tr("Mix lyrics page")
+                        description: Translation.tr("Large lyrics with timing controls while Mix is on. Off, the Now Playing style shows its own lyrics.")
+                        checked: MusicStore.mixLyricsPage
+                        onToggled: value => MusicStore.mixLyricsPage = value
+                    }
+                    MusicText {
+                        Layout.topMargin: MusicStyle.gap
+                        text: Translation.tr("Automatic mixing style")
+                        color: MusicStyle.colOnSurface
+                        font.pixelSize: MusicStyle.textLabelSize
+                        font.weight: MusicStyle.textLabelWeight
+                    }
+                    MusicSegmented {
+                        Layout.fillWidth: true
+                        items: [
+                            { id: "smooth", label: Translation.tr("Smooth"), symbol: "waves" },
+                            { id: "club", label: Translation.tr("Club"), symbol: "nightlife" },
+                            { id: "wild", label: Translation.tr("Wild"), symbol: "bolt" }
+                        ]
+                        selectedId: MusicStore.mixTaste
+                        onSelected: id => MusicStore.mixTaste = id
+                    }
+                    MusicText {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: MusicStore.mixTaste === "smooth" ? Translation.tr("Long, quiet blends, almost without effects.")
+                            : MusicStore.mixTaste === "wild" ? Translation.tr("Loops, beat rolls, chops and vinyl brakes all the time.")
+                            : Translation.tr("Varied blends with echoes, risers and drops, like a DJ set.")
+                        color: MusicStyle.colSubtext
+                        font.pixelSize: MusicStyle.textSmallSize
+                    }
+                }
+                Loader {
+                    Layout.fillWidth: true
+                    active: MusicStore.mixer && !MusicMix.available
+                    visible: active
+                    sourceComponent: MixDepsCard {}
                 }
             }
             MusicPane {

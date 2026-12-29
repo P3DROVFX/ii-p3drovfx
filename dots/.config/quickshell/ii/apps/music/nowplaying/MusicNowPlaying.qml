@@ -6,6 +6,7 @@ import QtQuick.Effects
 import qs.modules.common.functions
 import qs.services
 import qs.music
+import "../MusicQueueLogic.js" as QueueLogic
 
 // 18 Tocando agora (§9.18): covers rail and content (not the window header), slides up.
 // Closing keeps the page underneath, its scroll and the queue. Independent of homeStyle.
@@ -57,21 +58,24 @@ Rectangle {
     readonly property bool isServerTrack: playingSourceKind !== "online" && playingSourceKind !== "local"
     readonly property bool isSourceTrack: isLocalTrack || isServerTrack
     readonly property bool sameSource: playingId.length > 0 && playingSourceKind === MusicSources.current
-    readonly property bool isTranscoded: {
-        if (!root.isServerTrack) return false;
-        if (root.cur?.transcoded === true) return true;
+    readonly property bool isTranscoded: root.transcoded(root.cur)
+    readonly property string techBadgeText: root.badgeOf(root.cur)
+    function transcoded(track: var): bool {
+        const kind = MusicSources.sourceKindOf(track?.videoId || "");
+        if (kind === "online" || kind === "local") return false;
+        if (track?.transcoded === true) return true;
         const q = String(MusicSources.settings?.quality || "original");
         return q !== "original" && q !== "";
     }
-    readonly property string techBadgeText: {
-        if (!root.isSourceTrack) return "";
-        if (root.isTranscoded) {
+    function badgeOf(track: var): string {
+        if (!track || MusicSources.sourceKindOf(track.videoId || "") === "online") return "";
+        if (root.transcoded(track)) {
             const q = String(MusicSources.settings?.quality || "").trim();
-            const rawBr = String(root.cur?.transcodedBitrate || (q !== "original" ? q : "")).trim();
+            const rawBr = String(track?.transcodedBitrate || (q !== "original" ? q : "")).trim();
             const br = rawBr.replace(/\s*kbps$/i, "");
             return br && Number(br) > 0 ? Translation.tr("Converted · %1 kbps").arg(br) : Translation.tr("Converted");
         }
-        const fmt = String(root.cur?.format || "").trim();
+        const fmt = String(track?.format || "").trim();
         const parts = [];
         let existingLower = "";
         if (fmt.length > 0) {
@@ -82,12 +86,12 @@ Rectangle {
             }
             existingLower = parts.join(" · ").toLowerCase();
         }
-        const bits = Number(root.cur?.bitDepth || 0);
+        const bits = Number(track?.bitDepth || 0);
         if (bits > 0 && !new RegExp(`\\b${bits}\\s*-?\\s*bit`, "i").test(existingLower)) {
             parts.push(Translation.tr("%1 bits").arg(bits));
         }
-        const sr = Number(root.cur?.sampleRate || 0);
-        const br = Number(root.cur?.bitrate || 0);
+        const sr = Number(track?.sampleRate || 0);
+        const br = Number(track?.bitrate || 0);
         if (sr > 0 && !/\b\d+(?:\.\d+)?\s*k?hz\b/i.test(existingLower)) {
             const khz = sr >= 1000 ? (sr / 1000) : sr;
             parts.push(`${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`);
@@ -96,6 +100,41 @@ Rectangle {
         }
         return parts.join(" · ");
     }
+    // ── From one song to the next ───────────────────────────────────────────
+    // Every design but relief, which has its own with the ink of both covers.
+    readonly property NowPlayingTurn turn: songTurn
+    readonly property NowPlayingClock clock: smooth
+    NowPlayingTurn {
+        id: songTurn
+        np: root
+        first: NowPlayingSong {}
+        second: NowPlayingSong {}
+        shown: root.open && MusicPlayer.windowVisible && !root.reliefStyle
+        playedMs: smooth.active ? smooth.ms : MusicPlayer.positionMs
+    }
+    // The big seek surfaces glide between the player's ticks.
+    NowPlayingClock {
+        id: smooth
+        active: root.open && (root.marqueeStyle || root.curtainStyle)
+    }
+    Binding {
+        target: MusicStyle
+        property: "leadCover"
+        value: root.open && !root.reliefStyle && songTurn.turning ? songTurn.lead.coverUrl : ""
+    }
+    Component.onDestruction: MusicStyle.leadCover = ""
+    // Where in this song the next one is mixed in, 0…1, or -1.
+    readonly property bool mixAhead: MusicMix.playback.active && !MusicMix.playback.nextMixBypass && MusicPlayer.durationMs > 0
+        && MusicMix.playback.nextMixStartMs >= 0 && MusicMix.playback.nextMixStartMs < MusicPlayer.durationMs - 100
+    readonly property real mixStart: mixAhead ? MusicMix.playback.nextMixStartMs / MusicPlayer.durationMs : -1
+    readonly property real mixEnd: !mixAhead ? -1 : MusicMix.playback.nextMixDurationMs <= 0 ? 1
+        : Math.min(1, (MusicMix.playback.nextMixStartMs + MusicMix.playback.nextMixDurationMs) / MusicPlayer.durationMs)
+    // Album and, for local and server songs, the file.
+    function captionOf(track: var): string {
+        const album = String(track?.albumName || (typeof track?.album === "string" ? track.album : "") || "").trim();
+        return [album !== track?.title ? album : "", root.badgeOf(track)].filter(Boolean).join(" · ");
+    }
+
     // Latched in handlers, as a plain object (see refreshNext).
     property var nextTrack: null
     function refreshNext(): void {
@@ -105,11 +144,7 @@ Rectangle {
             return;
         }
         // A plain copy: reading unknown roles on the model object loops the readers.
-        const row = MusicPlayer.queue.get(i);
-        root.nextTrack = {
-            videoId: row.videoId, title: row.title, coverUrl: row.coverUrl,
-            artistNames: row.artistNames, artistIds: row.artistIds, artistsText: row.artistsText
-        };
+        root.nextTrack = QueueLogic.copyRow(MusicPlayer.queue.get(i));
     }
     Connections {
         target: MusicPlayer
@@ -227,6 +262,7 @@ Rectangle {
     function consumeQueuePanelRequest(): void {
         if (!MusicStore.queuePanelPending || !root.open) return;
         MusicStore.queuePanelPending = false;
+        MusicMix.playback.npDeskOpen = false;
         MusicStore.nowPlayingTab = "queue";
         if (root.panelOverlay) root.overlayOpen = true;
     }
@@ -314,7 +350,7 @@ Rectangle {
             height: root.height
             visible: root.coverStyle && opacity > 0
             opacity: root.contentProgress
-            coverUrl: root.coverStyle ? (root.cur?.coverUrl || "") : ""
+            turn: root.coverStyle ? root.turn : null
             surface: root.npPal.surface
             pageHeight: height + root.headerInset
             offsetY: root.headerInset
@@ -350,18 +386,27 @@ Rectangle {
                 }
             ]
 
+    // Behind the desk, the colour of the page it pushed aside.
+    Rectangle {
+        anchors.fill: parent
+        visible: root.fullPage && root.deskSpace > 0
+        color: root.marqueeStyle ? MusicStyle.marqueeBg : root.reliefStyle ? MusicStyle.reliefBase : Qt.alpha(MusicStyle.colBackground, 1)
+    }
     Loader {
         anchors.fill: parent
+        anchors.rightMargin: root.deskSpace
         active: root.marqueeStyle
         sourceComponent: NowPlayingMarquee { np: root }
     }
     Loader {
         anchors.fill: parent
+        anchors.rightMargin: root.deskSpace
         active: root.curtainStyle
         sourceComponent: NowPlayingCurtain { np: root }
     }
     Loader {
         anchors.fill: parent
+        anchors.rightMargin: root.deskSpace
         active: root.reliefStyle
         sourceComponent: NowPlayingRelief { np: root }
     }
@@ -370,6 +415,7 @@ Rectangle {
         visible: !root.fullPage
         anchors.fill: parent
         anchors.margins: MusicStyle.windowPadding
+        anchors.rightMargin: MusicStyle.windowPadding + root.deskSpace
         anchors.bottomMargin: MusicStyle.windowPadding + (root.sheetMode ? sheetTabs.height + MusicStyle.gapLarge : 0)
         spacing: MusicStyle.npColumnGap
 
@@ -393,6 +439,222 @@ Rectangle {
             sourceComponent: NowPlayingCoverStage {
                 np: root
                 pal: root.npPal
+            }
+        }
+
+        // Classic: a cover and a name for each of the two songs. In a mix the covers share the
+        // square, one corner each, and the names stand one over the other.
+        component Art: NowPlayingTurnItem {
+            id: artItem
+            turn: songTurn
+            width: stage.artSize
+            height: stage.artSize
+            travel: stage.artSize * 0.26
+            shrink: 0.3
+            pairX: (coming ? 1 : -1) * stage.artSize * 0.18
+            pairY: pairX
+            pairScale: 0.62
+            sway: 0.07
+            MusicCover {
+                size: stage.artSize
+                decodeSize: MusicStyle.npArtWidth
+                shape: MusicStyle.npArtShapes[root.shapeIndex % MusicStyle.npArtShapes.length]
+                url: artItem.song.coverUrl
+                fadeIn: true
+                // The outline turns once per 60 s; paused keeps the angle. A click morphs to the next shape.
+                // Hidden under another style it must not turn: it would redraw the window every frame.
+                spinning: root.open && visible && MusicStyle.animate && hasImage
+                spinPaused: !MusicPlayer.isPlaying
+                Accessible.role: Accessible.Button
+                Accessible.name: Translation.tr("Change cover shape")
+                TapHandler { onTapped: root.shapeIndex++ }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+            }
+        }
+
+        component Name: NowPlayingTurnItem {
+            id: name
+            turn: songTurn
+            readonly property bool reach: root.sameSource && !coming
+            readonly property string album: String(song.track?.albumName || (typeof song.track?.album === "string" ? song.track.album : "") || "")
+            width: names.width
+            height: nameCol.height
+            travel: 130
+            strip: false
+            pairY: coming ? names.from.height * names.pairScale + names.pairGap : 0
+            pairScale: names.pairScale
+            transformOrigin: Item.TopLeft
+            Column {
+                id: nameCol
+                width: parent.width
+                spacing: MusicStyle.gapSmall
+            Flow {
+                width: parent.width
+                visible: npAlbumText.visible || techBadge.visible
+                spacing: MusicStyle.gapSmall
+                MusicText {
+                    id: npAlbumText
+                    readonly property bool linkEnabled: name.reach && text.length > 0
+                    readonly property bool linkActive: linkEnabled && (npAlbumMouse.containsMouse || npAlbumMouse.pressed || activeFocus)
+                    visible: text.length > 0
+                    text: name.album
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, parent.width)
+                    color: linkActive ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                    opacity: linkEnabled && npAlbumMouse.pressed ? 0.72 : 1.0
+                    font.pixelSize: MusicStyle.heroCaptionSize
+                    font.weight: MusicStyle.textCaptionWeight
+                    font.letterSpacing: MusicStyle.heroCaptionTracking
+                    font.capitalization: Font.AllUppercase
+                    activeFocusOnTab: linkEnabled
+                    Accessible.role: linkEnabled ? Accessible.Link : Accessible.StaticText
+                    Accessible.name: text
+                    Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(name.album, name.song.track?.albumId || "")
+                    Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(name.album, name.song.track?.albumId || "")
+                    Behavior on color {
+                        enabled: MusicStyle.animate
+                        ColorAnimation { duration: MusicStyle.motionFast.duration }
+                    }
+                    Behavior on opacity {
+                        enabled: MusicStyle.animate
+                        NumberAnimation { duration: MusicStyle.motionFast.duration }
+                    }
+                    MusicLinkUnderline {
+                        id: npAlbumUnderline
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        active: npAlbumText.linkActive
+                        activeOpacity: 0.85
+                        lineWidth: Math.min(npAlbumText.width, npAlbumText.contentWidth > 0 ? npAlbumText.contentWidth : npAlbumText.width)
+                        thickness: 1.5
+                        color: npAlbumText.color
+                    }
+                    MusicFocusRing {
+                        target: npAlbumText
+                        radiusValue: MusicStyle.radiusTiny
+                    }
+                    MouseArea {
+                        id: npAlbumMouse
+                        width: Math.min(parent.width, npAlbumText.implicitWidth)
+                        height: parent.height
+                        enabled: name.reach && npAlbumText.text.length > 0
+                        acceptedButtons: Qt.LeftButton
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: MusicNav.openAlbum(name.album, name.song.track?.albumId || "")
+                    }
+                }
+                // Technical detail badge (Local & Server only, per Seletor rules).
+                Rectangle {
+                    id: techBadge
+                    visible: techBadgeLabel.text.length > 0
+                    implicitHeight: MusicStyle.badgeHeight
+                    implicitWidth: techBadgeLabel.implicitWidth + MusicStyle.badgePadX * 2
+                    radius: MusicStyle.pill(implicitHeight)
+                    color: root.transcoded(name.song.track) ? MusicStyle.colTertiaryContainer : MusicStyle.colSecondaryContainer
+                    MusicText {
+                        id: techBadgeLabel
+                        anchors.centerIn: parent
+                        text: root.badgeOf(name.song.track)
+                        font.family: MusicStyle.fontMain
+                        font.pixelSize: MusicStyle.badgeTextSize
+                        font.weight: Font.Bold
+                        color: root.transcoded(name.song.track) ? MusicStyle.colOnTertiaryContainer : MusicStyle.colOnSecondaryContainer
+                    }
+                }
+            }
+            // Title fit: the largest size at which the title wraps on whole words into at
+            // most npTitleLines lines. A hidden probe runs Qt's Fit in that box (Fit
+            // measures the variable axes, TextMetrics does not); the visible title takes the
+            // probe's size and keeps its natural height, so short titles stay one big line.
+            MusicText {
+                id: npTitle
+                readonly property int maxSize: root.wide ? MusicStyle.npTitleWide : MusicStyle.npTitleCompact
+                width: parent.width
+                text: name.song.track?.title || (name.coming ? "" : Translation.tr("Nothing playing"))
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                maximumLineCount: MusicStyle.npTitleLines
+                elide: Text.ElideRight
+                axes: MusicStyle.axesNowPlaying
+                color: MusicStyle.colPrimary
+                font.pixelSize: titleFit.fontInfo.pixelSize > 0 ? titleFit.fontInfo.pixelSize : maxSize
+                lineHeightMode: Text.ProportionalHeight
+                lineHeight: MusicStyle.npTitleLineRatio
+
+                MusicText {
+                    id: titleFit
+                    visible: false
+                    width: npTitle.width
+                    height: Math.ceil(npTitle.maxSize * MusicStyle.npTitleLineRatio * MusicStyle.npTitleLines)
+                    text: npTitle.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: Math.round(npTitle.maxSize * MusicStyle.npTitleMinFit)
+                    axes: MusicStyle.axesNowPlaying
+                    font.pixelSize: npTitle.maxSize
+                    lineHeightMode: Text.ProportionalHeight
+                    lineHeight: MusicStyle.npTitleLineRatio
+                }
+            }
+            Flow {
+                width: parent.width
+                spacing: MusicStyle.gap
+                Repeater {
+                    model: MusicNav.artistsOf(name.song.track)
+                    MusicText {
+                        id: npArtistText
+                        required property var modelData
+                        readonly property bool linkActive: name.reach && (artistMouse.containsMouse || artistMouse.pressed || activeFocus)
+                        text: modelData.name
+                        color: MusicStyle.colPrimary
+                        opacity: name.reach && artistMouse.pressed ? 0.72 : 1.0
+                        font.pixelSize: MusicStyle.npArtistsSize
+                        font.weight: MusicStyle.textSectionWeight
+                        font.letterSpacing: MusicStyle.npArtistsTracking
+                        font.capitalization: Font.AllUppercase
+                        activeFocusOnTab: name.reach
+                        Accessible.role: name.reach ? Accessible.Link : Accessible.StaticText
+                        Accessible.name: modelData.name
+                        Keys.onReturnPressed: if (name.reach) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
+                        Keys.onSpacePressed: if (name.reach) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        MusicLinkUnderline {
+                            id: npArtistUnderline
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            active: npArtistText.linkActive
+                            activeOpacity: 0.85
+                            lineWidth: Math.min(npArtistText.width, npArtistText.contentWidth > 0 ? npArtistText.contentWidth : npArtistText.width)
+                            thickness: 1.5
+                            color: npArtistText.color
+                        }
+                        MusicFocusRing {
+                            target: npArtistText
+                            radiusValue: MusicStyle.radiusTiny
+                        }
+                        MouseArea {
+                            id: artistMouse
+                            anchors.fill: parent
+                            enabled: name.reach
+                            acceptedButtons: Qt.LeftButton
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
+                        }
+                    }
+                }
+            }
             }
         }
 
@@ -425,21 +687,19 @@ Rectangle {
                 Layout.fillWidth: false
                 Layout.fillHeight: false
                 spacing: MusicStyle.gapLarge
-                MusicCover {
+                Item {
                     id: art
                     Layout.alignment: Qt.AlignHCenter
-                    size: stage.artSize
-                    decodeSize: MusicStyle.npArtWidth
-                    shape: MusicStyle.npArtShapes[root.shapeIndex % MusicStyle.npArtShapes.length]
-                    url: root.cur?.coverUrl || ""
-                    // The outline turns once per 60 s; paused keeps the angle. A click morphs to the next shape.
-                    // Hidden under another style it must not turn: it would redraw the window every frame.
-                    spinning: root.open && visible && MusicStyle.animate && hasImage
-                    spinPaused: !MusicPlayer.isPlaying
-                    Accessible.role: Accessible.Button
-                    Accessible.name: Translation.tr("Change cover shape")
-                    TapHandler { onTapped: root.shapeIndex++ }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    implicitWidth: stage.artSize
+                    implicitHeight: stage.artSize
+                    Art { id: artOne; song: songTurn.one }
+                    Art { id: artTwo; song: songTurn.two }
+                    NowPlayingMixPill {
+                        np: root
+                        turn: songTurn
+                        anchors.centerIn: parent
+                        room: parent.width / 2
+                    }
                 }
                 MusicSegmented {
                     id: npSeg
@@ -529,172 +789,20 @@ Rectangle {
                 Layout.fillHeight: false
                 Layout.alignment: Qt.AlignVCenter
                 spacing: MusicStyle.gapSmall
-                Flow {
+                Item {
+                    id: names
+                    // The controls below glide between the heights of the two names.
+                    readonly property real pairGap: MusicStyle.gapLarge
+                    readonly property real pairScale: 0.6
+                    readonly property NowPlayingTurnItem from: songTurn.flipped ? nameTwo : nameOne
+                    readonly property NowPlayingTurnItem to: songTurn.flipped ? nameOne : nameTwo
+                    readonly property real both: (from.height + to.height) * pairScale + pairGap
                     Layout.fillWidth: true
-                    visible: npAlbumText.visible || techBadge.visible
-                    spacing: MusicStyle.gapSmall
-                    MusicText {
-                        id: npAlbumText
-                        readonly property bool linkEnabled: root.sameSource && text.length > 0
-                        readonly property bool linkActive: linkEnabled && (npAlbumMouse.containsMouse || npAlbumMouse.pressed || activeFocus)
-                        visible: text.length > 0
-                        text: root.cur?.album || ""
-                        elide: Text.ElideRight
-                        width: Math.min(implicitWidth, parent.width)
-                        color: linkActive ? MusicStyle.colPrimary : MusicStyle.colSubtext
-                        opacity: linkEnabled && npAlbumMouse.pressed ? 0.72 : 1.0
-                        font.pixelSize: MusicStyle.heroCaptionSize
-                        font.weight: MusicStyle.textCaptionWeight
-                        font.letterSpacing: MusicStyle.heroCaptionTracking
-                        font.capitalization: Font.AllUppercase
-                        activeFocusOnTab: linkEnabled
-                        Accessible.role: linkEnabled ? Accessible.Link : Accessible.StaticText
-                        Accessible.name: text
-                        Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
-                        Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
-                        Behavior on color {
-                            enabled: MusicStyle.animate
-                            ColorAnimation { duration: MusicStyle.motionFast.duration }
-                        }
-                        Behavior on opacity {
-                            enabled: MusicStyle.animate
-                            NumberAnimation { duration: MusicStyle.motionFast.duration }
-                        }
-                        MusicLinkUnderline {
-                            id: npAlbumUnderline
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            active: npAlbumText.linkActive
-                            activeOpacity: 0.85
-                            lineWidth: Math.min(npAlbumText.width, npAlbumText.contentWidth > 0 ? npAlbumText.contentWidth : npAlbumText.width)
-                            thickness: 1.5
-                            color: npAlbumText.color
-                        }
-                        MusicFocusRing {
-                            target: npAlbumText
-                            radiusValue: MusicStyle.radiusTiny
-                        }
-                        MouseArea {
-                            id: npAlbumMouse
-                            width: Math.min(parent.width, npAlbumText.implicitWidth)
-                            height: parent.height
-                            enabled: root.sameSource && npAlbumText.text.length > 0
-                            acceptedButtons: Qt.LeftButton
-                            hoverEnabled: true
-                            preventStealing: true
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
-                        }
-                    }
-                    // Technical detail badge (Local & Server only, per Seletor rules).
-                    Rectangle {
-                        id: techBadge
-                        visible: root.isSourceTrack && root.techBadgeText.length > 0
-                        implicitHeight: MusicStyle.badgeHeight
-                        implicitWidth: techBadgeLabel.implicitWidth + MusicStyle.badgePadX * 2
-                        radius: MusicStyle.pill(implicitHeight)
-                        color: root.isTranscoded ? MusicStyle.colTertiaryContainer : MusicStyle.colSecondaryContainer
-                        MusicText {
-                            id: techBadgeLabel
-                            anchors.centerIn: parent
-                            text: root.techBadgeText
-                            font.family: MusicStyle.fontMain
-                            font.pixelSize: MusicStyle.badgeTextSize
-                            font.weight: Font.Bold
-                            color: root.isTranscoded ? MusicStyle.colOnTertiaryContainer : MusicStyle.colOnSecondaryContainer
-                        }
-                    }
-                }
-                // Title fit: the largest size at which the title wraps on whole words into at
-                // most npTitleLines lines. A hidden probe runs Qt's Fit in that box (Fit
-                // measures the variable axes, TextMetrics does not); the visible title takes the
-                // probe's size and keeps its natural height, so short titles stay one big line.
-                MusicText {
-                    id: npTitle
-                    readonly property int maxSize: root.wide ? MusicStyle.npTitleWide : MusicStyle.npTitleCompact
-                    Layout.fillWidth: true
-                    text: root.cur?.title || Translation.tr("Nothing playing")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: MusicStyle.npTitleLines
-                    elide: Text.ElideRight
-                    axes: MusicStyle.axesNowPlaying
-                    color: MusicStyle.colPrimary
-                    font.pixelSize: titleFit.fontInfo.pixelSize > 0 ? titleFit.fontInfo.pixelSize : maxSize
-                    lineHeightMode: Text.ProportionalHeight
-                    lineHeight: MusicStyle.npTitleLineRatio
-
-                    MusicText {
-                        id: titleFit
-                        visible: false
-                        width: npTitle.width
-                        height: Math.ceil(npTitle.maxSize * MusicStyle.npTitleLineRatio * MusicStyle.npTitleLines)
-                        text: npTitle.text
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                        fontSizeMode: Text.Fit
-                        minimumPixelSize: Math.round(npTitle.maxSize * MusicStyle.npTitleMinFit)
-                        axes: MusicStyle.axesNowPlaying
-                        font.pixelSize: npTitle.maxSize
-                        lineHeightMode: Text.ProportionalHeight
-                        lineHeight: MusicStyle.npTitleLineRatio
-                    }
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gap
-                    Repeater {
-                        model: MusicNav.artistsOf(root.cur)
-                        MusicText {
-                            id: npArtistText
-                            required property var modelData
-                            readonly property bool linkActive: root.sameSource && (artistMouse.containsMouse || artistMouse.pressed || activeFocus)
-                            text: modelData.name
-                            color: MusicStyle.colPrimary
-                            opacity: root.sameSource && artistMouse.pressed ? 0.72 : 1.0
-                            font.pixelSize: MusicStyle.npArtistsSize
-                            font.weight: MusicStyle.textSectionWeight
-                            font.letterSpacing: MusicStyle.npArtistsTracking
-                            font.capitalization: Font.AllUppercase
-                            activeFocusOnTab: root.sameSource
-                            Accessible.role: root.sameSource ? Accessible.Link : Accessible.StaticText
-                            Accessible.name: modelData.name
-                            Keys.onReturnPressed: if (root.sameSource) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
-                            Keys.onSpacePressed: if (root.sameSource) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
-                            Behavior on color {
-                                enabled: MusicStyle.animate
-                                ColorAnimation { duration: MusicStyle.motionFast.duration }
-                            }
-                            Behavior on opacity {
-                                enabled: MusicStyle.animate
-                                NumberAnimation { duration: MusicStyle.motionFast.duration }
-                            }
-                            MusicLinkUnderline {
-                                id: npArtistUnderline
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                active: npArtistText.linkActive
-                                activeOpacity: 0.85
-                                lineWidth: Math.min(npArtistText.width, npArtistText.contentWidth > 0 ? npArtistText.contentWidth : npArtistText.width)
-                                thickness: 1.5
-                                color: npArtistText.color
-                            }
-                            MusicFocusRing {
-                                target: npArtistText
-                                radiusValue: MusicStyle.radiusTiny
-                            }
-                            MouseArea {
-                                id: artistMouse
-                                anchors.fill: parent
-                                enabled: root.sameSource
-                                acceptedButtons: Qt.LeftButton
-                                hoverEnabled: true
-                                preventStealing: true
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
-                            }
-                        }
-                    }
+                    Layout.preferredHeight: !songTurn.turning ? from.height
+                        : songTurn.paired ? from.height + (both - from.height) * songTurn.ease(0.02, 0.26) + (to.height - both) * songTurn.ease(0.72, 0.96)
+                        : from.height + (to.height - from.height) * songTurn.ease(0.05, 0.95)
+                    Name { id: nameOne; song: songTurn.one }
+                    Name { id: nameTwo; song: songTurn.two }
                 }
                 MusicButton {
                     id: npOpenSourceBtn
@@ -846,8 +954,11 @@ Rectangle {
                         MusicSeekBar {
                             Layout.fillWidth: true
                             Layout.preferredHeight: MusicStyle.npSeekHeight
-                            positionMs: MusicPlayer.positionMs
+                            positionMs: songTurn.ratio * MusicPlayer.durationMs
+                            gliding: songTurn.turning
                             durationMs: MusicPlayer.durationMs
+                            mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+                            mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
                             playing: MusicPlayer.isPlaying
                             onSeeked: ms => MusicPlayer.seek(ms)
                         }
@@ -958,6 +1069,17 @@ Rectangle {
                         iconPx: MusicStyle.npActionIcon
                         onClicked: root.showTab(root.shownTab === "related" ? "related" : "queue")
                     }
+                    Item { Layout.fillWidth: true; visible: root.deskTab.length > 0 }
+                    MusicIconButton {
+                        visible: root.deskTab.length > 0
+                        symbol: root.deskEntry.symbol
+                        label: MusicMix.playback.active ? Translation.tr("Live desk") : root.deskEntry.label
+                        kind: root.deskOpen ? "filled" : "text-neutral"
+                        customIconColor: root.deskOpen ? "transparent" : MusicStyle.colPrimary
+                        size: MusicStyle.npToolbarButton
+                        iconPx: MusicStyle.npActionIcon
+                        onClicked: root.showTab(root.deskEntry.id)
+                    }
                     Item { Layout.fillWidth: true; visible: !root.sheetMode }
                     MusicIconButton {
                         id: npMore
@@ -981,6 +1103,7 @@ Rectangle {
             Layout.leftMargin: -MusicStyle.npColumnGap * (1 - root.panelReveal)
             Layout.fillWidth: false
             Layout.fillHeight: true
+            clip: root.deskReveal > 0
             visible: root.panelReveal > 0
             enabled: root.inlinePanel
             Loader {
@@ -1045,11 +1168,46 @@ Rectangle {
 
     Keys.onEscapePressed: {
         if (overlayOpen) overlayOpen = false;
+        else if (deskOpen && deskCovers) MusicMix.playback.npDeskOpen = false;
         else if (fullPage && MusicStore.nowPlayingTab !== "") MusicStore.nowPlayingTab = "";
         else MusicStore.nowPlayingOpen = false;
     }
 
+    // The live desk is one more tab while the mixer plays. Before that, the same place turns
+    // Mix on for whatever is playing.
+    readonly property var deskEntry: MusicMix.playback.active
+        ? { id: "desk", label: Translation.tr("Desk"), symbol: "instant_mix" }
+        : { id: "mix", label: Translation.tr("Mix"), symbol: MusicMix.playback.preparing ? "hourglass_top" : "join_inner" }
+    readonly property var deskTab: MusicMix.playback.active || (MusicMix.enabled && MusicPlayer.hasTrack && !MusicPlayer.current?.isEpisode)
+        ? [root.deskEntry] : []
+    readonly property bool deskOpen: MusicMix.playback.npDeskOpen && MusicMix.playback.active
+    // Same animated reveal as the queue side panel so the stage makes room smoothly and
+    // switching between Queue/Lyrics/Related and Live Desk cross-slides without snapping.
+    // In a small window it overlays on top with a scrim.
+    readonly property int deskWidth: 372
+    readonly property bool deskCovers: root.width < 900
+    readonly property bool deskInline: root.deskOpen && !root.deskCovers && !mixOverlay.showMixQueue && !mixOverlay.showMixLyrics
+    property real deskReveal: root.deskInline ? 1 : 0
+    Behavior on deskReveal {
+        enabled: MusicStyle.animate && root.open && root.progress >= 1 && !root.deskCovers
+        NumberAnimation {
+            duration: MusicStyle.panelDuration
+            easing.type: MusicStyle.motionResize.type
+            easing.bezierCurve: MusicStyle.motionResize.bezierCurve
+        }
+    }
+    readonly property real deskSpace: (root.deskWidth + MusicStyle.windowPadding) * root.deskReveal
     function showTab(t) {
+        if (t === "mix") { MusicPlayer.toggleQueueMix(); return; }
+        if (t === "desk") {
+            MusicMix.playback.npDeskOpen = !root.deskOpen;
+            if (root.deskOpen) {
+                overlayOpen = false;
+                MusicStore.nowPlayingTab = "";
+            }
+            return;
+        }
+        MusicMix.playback.npDeskOpen = false;
         if (panelOverlay) {
             if (overlayOpen && MusicStore.nowPlayingTab === t) overlayOpen = false;
             else {
@@ -1171,7 +1329,7 @@ Rectangle {
                     y: -pad
                     width: panelRect.width + pad * 2
                     height: panelRect.height + pad * 2
-                    coverUrl: backdrop.coverUrl
+                    turn: backdrop.turn
                     surface: root.npPal.surface
                     pageWidth: backdrop.width
                     pageHeight: backdrop.pageHeight
@@ -1321,4 +1479,13 @@ Rectangle {
     } }
     Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme; cleanStyle: root.cleanStyle; fadeColor: root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1 } }
     Component { id: relatedTab; NowPlayingRelated { scheme: root.panelScheme } }
+
+    // The desk, and the full-page queue and lyrics while the mixer plays.
+    readonly property string mixPreset: mixOverlay.presetName
+    NowPlayingMixOverlay {
+        id: mixOverlay
+        anchors.fill: parent
+        z: 50
+        np: root
+    }
 }

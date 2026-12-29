@@ -11,6 +11,14 @@ singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
 singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
+singleton MusicMix 1.0 MusicMix.qml
+singleton MixNames 1.0 mix/MixNames.qml
+MixAnalysis 1.0 mix/MixAnalysis.qml
+MixBackend 1.0 mix/MixBackend.qml
+MixEditorSession 1.0 mix/MixEditorSession.qml
+MixFiles 1.0 mix/MixFiles.qml
+MixPlayback 1.0 mix/MixPlayback.qml
+MixPreview 1.0 mix/MixPreview.qml
 singleton MusicDownloads 1.0 MusicDownloads.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicFamiliar 1.0 MusicFamiliar.qml
@@ -103,6 +111,7 @@ MusicGrid 1.0 blocks/MusicGrid.qml
 MusicEpisodeRow 1.0 blocks/MusicEpisodeRow.qml
 MusicCoverComposite 1.0 media/MusicCoverComposite.qml
 MusicPage 1.0 pages/MusicPage.qml
+MixCollectionPage 1.0 pages/MixCollectionPage.qml
 ExplorePage 1.0 pages/ExplorePage.qml
 MusicMoodGrid 1.0 blocks/MusicMoodGrid.qml
 MusicEpisodeGrid 1.0 blocks/MusicEpisodeGrid.qml
@@ -166,6 +175,9 @@ NowPlayingRelief 1.0 nowplaying/NowPlayingRelief.qml
 NowPlayingRelatedMusic 1.0 nowplaying/NowPlayingRelatedMusic.qml
 NowPlayingQueueLength 1.0 nowplaying/NowPlayingQueueLength.qml
 ReliefMap 1.0 nowplaying/ReliefMap.qml
+ReliefCover 1.0 nowplaying/ReliefCover.qml
+ReliefSong 1.0 nowplaying/ReliefSong.qml
+ReliefTurn 1.0 nowplaying/ReliefTurn.qml
 ReliefGlass 1.0 nowplaying/ReliefGlass.qml
 ReliefButton 1.0 nowplaying/ReliefButton.qml
 ReliefFade 1.0 nowplaying/ReliefFade.qml
@@ -228,3 +240,64 @@ HomeArtistCard 1.0 blocks/HomeArtistCard.qml
 HomeScenePhoto 1.0 blocks/HomeScenePhoto.qml
 HomeGenreBand 1.0 blocks/HomeGenreBand.qml
 HomeFeedBlock 1.0 blocks/HomeFeedBlock.qml
+MusicMixEditor 1.0 overlays/MusicMixEditor.qml
+MixDesk 1.0 mix/desk/MixDesk.qml
+MixDeskHeader 1.0 mix/desk/MixDeskHeader.qml
+MixDeskStyleStrip 1.0 mix/desk/MixDeskStyleStrip.qml
+MixDeskEq 1.0 mix/desk/MixDeskEq.qml
+MixDeskSliders 1.0 mix/desk/MixDeskSliders.qml
+MixDeskFxPads 1.0 mix/desk/MixDeskFxPads.qml
+MixDeskCrossfader 1.0 mix/desk/MixDeskCrossfader.qml
+MixDeskVuBars 1.0 mix/desk/MixDeskVuBars.qml
+MixBarOverlay 1.0 mix/desk/MixBarOverlay.qml
+MixPillButton 1.0 mix/desk/MixPillButton.qml
+MixOrganizePage 1.0 mix/organize/MixOrganizePage.qml
+MixOrganizeOptions 1.0 mix/organize/MixOrganizeOptions.qml
+MixOrganizeStats 1.0 mix/organize/MixOrganizeStats.qml
+MixOrganizeGraph 1.0 mix/organize/MixOrganizeGraph.qml
+MixProjectSheet 1.0 sheets/MixProjectSheet.qml
+MixSeam 1.0 mix/ui/MixSeam.qml
+MixSplit 1.0 mix/ui/MixSplit.qml
+MixSegment 1.0 mix/ui/MixSegment.qml
+MixStepper 1.0 mix/ui/MixStepper.qml
+MixSwitch 1.0 mix/ui/MixSwitch.qml
+MixPopover 1.0 mix/ui/MixPopover.qml
+MixBpmCard 1.0 mix/ui/MixBpmCard.qml
+MixWave 1.0 mix/ui/MixWave.qml
+MixScope 1.0 mix/ui/MixScope.qml
+MixPlaylistPill 1.0 mix/playlist/MixPlaylistPill.qml
+MixSetRhythm 1.0 mix/playlist/MixSetRhythm.qml
+MixHeroTitle 1.0 mix/playlist/MixHeroTitle.qml
+MixToolbar 1.0 mix/playlist/MixToolbar.qml
+MixDepsCard 1.0 mix/playlist/MixDepsCard.qml
+MixStatusBanners 1.0 mix/playlist/MixStatusBanners.qml
+MixTransitionRow 1.0 mix/playlist/MixTransitionRow.qml
+MixTransitionPopover 1.0 mix/playlist/MixTransitionPopover.qml
+MixEditorController 1.0 mix/editor/MixEditorController.qml
+MixEditorHeader 1.0 mix/editor/MixEditorHeader.qml
+MixEditorDeckCard 1.0 mix/editor/MixEditorDeckCard.qml
+MixEditorHelpCard 1.0 mix/editor/MixEditorHelpCard.qml
+MixEditorWaveLayer 1.0 mix/editor/MixEditorWaveLayer.qml
+MixEditorCurveLayer 1.0 mix/editor/MixEditorCurveLayer.qml
+MixEditorCurvesBehind 1.0 mix/editor/MixEditorCurvesBehind.qml
+MixEditorKickLayer 1.0 mix/editor/MixEditorKickLayer.qml
+MixEditorStage 1.0 mix/editor/MixEditorStage.qml
+MixEditorTools 1.0 mix/editor/panels/MixEditorTools.qml
+MixEditorPanel 1.0 mix/editor/panels/MixEditorPanel.qml
+MixEditorStyles 1.0 mix/editor/panels/MixEditorStyles.qml
+MixEditorWavesPanel 1.0 mix/editor/panels/MixEditorWavesPanel.qml
+MixEditorCurveLeft 1.0 mix/editor/panels/MixEditorCurveLeft.qml
+MixEditorCurveRight 1.0 mix/editor/panels/MixEditorCurveRight.qml
+MixEditorFxLeft 1.0 mix/editor/panels/MixEditorFxLeft.qml
+MixEditorMiniCurve 1.0 mix/editor/panels/MixEditorMiniCurve.qml
+NowPlayingMixChrome 1.0 nowplaying/NowPlayingMixChrome.qml
+NowPlayingMixTransitionRow 1.0 nowplaying/NowPlayingMixTransitionRow.qml
+NowPlayingMixSyncCard 1.0 nowplaying/NowPlayingMixSyncCard.qml
+NowPlayingMixDeskPanel 1.0 nowplaying/NowPlayingMixDeskPanel.qml
+NowPlayingMixQueue 1.0 nowplaying/NowPlayingMixQueue.qml
+NowPlayingMixLyrics 1.0 nowplaying/NowPlayingMixLyrics.qml
+NowPlayingMixOverlay 1.0 nowplaying/NowPlayingMixOverlay.qml
+NowPlayingMixPill 1.0 nowplaying/NowPlayingMixPill.qml
+NowPlayingTurn 1.0 nowplaying/NowPlayingTurn.qml
+NowPlayingTurnItem 1.0 nowplaying/NowPlayingTurnItem.qml
+NowPlayingSong 1.0 nowplaying/NowPlayingSong.qml

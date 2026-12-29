@@ -22,8 +22,15 @@ Singleton {
     readonly property var npStyles: ["classic", "cover", "clean", "marquee", "curtain", "relief"]
     // Styles that theme the app from the cover, and those that take the whole window (their
     // own head instead of the app's; they open on the player, not on the last tab).
-    readonly property bool npArtColors: ["cover", "marquee", "curtain"].includes(npStyle)
+    readonly property bool npArtColors: ["cover", "marquee", "curtain", "relief"].includes(npStyle)
     readonly property bool npFullPage: ["marquee", "curtain", "relief"].includes(npStyle)
+    property alias artColorScheme: prefs.artColorScheme
+    property alias artColorsNowPlayingOnly: prefs.artColorsNowPlayingOnly
+    readonly property var artColorSchemes: [
+        "scheme-fidelity", "scheme-content", "scheme-vibrant", "scheme-expressive",
+        "scheme-tonal-spot", "scheme-intense", "scheme-neutral", "scheme-monochrome",
+        "scheme-fruit-salad", "scheme-rainbow", "auto"
+    ]
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
     property int dockReserve: MusicStyle.contentBottomDock
@@ -31,6 +38,13 @@ Singleton {
     property alias volume: prefs.volume
     property alias muted: prefs.muted
     property alias autoplay: prefs.autoplay
+    property alias mixer: prefs.mixer                  // the mixer is optional, off until chosen
+    property alias mixAlways: prefs.mixAlways          // like shuffle: stays on for whatever plays
+    property alias mixOrder: prefs.mixOrder            // songs that fit each other go together
+    property alias mixKickMarks: prefs.mixKickMarks         // the editor marks where the kicks land
+    property alias mixCurvesBehind: prefs.mixCurvesBehind   // the editor shows the other tools' curves
+    property alias mixLyricsPage: prefs.mixLyricsPage  // lyrics get their own page while mixing
+    property alias mixTaste: prefs.mixTaste            // "smooth" | "club" | "wild"
     property alias normalize: prefs.normalize          // level the volume between tracks
     property alias miniCorner: prefs.miniCorner        // topLeft | topRight | bottomLeft | bottomRight
     property bool miniOpen: false
@@ -1742,11 +1756,20 @@ Singleton {
             property string homeStyle: "rail"
             property string dockStyle: "cover"
             property string npStyle: "classic"
+            property string artColorScheme: "scheme-fidelity"
+            property bool artColorsNowPlayingOnly: false
             property bool railCollapsed: false
             property real volume: 0.8
             property bool muted: false
             property bool autoplay: true
             property bool normalize: true
+            property bool mixer: false
+            property bool mixAlways: true
+            property bool mixOrder: true
+            property string mixTaste: "club"
+            property bool mixCurvesBehind: false
+            property bool mixKickMarks: true
+            property bool mixLyricsPage: true
             property real episodeSpeed: 1
             property string miniCorner: "bottomRight"
             property bool closeToTray: false
@@ -1766,6 +1789,8 @@ Singleton {
                 prefs.dockStyle = "cover";
             if (!root.npStyles.includes(prefs.npStyle))
                 prefs.npStyle = "classic";
+            if (!root.artColorSchemes.includes(prefs.artColorScheme))
+                prefs.artColorScheme = "scheme-fidelity";
             prefs.volume = Math.max(0, Math.min(1, prefs.volume));
             if (!["topLeft", "topRight", "bottomLeft", "bottomRight"].includes(prefs.miniCorner)) prefs.miniCorner = "bottomRight";
             prefs.episodeSpeed = Math.max(0.5, Math.min(3, prefs.episodeSpeed || 1));

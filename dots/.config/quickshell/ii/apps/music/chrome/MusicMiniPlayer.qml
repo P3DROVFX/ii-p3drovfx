@@ -98,6 +98,12 @@ PanelWindow {
                             font.pixelSize: MusicStyle.textSmallSize
                         }
                     }
+                    MixPillButton {
+                        showLabel: false
+                        btnHeight: MusicStyle.iconButtonSmall
+                        btnWidth: MusicStyle.iconButtonSmall
+                        iconSize: 18
+                    }
                     MusicIconButton {
                         symbol: "open_in_full"
                         label: Translation.tr("Open the app")
@@ -136,11 +142,27 @@ PanelWindow {
                         Layout.rightMargin: MusicStyle.gapSmall
                         positionMs: MusicPlayer.positionMs
                         durationMs: MusicPlayer.durationMs
+                        mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+                        mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
                         playing: MusicPlayer.isPlaying
                         onSeeked: ms => MusicPlayer.seek(ms)
                     }
                 }
             }
+        }
+
+        MixBarOverlay {
+            anchors.fill: parent
+            z: 5
+            curTrack: root.cur
+            cornerRadius: card.radius
+            showTransport: false
+            showArtists: false
+            showPercent: false
+            showExpand: false
+            coverSize: MusicStyle.miniCover
+            coverRadius: MusicStyle.miniRadius - MusicStyle.miniPad
+            onExpandRequested: MusicStore.miniOpen = false
         }
     }
 }

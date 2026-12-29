@@ -26,10 +26,22 @@ AbstractButton {
     property string badge: ""
     property string titleBadge: ""     // optional inline pill beside the title (e.g. No tags / Unsupported format)
     property string metaText: ""       // optional neutral non-clickable text shown in the album column
+    property bool mixMode: false       // when true, show prototype mix row layout (BPM chip, key, drag handle)
+    property string mixBpm: ""
+    property string mixCamelot: ""
+    property bool showDragHandle: false
     property string leadText: ""          // service rank; empty lead when numbered without it
     property bool useIndexNumber: true
     property string trend: ""             // up | down | new | same, only when the service says
+    property bool removable: false        // own playlist: its remove button, inside the card
+    property bool removeEnabled: true
+    signal removeRequested()
     signal activated()
+    signal bpmClicked(var trackItem, Item anchorItem)
+    signal moveRequested(int fromIndex, int toIndex)
+    signal reorderDragged(real dy)
+    signal reorderDropped()
+    property bool held: false             // being moved by its handle
 
     // Selection: Ctrl or the menu starts it, then plain clicks add and remove; Shift takes a range.
     property bool selectable: true
@@ -53,6 +65,10 @@ AbstractButton {
     readonly property bool remoteOffline: !root.isLocalCopy && root.serverOffline
     readonly property bool unavailable: item?.available === false || root.remoteOffline
     readonly property bool wideRow: root.width >= MusicStyle.trackAlbumMinWidth
+    readonly property bool mixShowKey: root.mixMode && root.width >= 620
+    readonly property bool mixShowBpm: root.mixMode && root.width >= 430
+    readonly property bool mixShowLike: root.mixMode && root.canLike && root.width >= 520
+    readonly property bool mixShowMore: root.mixMode && root.width >= 400
     readonly property bool liked: MusicStore.likeState(item) === "yes"
     readonly property bool canLike: !root.unavailable && !root.serverOffline && root.showLike && MusicStore.caps.like && !!root.item?.videoId
     // Hover/focus reveal: one progress drives the action slot's width.
@@ -67,9 +83,9 @@ AbstractButton {
         }
     }
 
-    implicitHeight: MusicStyle.listRowHeight
-    leftPadding: root.numbered ? 0 : (MusicStyle.listRowHeight - MusicStyle.listRowCover) / 2
-    rightPadding: MusicStyle.listRowPadRight
+    implicitHeight: root.mixMode ? 64 : MusicStyle.listRowHeight
+    leftPadding: root.mixMode ? 14 : (root.numbered ? 0 : (MusicStyle.listRowHeight - MusicStyle.listRowCover) / 2)
+    rightPadding: root.mixMode ? (root.mixShowMore ? 4 : 14) : MusicStyle.listRowPadRight
     hoverEnabled: true
     Accessible.name: {
         const parts = [];
@@ -95,6 +111,7 @@ AbstractButton {
     Keys.onMenuPressed: MusicStore.openMenu(menuContext, Object.assign({}, item, menuExtra || {}), more, 0, 0, itemIndex)
 
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.RightButton
         onTapped: point => {
             const p = root.mapToItem(null, point.position.x, point.position.y);
@@ -102,12 +119,14 @@ AbstractButton {
         }
     }
     PointHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.LeftButton
         onActiveChanged: if (active) root.pressModifiers = point.modifiers
     }
     // Sideways starts a drag; up and down keeps scrolling the list.
     DragHandler {
         enabled: root.selectable && !root.unavailable && !!root.item?.videoId
+            && !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         target: null
         yAxis.enabled: false
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -123,12 +142,22 @@ AbstractButton {
     }
 
     background: Rectangle {
-        radius: root.picked ? MusicStyle.listRowRadiusPicked : MusicStyle.listRowRadius
-        Behavior on radius {
-            enabled: MusicStyle.animate
-            NumberAnimation { duration: MusicStyle.motionFast.duration }
-        }
-        color: root.lit ? (root.down ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : rowHover.hovered ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colSecondaryContainer"))
+        readonly property real topRad: root.mixMode
+            ? (root.itemIndex === 0 ? MusicStyle.radiusLarge : MusicStyle.mixInnerRadius)
+            : (root.picked ? MusicStyle.listRowRadiusPicked : MusicStyle.listRowRadius)
+        readonly property real botRad: root.mixMode
+            ? (root.itemIndex === root.count - 1 ? MusicStyle.radiusLarge : MusicStyle.mixInnerRadius)
+            : (root.picked ? MusicStyle.listRowRadiusPicked : MusicStyle.listRowRadius)
+        topLeftRadius: topRad
+        topRightRadius: topRad
+        bottomLeftRadius: botRad
+        bottomRightRadius: botRad
+        Behavior on topLeftRadius { enabled: MusicStyle.animate; NumberAnimation { duration: MusicStyle.motionFast.duration } }
+        Behavior on topRightRadius { enabled: MusicStyle.animate; NumberAnimation { duration: MusicStyle.motionFast.duration } }
+        Behavior on bottomLeftRadius { enabled: MusicStyle.animate; NumberAnimation { duration: MusicStyle.motionFast.duration } }
+        Behavior on bottomRightRadius { enabled: MusicStyle.animate; NumberAnimation { duration: MusicStyle.motionFast.duration } }
+        color: root.held ? MusicStyle.sc(root.scheme, "colSurfaceHighest")
+            : root.lit ? (root.down ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : rowHover.hovered ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colSecondaryContainer"))
             : root.down ? MusicStyle.sc(root.scheme, "colLayer2Active")
             : rowHover.hovered || root.visualFocus ? MusicStyle.sc(root.scheme, "colLayer2Hover") : MusicStyle.sc(root.scheme, "colLayer2")
         Behavior on color {
@@ -137,12 +166,56 @@ AbstractButton {
         }
         MusicFocusRing {
             active: root.visualFocus
-            radiusValue: parent.radius
+            radiusValue: Math.max(parent.topRad, parent.botRad)
         }
     }
 
     contentItem: RowLayout {
-        spacing: MusicStyle.gap
+        spacing: root.mixMode ? 12 : MusicStyle.gap
+        // Drag handle for reordering Mix set order
+        Item {
+            id: dragHandle
+            visible: root.mixMode && root.showDragHandle
+            Layout.preferredWidth: 20
+            Layout.fillHeight: true
+            property real startY: 0
+            property bool dragging: false
+            MusicIcon {
+                anchors.centerIn: parent
+                symbol: "drag_indicator"
+                size: 20
+                color: MusicStyle.sc(root.scheme, "colSubtext")
+                opacity: dragHandle.dragging ? 1.0 : 0.72
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: dragHandle.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                preventStealing: true
+                onPressed: mouse => {
+                    dragHandle.startY = mapToItem(null, 0, mouse.y).y;
+                    dragHandle.dragging = true;
+                }
+                // The row moves under the pointer: measure on the window.
+                onPositionChanged: mouse => {
+                    if (dragHandle.dragging) root.reorderDragged(mapToItem(null, 0, mouse.y).y - dragHandle.startY);
+                }
+                onReleased: mouse => {
+                    if (!dragHandle.dragging) return;
+                    dragHandle.dragging = false;
+                    const dy = mapToItem(null, 0, mouse.y).y - dragHandle.startY;
+                    root.reorderDropped();
+                    const delta = Math.round(dy / MusicStyle.mixRowPitch);
+                    if (delta !== 0) {
+                        const targetIdx = Math.max(0, Math.min(root.count - 1, root.itemIndex + delta));
+                        if (targetIdx !== root.itemIndex) root.moveRequested(root.itemIndex, targetIdx);
+                    }
+                }
+                onCanceled: {
+                    dragHandle.dragging = false;
+                    root.reorderDropped();
+                }
+            }
+        }
         MusicShapeIcon {
             visible: root.selectable && MusicSelection.active
             Layout.leftMargin: root.numbered ? MusicStyle.gap : 0
@@ -156,16 +229,17 @@ AbstractButton {
         // Lead: the number, which gives way to play on hover and to the equalizer when playing.
         Item {
             visible: root.numbered
-            Layout.preferredWidth: MusicStyle.listLeadWidth
+            Layout.preferredWidth: root.mixMode ? 28 : MusicStyle.listLeadWidth
             Layout.fillHeight: true
             readonly property bool iconShown: root.current || root.engaged
             MusicText {
                 anchors.centerIn: parent
                 opacity: parent.iconShown ? 0 : 1
                 text: root.leadText || (root.useIndexNumber ? root.itemIndex + 1 : "")
-                axes: MusicStyle.axesNumber
-                color: MusicStyle.sc(root.scheme, "colPrimary")
-                font.pixelSize: MusicStyle.listNumberSize
+                axes: root.mixMode ? MusicStyle.axesMixText : MusicStyle.axesNumber
+                color: root.mixMode ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary")
+                font.pixelSize: root.mixMode ? 15 : MusicStyle.listNumberSize
+                font.weight: root.mixMode ? 600 : Font.Bold
                 font.features: MusicStyle.tabular
                 Behavior on opacity {
                     enabled: MusicStyle.animate
@@ -176,8 +250,10 @@ AbstractButton {
                 anchors.centerIn: parent
                 opacity: parent.iconShown ? 1 : 0
                 symbol: root.remoteOffline ? "cloud_off" : root.unavailable ? "block" : root.current ? (MusicPlayer.isPlaying ? (root.engaged ? "pause" : "graphic_eq") : "play_arrow") : "play_arrow"
-                size: MusicStyle.iconMedium
-                color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary")
+                filled: root.mixMode ? (root.current && !MusicPlayer.isPlaying || root.engaged) : true
+                size: root.mixMode ? 22 : MusicStyle.iconMedium
+                color: root.mixMode && root.current ? MusicStyle.sc(root.scheme, "colPrimary")
+                    : (root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary"))
                 Behavior on opacity {
                     enabled: MusicStyle.animate
                     NumberAnimation { duration: MusicStyle.motionFast.duration }
@@ -187,10 +263,10 @@ AbstractButton {
         MusicCover {
             id: cover
             visible: root.showCover
-            size: MusicStyle.listRowCover
-            radius: MusicStyle.radiusSmall
+            size: root.mixMode ? 44 : MusicStyle.listRowCover
+            radius: root.mixMode ? MusicStyle.radiusSmall : MusicStyle.radiusSmall
             url: root.item?.thumbnail || root.item?.coverUrl || ""
-            shape: root.current ? "Cookie12Sided" : ""
+            shape: (!root.mixMode && root.current) ? "Cookie12Sided" : ""
             // Without a number the cover carries the play affordance.
             Rectangle {
                 anchors.fill: parent
@@ -214,7 +290,7 @@ AbstractButton {
             Layout.fillWidth: true
             Layout.preferredWidth: 0     // columns split by stretch only, so they line up
             Layout.horizontalStretchFactor: 14
-            Layout.leftMargin: root.numbered && !root.showCover ? 0 : MusicStyle.gapTiny
+            Layout.leftMargin: root.mixMode || (root.numbered && !root.showCover) ? 0 : MusicStyle.gapTiny
             spacing: MusicStyle.listTitleGap
             RowLayout {
                 Layout.fillWidth: true
@@ -225,11 +301,12 @@ AbstractButton {
                     text: root.item?.title || ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                    color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
+                    axes: (!root.mixMode && root.current) ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
+                    color: root.mixMode ? MusicStyle.sc(root.scheme, "colOnSurface")
+                        : (root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
                         : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext")
-                        : MusicStyle.sc(root.scheme, "colOnSurface")
-                    font.pixelSize: MusicStyle.listTitleSize
+                        : MusicStyle.sc(root.scheme, "colOnSurface"))
+                    font.pixelSize: root.mixMode ? 15 : MusicStyle.listTitleSize
                 }
                 MusicBadge {
                     visible: root.titleBadge.length > 0
@@ -253,15 +330,15 @@ AbstractButton {
                     Layout.fillWidth: true
                     artists: root.artistLinks
                     fallbackText: MusicStore.subtitle(root.item) || Translation.tr("Unknown artist")
-                    color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
+                    color: root.lit && !root.mixMode ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
                     hoverColor: MusicStyle.sc(root.scheme, "colPrimary")
                     pixelSize: MusicStyle.textSmallSize
-                    weight: MusicStyle.listSubtitleWeight
+                    weight: root.mixMode ? 450 : MusicStyle.listSubtitleWeight
                 }
             }
         }
         Item {
-            visible: (root.showAlbum || root.metaText.length > 0) && root.wideRow
+            visible: (root.showAlbum || root.metaText.length > 0) && root.wideRow && !root.mixMode
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             Layout.horizontalStretchFactor: 10
@@ -341,6 +418,59 @@ AbstractButton {
             visible: root.badge.length > 0 || (root.isLocalCopy && !root.unavailable)
             text: root.badge.length > 0 ? root.badge : Translation.tr("Local")
         }
+        // BPM chip + Camelot key text in Mix mode (matches MixPlaylist prototype)
+        RowLayout {
+            visible: root.mixMode && !root.unavailable
+            spacing: 12
+
+            AbstractButton {
+                id: bpmChip
+                visible: root.mixShowBpm
+                implicitWidth: root.mixBpm.length > 0 ? Math.max(88, bpmLbl.implicitWidth + 24) : 52
+                implicitHeight: 36
+                padding: 0
+                hoverEnabled: true
+                Accessible.name: root.mixBpm.length > 0
+                    ? Translation.tr("Fix BPM of %1").arg(String(root.item?.title || ""))
+                    : Translation.tr("Analyzing BPM")
+                onClicked: {
+                    if (root.mixBpm.length > 0) root.bpmClicked(root.item, bpmChip);
+                }
+                HoverHandler { cursorShape: root.mixBpm.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                background: Rectangle {
+                    radius: MusicStyle.radiusSmall
+                    color: {
+                        const base = root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colPrimary");
+                        const a = bpmChip.down ? 0.22 : (bpmChip.hovered ? 0.18 : 0.12);
+                        return Qt.rgba(base.r, base.g, base.b, root.mixBpm.length > 0 ? a : 0.08);
+                    }
+                    Behavior on color { enabled: MusicStyle.animate; ColorAnimation { duration: MusicStyle.motionFast.duration } }
+                }
+                contentItem: MusicText {
+                    id: bpmLbl
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.mixBpm.length > 0 ? root.mixBpm : "…"
+                    color: root.mixBpm.length > 0
+                        ? (root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurface"))
+                        : MusicStyle.sc(root.scheme, "colSubtext")
+                    font.pixelSize: 14
+                    font.weight: 700
+                    font.features: MusicStyle.tabular
+                }
+            }
+
+            MusicText {
+                visible: root.mixShowKey
+                Layout.preferredWidth: 44
+                horizontalAlignment: Text.AlignHCenter
+                text: root.mixCamelot
+                color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurface")
+                font.pixelSize: 15
+                font.weight: 700
+                font.features: MusicStyle.tabular
+            }
+        }
         MusicIcon {
             visible: root.trend.length > 0
             Layout.preferredWidth: MusicStyle.chartTrendWidth
@@ -348,27 +478,60 @@ AbstractButton {
             size: MusicStyle.iconSmall
             color: root.trend === "up" ? MusicStyle.sc(root.scheme, "colPrimary") : root.trend === "down" ? MusicStyle.colError : root.trend === "new" ? MusicStyle.sc(root.scheme, "colTertiary") : MusicStyle.sc(root.scheme, "colSubtext")
         }
-        // A liked song keeps its heart out of the reveal slot.
+        // Outlined heart in Mix mode (no dashed circle); existing MusicLikeButton elsewhere.
+        AbstractButton {
+            id: mixLikeBtn
+            visible: root.mixMode && root.mixShowLike
+            implicitWidth: 40
+            implicitHeight: 40
+            padding: 0
+            hoverEnabled: true
+            Accessible.name: root.liked ? Translation.tr("Unlike") : Translation.tr("Like")
+            onClicked: MusicStore.toggleLike(root.item)
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            background: Rectangle {
+                radius: height / 2
+                color: mixLikeBtn.down ? MusicStyle.sc(root.scheme, "colLayer2Active")
+                    : mixLikeBtn.hovered ? MusicStyle.sc(root.scheme, "colLayer2Hover") : "transparent"
+                Behavior on color { enabled: MusicStyle.animate; ColorAnimation { duration: MusicStyle.motionFast.duration } }
+            }
+            contentItem: MusicIcon {
+                anchors.centerIn: parent
+                symbol: "favorite"
+                filled: root.liked
+                size: 20
+                color: root.liked ? MusicStyle.sc(root.scheme, "colPrimary") : MusicStyle.sc(root.scheme, "colSubtext")
+            }
+        }
         MusicLikeButton {
-            visible: root.canLike && root.liked && root.reveal < 0.5
+            visible: !root.mixMode && (root.canLike && root.liked && root.reveal < 0.5)
             item: root.item
         }
         MusicText {
             visible: root.durationMs > 0
-            Layout.preferredWidth: MusicStyle.trackDurationWidth
-            Layout.rightMargin: root.reveal > 0 ? 0 : MusicStyle.gapSmall
+            Layout.preferredWidth: root.mixMode ? 40 : MusicStyle.trackDurationWidth
+            Layout.rightMargin: (root.mixMode || root.reveal > 0) ? 0 : MusicStyle.gapSmall
             text: MusicStyle.formatTime(root.durationMs)
             horizontalAlignment: Text.AlignRight
-            color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurfaceVariant")
-            font.pixelSize: MusicStyle.textBodySize
-            font.weight: MusicStyle.textLabelWeight
+            color: root.mixMode ? MusicStyle.sc(root.scheme, "colSubtext")
+                : root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurfaceVariant")
+            font.pixelSize: root.mixMode ? 14 : MusicStyle.textBodySize
+            font.weight: root.mixMode ? 450 : MusicStyle.textLabelWeight
             font.features: MusicStyle.tabular
+        }
+        MusicIconButton {
+            visible: root.mixShowMore
+            symbol: "more_vert"
+            label: Translation.tr("More options")
+            size: MusicStyle.iconButtonSmall
+            iconPx: 22
+            onClicked: MusicStore.openMenu(root.menuContext, Object.assign({}, root.item, root.menuExtra || {}), this, 0, 0, root.itemIndex)
         }
         Item {
             Layout.preferredWidth: actions.implicitWidth * root.reveal
             Layout.fillHeight: true
             clip: true
-            visible: root.reveal > 0
+            visible: !root.mixMode && root.reveal > 0
             RowLayout {
                 id: actions
                 anchors.left: parent.left
@@ -388,6 +551,16 @@ AbstractButton {
                     onClicked: MusicStore.openMenu(root.menuContext, Object.assign({}, root.item, root.menuExtra || {}), more, 0, 0, root.itemIndex)
                 }
             }
+        }
+        MusicIconButton {
+            objectName: "trackRowRemove"
+            visible: root.removable
+            symbol: "remove_circle_outline"
+            label: Translation.tr("Remove from playlist")
+            size: MusicStyle.iconButtonSmall
+            iconPx: root.mixMode ? 22 : MusicStyle.iconNormal
+            isEnabled: root.removeEnabled
+            onClicked: root.removeRequested()
         }
     }
 }

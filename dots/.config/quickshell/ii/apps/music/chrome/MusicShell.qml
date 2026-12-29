@@ -13,16 +13,22 @@ Rectangle {
     id: root
     // MusicWindow paints the background, once.
     color: "transparent"
-    // Cover, marquee and curtain Now Playing: the current cover's palette themes the whole app (every
+    // Cover, marquee, curtain and relief Now Playing: the current cover's palette themes the whole app (every
     // MusicStyle colour) and the player itself. Sampled once, here.
     NowPlayingPalette {
         id: coverPalette
-        coverUrl: MusicStore.npArtColors ? (MusicPlayer.current?.coverUrl || "") : ""
+        // Between two songs, the one that takes the page over.
+        coverUrl: MusicStore.npArtColors ? (MusicStyle.leadCover || MusicPlayer.current?.coverUrl || "") : ""
+        blend: true
+        unseen: MusicStore.npStyle === "relief" && MusicStore.nowPlayingOpen && (npLoader.item?.progress ?? 0) >= 1
     }
     Binding {
         target: MusicStyle
         property: "dynamic"
-        value: MusicStore.npArtColors && coverPalette.sampled && coverPalette.coverUrl ? coverPalette.m3 : null
+        value: MusicStore.npArtColors
+            && (!MusicStore.artColorsNowPlayingOnly || MusicStore.nowPlayingOpen)
+            && coverPalette.sampled && coverPalette.coverUrl
+            ? coverPalette.m3 : null
     }
 
     // The cover Now Playing's palette, for the header while it is open over it.
@@ -138,10 +144,12 @@ Rectangle {
 
     // Rastreia botões laterais do mouse e cliques sem roubar cursorShape dos filhos (§11.1)
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.BackButton
         onTapped: MusicNav.back()
     }
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.ForwardButton
         onTapped: MusicNav.forward()
     }
@@ -153,6 +161,9 @@ Rectangle {
         }
     }
 
+    // A full-window mix screen owns the keyboard: no key may act on what is under it.
+    readonly property bool pageKeys: !MusicMix.editorOpen && !MusicMix.reorderPreviewOpen
+
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
             || event.key === Qt.Key_Left || event.key === Qt.Key_Right
@@ -163,25 +174,28 @@ Rectangle {
 
     Shortcut {
         sequence: "Ctrl+F"
+        enabled: root.pageKeys
         onActivated: root.focusSearch()
     }
     Shortcut {
         sequences: ["F5", "Ctrl+R"]
         autoRepeat: false
-        enabled: !MusicStore.nowPlayingOpen
+        enabled: root.pageKeys && !MusicStore.nowPlayingOpen
         onActivated: MusicStore.refreshPage()
     }
     Shortcut {
         sequence: "Alt+Left"
+        enabled: root.pageKeys
         onActivated: MusicNav.back()
     }
     Shortcut {
         sequence: "Alt+Right"
+        enabled: root.pageKeys
         onActivated: MusicNav.forward()
     }
     Shortcut {
         sequence: "Space"
-        enabled: !root.isTextInputFocused
+        enabled: !root.isTextInputFocused && !MusicMix.editorOpen
         onActivated: MusicPlayer.togglePlay()
     }
     Shortcut {
@@ -202,6 +216,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Ctrl+P"
+        enabled: root.pageKeys
         onActivated: MusicStore.nowPlayingOpen = !MusicStore.nowPlayingOpen && MusicPlayer.hasTrack
     }
     Shortcut {
@@ -212,7 +227,7 @@ Rectangle {
 
     Shortcut {
         sequence: "Ctrl+A"
-        enabled: !root.isTextInputFocused && !MusicStore.nowPlayingOpen
+        enabled: root.pageKeys && !root.isTextInputFocused && !MusicStore.nowPlayingOpen
         onActivated: {
             const list = pageLoader.item?.model;
             if (list && list.length && list[0]?.videoId) MusicSelection.add(list);
@@ -220,17 +235,17 @@ Rectangle {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: MusicSelection.active && !root.isTextInputFocused && !MusicStore.ambientOpen
+        enabled: MusicSelection.active && !root.isTextInputFocused && !MusicStore.ambientOpen && !MusicMix.editorOpen
         onActivated: MusicSelection.clear()
     }
     Shortcut {
         sequences: ["F11", "F"]
-        enabled: !root.isTextInputFocused
+        enabled: root.pageKeys && !root.isTextInputFocused
         onActivated: MusicStore.ambientOpen = !MusicStore.ambientOpen
     }
     Shortcut {
         sequence: "Escape"
-        enabled: MusicStore.ambientOpen
+        enabled: MusicStore.ambientOpen && !MusicMix.editorOpen
         onActivated: MusicStore.ambientOpen = false
     }
     Shortcut {
@@ -243,22 +258,22 @@ Rectangle {
     }
     Shortcut {
         sequence: "L"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicStore.toggleLike(MusicPlayer.current)
     }
     Shortcut {
         sequence: "S"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicPlayer.toggleShuffle()
     }
     Shortcut {
         sequence: "R"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: MusicPlayer.cycleRepeat()
     }
     Shortcut {
         sequence: "Q"
-        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        enabled: root.pageKeys && !root.isTextInputFocused && MusicPlayer.hasTrack
         onActivated: {
             if (MusicStore.npFullPage && MusicStore.nowPlayingOpen && MusicStore.nowPlayingTab === "queue")
                 MusicStore.nowPlayingTab = "";
@@ -281,7 +296,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
         height: sheetHost.topInset
-        coverUrl: np && np.coverStyle ? (np.cur?.coverUrl || "") : ""
+        turn: np && np.coverStyle ? np.turn : null
         surface: np ? np.coverPalette.surface : "black"
         pageHeight: root.height
         offsetY: 0
@@ -750,7 +765,7 @@ Rectangle {
     Loader {
         id: npLoader
         anchors.fill: parent
-        // Marquee and curtain bring their own head and cover the app's too.
+        // Marquee, curtain and relief bring their own head and cover the app's too.
         anchors.topMargin: MusicStore.npFullPage ? 0 : sheetHost.topInset
         z: 15
         active: MusicStore.nowPlayingOpen || item !== null
@@ -796,12 +811,15 @@ Rectangle {
     }
 
     MusicToasts {
+        // Over the project sheet the notice stays readable, in the free part of the window.
+        readonly property bool besideSheet: sheetHost.isMixProject && root.width >= 1000
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: besideSheet ? -216 : 0
         anchors.bottom: parent.bottom
         anchors.bottomMargin: (root.dockStyle ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer)
             + (MusicSelection.active ? MusicStyle.iconButtonMedium + MusicStyle.gapSmall * 3 : 0)
         width: Math.min(MusicStyle.toastWidth, root.width - MusicStyle.dockSideMargin)
-        z: 20
+        z: sheetHost.isMixProject ? 23 : 20
     }
 
     Connections {
@@ -932,6 +950,40 @@ Rectangle {
         function onAddFolderRequested() {
             root.pickMusicFolder();
         }
+    }
+
+    Loader {
+        id: mixEditorLoader
+        anchors.fill: parent
+        z: 45
+        active: MusicMix.editorOpen
+        sourceComponent: MusicMixEditor {}
+    }
+
+    property bool deskMounted: false
+    Connections {
+        target: MusicMix.playback
+        function onDjDeckOpenChanged() {
+            if (MusicMix.playback.djDeckOpen) root.deskMounted = true;
+        }
+    }
+    Loader {
+        id: djDeckLoader
+        anchors.fill: parent
+        z: 44
+        active: MusicMix.playback.djDeckOpen || root.deskMounted
+        sourceComponent: MixDesk {
+            open: MusicMix.playback.djDeckOpen
+            onClosed: root.deskMounted = false
+        }
+    }
+
+    Loader {
+        id: reorderPreviewLoader
+        anchors.fill: parent
+        z: 46
+        active: MusicMix.reorderPreviewOpen
+        sourceComponent: MixOrganizePage {}
     }
 
     MusicDialog {

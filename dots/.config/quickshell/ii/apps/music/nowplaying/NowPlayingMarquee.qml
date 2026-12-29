@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import qs.modules.common.functions
 import qs.services
 import qs.music
 import "MarqueeLayout.js" as Layout
@@ -20,7 +21,7 @@ Item {
     readonly property int playHeight: narrow || height < 620 ? 64 : 72
     readonly property int footHeight: narrow ? playHeight + 12 + 52 : playHeight
     readonly property int footTop: height - (narrow ? 16 : 28) - footHeight
-    readonly property var title: Layout.splitTitle(cur?.title || "")
+    readonly property NowPlayingTurn turn: np.turn
 
     readonly property color ink: MusicStyle.marqueeInk
     readonly property color bg: MusicStyle.marqueeBg
@@ -29,13 +30,10 @@ Item {
         id: suggested
         active: root.np.open && MusicPlayer.windowVisible
     }
-    NowPlayingClock {
-        id: clock
-        active: root.np.open
-    }
+    readonly property var clock: np.clock
     property real dragRatio: -1
     readonly property real ratio: root.dragRatio >= 0 ? root.dragRatio
-        : MusicPlayer.durationMs > 0 ? Math.max(0, Math.min(1, clock.ms / MusicPlayer.durationMs)) : 0
+        : turn.ratio
     readonly property string timeText: MusicStyle.formatTime(root.dragRatio >= 0 ? root.dragRatio * MusicPlayer.durationMs : clock.ms)
     function commitDrag(): void {
         if (root.dragRatio < 0) return;
@@ -136,7 +134,7 @@ Item {
                 { id: "lyrics", label: Translation.tr("Lyrics"), symbol: "lyrics" },
                 { id: "queue", label: Translation.tr("Queue"), symbol: "queue_music" },
                 { id: "related", label: Translation.tr("Related"), symbol: "auto_awesome_motion" }
-            ]
+            ].concat(root.np.deskTab)
             Block {
                 required property var modelData
                 required property int index
@@ -145,8 +143,8 @@ Item {
                 text: root.narrow ? "" : modelData.label
                 iconPx: 20
                 pad: 20
-                selected: root.mode === modelData.id
-                corners: selected ? 24 : index === 0 ? [24, 8, 8, 24] : index === 2 ? [8, 24, 24, 8] : 8
+                selected: root.mode === modelData.id || (modelData.id === "desk" && root.np.deskOpen)
+                corners: selected ? 24 : index === 0 ? [24, 8, 8, 24] : index === 2 + root.np.deskTab.length ? [8, 24, 24, 8] : 8
                 Accessible.checkable: true
                 Accessible.checked: selected
                 onClicked: root.np.showTab(modelData.id)
@@ -165,6 +163,27 @@ Item {
     }
 
     // ── Title: the seek bar ─────────────────────────────────────────────────
+    // One for each of the two songs, with its cover, its handle and its times. In a mix the
+    // two titles share the page, one from the top left and one down to the bottom right.
+    readonly property Board shownBoard: turn.flipped ? boardTwo : boardOne
+    readonly property Board nextBoard: turn.flipped ? boardOne : boardTwo
+    readonly property real titleRoom: root.footTop - root.headBottom - 15 - 40
+    component Board: NowPlayingTurnItem {
+        id: board
+        turn: root.turn
+        readonly property var title: Layout.splitTitle(song.track?.title || "")
+        readonly property real ratio: live && root.dragRatio >= 0 ? root.dragRatio : song.ratio
+        readonly property real clockY: titleStage.clockY
+        readonly property real tall: name.height + 60
+        width: root.width
+        height: root.height
+        travel: root.width
+        transformOrigin: Item.TopLeft
+        side: root.mode === "" ? 1 : 0
+        pairScale: Math.min(0.62, (root.titleRoom - 24) / Math.max(1, root.shownBoard.tall + root.nextBoard.tall))
+        readonly property real slack: Math.max(0, root.titleRoom - (root.shownBoard.tall + root.nextBoard.tall) * pairScale) / 3
+        pairX: coming ? root.width - root.side - (root.width - root.side) * pairScale : root.side * (1 - pairScale)
+        pairY: coming ? root.footTop - 24 - slack - (name.y + tall) * pairScale : root.headBottom + 15 + slack - name.y * pairScale
     Item {
         id: titleStage
         anchors.fill: parent
@@ -185,7 +204,7 @@ Item {
             y: topY + (root.listMode ? 0 : Math.max(0, (boxHeight - implicitHeight) / 2))
             width: root.width - root.side * 2
             height: implicitHeight
-            text: root.title.main || Translation.tr("Nothing playing")
+            text: board.title.main || (board.coming ? "" : Translation.tr("Nothing playing"))
             maxLines: root.listMode ? 1 : root.narrow ? 5 : 4
             maxSize: root.listMode ? (root.narrow ? 96 : 152) : 100000
             boxHeight: root.listMode ? 160 : Math.max(60, root.footTop - topY - 85)
@@ -193,8 +212,12 @@ Item {
             coverMin: root.narrow ? 72 : 110
             coverMax: Math.min(320, width * 0.3)
             coverGap: root.narrow ? 16 : 34
-            ratio: root.ratio
+            ratio: board.ratio
+            // Hardly sung yet, but it is the name of what is coming in.
+            dim: ColorUtils.mix(root.ink, root.bg, 0.34 + (board.coming ? 0.36 * board.there * board.beside : 0))
             cut: 9
+            markFrom: board.live ? root.np.mixStart : -1
+            markTo: board.live ? root.np.mixEnd : -1
         }
         readonly property real handleHeight: name.cap + Math.max(8, Math.min(24, name.cap * 0.16))
         readonly property real handleX: name.x + name.at.x - 3
@@ -207,7 +230,7 @@ Item {
             y: name.y - 8
             width: name.width + 24
             height: name.height + 16
-            enabled: MusicPlayer.durationMs > 0
+            enabled: board.live && MusicPlayer.durationMs > 0
             hoverEnabled: true
             preventStealing: true
             cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
@@ -219,7 +242,7 @@ Item {
         }
         Rectangle {
             id: handle
-            visible: MusicPlayer.durationMs > 0
+            visible: board.song.durationMs > 0
             x: titleStage.handleX
             y: titleStage.handleY
             width: 6
@@ -241,7 +264,7 @@ Item {
             id: nowPill
             visible: handle.visible
             height: root.listMode ? 28 : 32
-            text: root.timeText
+            text: MusicStyle.formatTime(board.ratio * board.song.durationMs)
             x: Math.max(root.side, Math.min(root.width - root.side - width, handle.x + 3 - width / 2))
             // Under the handle; on the last line it shares the total's row.
             y: titleStage.lastLine ? titleStage.clockY : handle.y + handle.height + 4
@@ -253,12 +276,80 @@ Item {
             y: titleStage.clockY + (nowPill.height - height) / 2
             visible: handle.visible
             opacity: titleStage.lastLine && nowPill.x + nowPill.width > x - 10 ? 0 : 1
-            text: MusicStyle.formatTime(MusicPlayer.durationMs)
+            text: MusicStyle.formatTime(board.song.durationMs)
             color: root.ink
             font.pixelSize: root.listMode ? 14 : 15
             font.weight: Font.ExtraBold
             font.features: MusicStyle.tabular
         }
+    }
+        // The cover ends the first line of the title, or sits beside the verse.
+        MusicCover {
+            id: cover
+            readonly property bool inLyrics: root.mode === "lyrics"
+            readonly property bool shown: inLyrics || (!root.listMode && name.coverSize > 0)
+            width: inLyrics ? root.lyricCover.width : name.coverSize
+            // Beside a verse set small it is no taller than its line, or it would cover the next.
+            height: inLyrics ? Math.min(root.lyricCover.height, lyricStage.item?.verseCap ?? root.lyricCover.height) : name.cap
+            x: root.width - root.side - width
+            y: inLyrics ? root.headBottom + 68 : name.y + name.capTop
+            radius: Math.min(48, height * 0.28)
+            url: board.song.coverUrl
+            fadeIn: true
+            fallbackBackground: MusicStyle.marqueeWell
+            fallbackColor: root.ink
+            opacity: shown ? 1 : 0
+            visible: opacity > 0 && width > 0
+            Behavior on x { enabled: MusicStyle.animate && cover.shown && !root.turn.turning; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
+            Behavior on y { enabled: MusicStyle.animate && cover.shown && !root.turn.turning; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
+            Behavior on width { enabled: MusicStyle.animate && cover.shown && !root.turn.turning; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
+            Behavior on height { enabled: MusicStyle.animate && cover.shown && !root.turn.turning; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
+            Behavior on opacity { enabled: MusicStyle.animate; NumberAnimation { duration: 200 } }
+            readonly property bool canOpen: inLyrics || (board.live && root.np.sameSource && String(root.cur?.albumId || "").length > 0)
+            activeFocusOnTab: canOpen && shown
+            Accessible.role: canOpen ? Accessible.Button : Accessible.Graphic
+            Accessible.name: inLyrics ? Translation.tr("Back to the title") : Translation.tr("Open album")
+            function open(): void {
+                if (inLyrics) root.np.showTab("lyrics");
+                else if (canOpen) MusicNav.openAlbum(root.np.albumName, root.cur?.albumId || "");
+            }
+            Keys.onReturnPressed: open()
+            Keys.onSpacePressed: open()
+            MouseArea {
+                id: coverMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: cover.canOpen ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: cover.open()
+            }
+            MusicFocusRing {
+                target: cover
+                radiusValue: cover.radius
+                ringColor: root.ink
+            }
+            Loader {
+                anchors.fill: parent
+                active: coverMouse.containsMouse && cover.canOpen
+                sourceComponent: MusicToolTip {
+                    requireOverlay: false
+                    text: cover.Accessible.name
+                }
+            }
+        }
+    }
+    Board { id: boardOne; song: root.turn.one }
+    Board { id: boardTwo; song: root.turn.two }
+    NowPlayingMixPill {
+        np: root.np
+        turn: root.turn
+        side: root.mode === "" ? 1 : 0
+        // The free corner, across from the title that comes in.
+        x: root.side
+        y: root.footTop - 24 - height
+        bg: MusicStyle.marqueeInk
+        bgHover: MusicStyle.marqueeInk
+        bgActive: MusicStyle.marqueeInk
+        ink: MusicStyle.marqueeBg
     }
 
     // ── Lyrics ──────────────────────────────────────────────────────────────
@@ -271,7 +362,7 @@ Item {
         height: seekRow.y - 18 - y
         active: root.mode === "lyrics"
         sourceComponent: MarqueeLyrics {
-            clock: clock
+            clock: root.clock
             coverWidth: root.lyricCover.width
         }
     }
@@ -300,6 +391,17 @@ Item {
             anchors.rightMargin: 12
             height: parent.height
             readonly property real cutAt: root.ratio * width
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.np.mixStart >= 0
+                x: root.np.mixStart * rail.width
+                width: Math.max(12, (root.np.mixEnd - root.np.mixStart) * rail.width)
+                height: 22
+                radius: 11
+                color: "transparent"
+                border.width: 2
+                border.color: root.ink
+            }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, rail.cutAt - 8)
@@ -347,63 +449,11 @@ Item {
         }
     }
 
-    // The cover ends the first line of the title, or sits beside the verse.
-    MusicCover {
-        id: cover
-        readonly property bool inLyrics: root.mode === "lyrics"
-        readonly property bool shown: inLyrics || (!root.listMode && name.coverSize > 0)
-        width: inLyrics ? root.lyricCover.width : name.coverSize
-        // Beside a verse set small it is no taller than its line, or it would cover the next.
-        height: inLyrics ? Math.min(root.lyricCover.height, lyricStage.item?.verseCap ?? root.lyricCover.height) : name.cap
-        x: root.width - root.side - width
-        y: inLyrics ? root.headBottom + 68 : name.y + name.capTop
-        radius: Math.min(48, height * 0.28)
-        url: root.cur?.coverUrl || ""
-        fallbackBackground: MusicStyle.marqueeWell
-        fallbackColor: root.ink
-        opacity: shown ? 1 : 0
-        visible: opacity > 0 && width > 0
-        Behavior on x { enabled: MusicStyle.animate && cover.shown; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-        Behavior on y { enabled: MusicStyle.animate && cover.shown; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-        Behavior on width { enabled: MusicStyle.animate && cover.shown; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-        Behavior on height { enabled: MusicStyle.animate && cover.shown; NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-        Behavior on opacity { enabled: MusicStyle.animate; NumberAnimation { duration: 200 } }
-        readonly property bool canOpen: inLyrics || (root.np.sameSource && String(root.cur?.albumId || "").length > 0)
-        activeFocusOnTab: canOpen && shown
-        Accessible.role: canOpen ? Accessible.Button : Accessible.Graphic
-        Accessible.name: inLyrics ? Translation.tr("Back to the title") : Translation.tr("Open album")
-        function open(): void {
-            if (inLyrics) root.np.showTab("lyrics");
-            else if (canOpen) MusicNav.openAlbum(root.np.albumName, root.cur?.albumId || "");
-        }
-        Keys.onReturnPressed: open()
-        Keys.onSpacePressed: open()
-        MouseArea {
-            id: coverMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: cover.canOpen ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: cover.open()
-        }
-        MusicFocusRing {
-            target: cover
-            radiusValue: cover.radius
-            ringColor: root.ink
-        }
-        Loader {
-            anchors.fill: parent
-            active: coverMouse.containsMouse && cover.canOpen
-            sourceComponent: MusicToolTip {
-                requireOverlay: false
-                text: cover.Accessible.name
-            }
-        }
-    }
-
     // ── Queue and related ───────────────────────────────────────────────────
     Item {
         id: lists
-        readonly property real topY: titleStage.clockY + 41
+        // Between two titles of different heights the list glides.
+        readonly property real topY: 41 + root.shownBoard.clockY + (root.nextBoard.clockY - root.shownBoard.clockY) * (root.turn.turning ? root.turn.step(0.05, 0.95) : 0)
         x: root.side
         y: topY
         width: root.width - root.side * 2
@@ -537,6 +587,53 @@ Item {
         }
     }
 
+    // Who plays it, at the foot: one line changes for the other.
+    component Credit: NowPlayingTurnItem {
+        id: credit
+        turn: root.turn
+        side: 0
+        strip: false
+        width: credits.width
+        height: lines.height
+        homeY: (credits.height - height) / 2
+        travel: 70
+        Column {
+            id: lines
+            width: parent.width
+            // The title is on the page itself except beside the lyrics.
+            MusicText {
+                width: parent.width
+                visible: root.mode === "lyrics"
+                text: credit.song.track?.title || ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                axes: MusicStyle.axesMarqueeText
+                color: root.ink
+                font.pixelSize: 20
+            }
+            MusicArtistLinks {
+                width: Math.min(implicitWidth, parent.width)
+                artists: MusicNav.artistsOf(credit.song.track)
+                fallbackText: MusicStore.subtitle(credit.song.track)
+                color: root.ink
+                hoverColor: root.ink
+                pixelSize: root.mode === "lyrics" ? 14 : root.narrow ? 20 : 24
+                weight: root.mode === "lyrics" ? 550 : 800
+                lineHeight: root.mode === "lyrics" ? 18 : root.narrow ? 24 : 28
+            }
+            MusicText {
+                width: parent.width
+                visible: root.mode !== "lyrics" && text.length > 0
+                text: [Layout.splitTitle(credit.song.track?.title || "").rest, root.np.captionOf(credit.song.track)].filter(Boolean).join(" · ")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: root.ink
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+        }
+    }
+
     // ── Foot ────────────────────────────────────────────────────────────────
     Item {
         x: root.side
@@ -607,42 +704,14 @@ Item {
                 Accessible.checked: liked
                 onClicked: MusicStore.toggleLike(root.cur)
             }
-            Column {
+            Item {
+                id: credits
                 anchors.left: like.visible ? like.right : parent.left
                 anchors.leftMargin: like.visible ? 16 : 0
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                // The title is on the page itself except beside the lyrics.
-                MusicText {
-                    width: parent.width
-                    visible: root.mode === "lyrics"
-                    text: root.cur?.title || ""
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    axes: MusicStyle.axesMarqueeText
-                    color: root.ink
-                    font.pixelSize: 20
-                }
-                MusicArtistLinks {
-                    width: Math.min(implicitWidth, parent.width)
-                    artists: MusicNav.artistsOf(root.cur)
-                    fallbackText: MusicStore.subtitle(root.cur)
-                    color: root.ink
-                    hoverColor: root.ink
-                    pixelSize: root.mode === "lyrics" ? 14 : root.narrow ? 20 : 24
-                    weight: root.mode === "lyrics" ? 550 : 800
-                    lineHeight: root.mode === "lyrics" ? 18 : root.narrow ? 24 : 28
-                }
-                MusicText {
-                    width: parent.width
-                    visible: root.mode !== "lyrics" && text.length > 0
-                    text: [root.title.rest, root.np.caption].filter(Boolean).join(" · ")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: root.ink
-                    font.pixelSize: 14
-                    font.weight: Font.Medium
-                }
+                height: parent.height
+                Credit { song: root.turn.one }
+                Credit { song: root.turn.two }
             }
         }
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,34 @@ class SourceScanTest(unittest.TestCase):
                 self.assertEqual(cat["tracks"][0]["title"], "Alpha")
             finally:
                 mgr.close()
+
+    def test_covers_come_back_after_the_cache_is_emptied(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            music = root / "music"
+            music.mkdir()
+            song = music / "one.flac"
+            _make_audio(song, "One")
+            audio = sources.FLAC(str(song))
+            picture = sources.Picture()
+            picture.type, picture.mime, picture.data = 3, "image/png", b"\x89PNG" + b"x" * 64
+            audio.add_picture(picture)
+            audio.save()
+            folders = {"state_dir": root / "state", "cache_dir": root / "cache"}
+            first = SourcesManager(**folders)
+            self.addCleanup(first.close)
+            first.handle({"op": "sourceAddFolder", "path": str(music)})
+            before = first.catalog("local")["tracks"][0]
+            cover = Path(before["thumbnail"].removeprefix("file://"))
+            self.assertTrue(cover.is_file())
+
+            shutil.rmtree(root / "cache")
+            again = SourcesManager(**folders)
+            self.addCleanup(again.close)
+            self.assertEqual(again.catalog("local")["tracks"][0]["thumbnail"], "")
+            again.scan_local()
+            self.assertEqual(again.catalog("local")["tracks"][0], before)
+            self.assertTrue(cover.is_file())
 
     def test_nested_and_prefix_folder_removal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

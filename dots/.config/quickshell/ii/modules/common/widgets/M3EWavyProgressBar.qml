@@ -17,6 +17,7 @@ Item {
 
     property real value: 0.0
     property bool running: true
+    property bool eased: true          // false: `value` is moving smoothly already
     property real strokeWidth: 4
     property real wavelength: 22
     property real amplitude: 3
@@ -31,7 +32,7 @@ Item {
     implicitWidth: 160
 
     Behavior on displayValue {
-        enabled: !Appearance.reducedMotion
+        enabled: root.eased && !Appearance.reducedMotion
         NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
     }
 

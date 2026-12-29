@@ -17,13 +17,7 @@ Item {
     readonly property var cur: np.cur
     readonly property bool compactChips: width < 520
 
-    readonly property string caption: {
-        const parts = [];
-        const album = String(cur?.album || "").trim();
-        if (album && album !== cur?.title) parts.push(album);
-        if (np.isSourceTrack && np.techBadgeText) parts.push(np.techBadgeText);
-        return parts.join(" · ");
-    }
+    readonly property NowPlayingTurn turn: np.turn
 
     // ── Top bar: Music/Video (when online) · Lyrics / Queue / Related chips · More ──
     RowLayout {
@@ -85,6 +79,14 @@ Item {
                 label: root.compactChips ? "" : Translation.tr("Related")
                 onClicked: root.np.showTab("related")
             }
+            MusicChip {
+                visible: root.np.deskTab.length > 0
+                implicitHeight: MusicStyle.npCleanChipHeight
+                selected: root.np.deskOpen
+                symbol: selected ? "check" : root.np.deskEntry.symbol
+                label: root.compactChips ? "" : root.np.deskEntry.label
+                onClicked: root.np.showTab(root.np.deskEntry.id)
+            }
         }
 
         MusicIconButton {
@@ -99,6 +101,7 @@ Item {
     }
 
     // ── Centerpiece: Cookie12Sided cover + glow + progress ring + metadata ──────
+    // One for each of the two songs: they change sides whole, and in a mix they stand side by side.
     Item {
         id: centerArea
         anchors.left: parent.left
@@ -114,10 +117,36 @@ Item {
         ))
         readonly property int coverSize: Math.round(ringSize * MusicStyle.npCleanCoverRatio)
 
+        Hero { id: heroOne; song: root.turn.one }
+        Hero { id: heroTwo; song: root.turn.two }
+        NowPlayingMixPill {
+            np: root.np
+            turn: root.turn
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height - height
+            room: parent.width / 2
+        }
+    }
+    component Hero: NowPlayingTurnItem {
+        id: hero
+        turn: root.turn
+        readonly property bool reach: root.np.sameSource && !coming
+        readonly property string album: String(song.track?.albumName || (typeof song.track?.album === "string" ? song.track.album : "") || "")
+        readonly property real textWidth: Math.max(captionText.width, cleanTitle.contentWidth, credits.width)
+        width: Math.min(600, centerArea.width - 24)
+        height: heroCol.height
+        homeX: (centerArea.width - width) / 2
+        homeY: (centerArea.height - height) / 2
+        travel: Math.max(centerArea.ringSize, heroOne.textWidth, heroTwo.textWidth) * 1.08
+        shrink: 0.28
+        pairX: homeX + (coming ? 1 : -1) * centerArea.width * 0.25
+        pairScale: Math.min(0.84, (centerArea.width / 2 - 20) / 1.09 / Math.max(1, centerArea.ringSize, textWidth))
+        // Both rings start at the same height.
+        pairY: (centerArea.height - Math.max(heroOne.height, heroTwo.height) * pairScale) / 2 - height * (1 - pairScale) / 2
+        sway: 0.09
         Column {
             id: heroCol
-            anchors.centerIn: parent
-            width: Math.min(600, parent.width - 24)
+            width: parent.width
             spacing: 0
 
             // Ring + glow + Cookie12Sided cover art
@@ -158,7 +187,7 @@ Item {
                         Image {
                             id: glowImg
                             anchors.fill: parent
-                            source: MusicStyle.thumb(root.cur?.coverUrl || "", 120)
+                            source: MusicStyle.thumb(hero.song.track?.coverUrl || "", 120)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
@@ -174,15 +203,18 @@ Item {
                     decodeSize: MusicStyle.npCleanRingMax * MusicStyle.npCleanCoverRatio
                     shape: "Cookie12Sided"
                     shapeRotation: 15
-                    url: root.cur?.coverUrl || ""
+                    url: hero.song.coverUrl
+                    fadeIn: true
                 }
 
                 NowPlayingCookieRing {
                     id: cookieRing
                     anchors.fill: parent
                     z: 2
-                    positionMs: MusicPlayer.positionMs
-                    durationMs: MusicPlayer.durationMs
+                    positionMs: hero.song.ms
+                    durationMs: hero.song.durationMs
+                    mixStart: !hero.live ? -1 : root.np.mixStart
+                    mixEnd: !hero.live ? -1 : root.np.mixEnd
                     onSeeked: ms => MusicPlayer.seek(ms)
                 }
             }
@@ -194,12 +226,12 @@ Item {
             }
             MusicText {
                 id: captionText
-                readonly property bool linkEnabled: root.np.sameSource && (root.cur?.album || "").length > 0
+                readonly property bool linkEnabled: hero.reach && hero.album.length > 0
                 readonly property bool linkActive: linkEnabled && (captionMouse.containsMouse || captionMouse.pressed || activeFocus)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(implicitWidth, parent.width)
                 visible: text.length > 0
-                text: root.caption
+                text: root.np.captionOf(hero.song.track)
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
                 color: linkActive ? MusicStyle.colPrimary : MusicStyle.colSubtext
@@ -213,8 +245,8 @@ Item {
                 activeFocusOnTab: linkEnabled
                 Accessible.role: linkEnabled ? Accessible.Link : Accessible.StaticText
                 Accessible.name: text
-                Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
-                Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(hero.album, hero.song.track?.albumId || "")
+                Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(hero.album, hero.song.track?.albumId || "")
                 Behavior on color {
                     enabled: MusicStyle.animate
                     ColorAnimation { duration: MusicStyle.motionFast.duration }
@@ -240,45 +272,43 @@ Item {
                 MouseArea {
                     id: captionMouse
                     anchors.fill: parent
-                    enabled: root.np.sameSource && (root.cur?.album || "").length > 0
+                    enabled: hero.reach && hero.album.length > 0
                     hoverEnabled: true
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                    onClicked: MusicNav.openAlbum(hero.album, hero.song.track?.albumId || "")
                 }
             }
 
             // Display title (60px, axesHero: wght 820, wdth 112, ROND 100, colOnSecondaryContainer)
             Item { width: 1; height: 4 }
-            MusicText {
+            ReliefTitle {
                 id: cleanTitle
                 width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.cur?.title || Translation.tr("Nothing playing")
-                textFormat: Text.PlainText
+                align: Text.AlignHCenter
+                text: hero.song.track?.title || (hero.coming ? "" : Translation.tr("Nothing playing"))
+                maxLines: 1
+                maxSize: MusicStyle.npCleanTitleSize
+                minSize: MusicStyle.npCleanTitleMin
+                lineRatio: MusicStyle.npCleanTitleLine / MusicStyle.npCleanTitleSize
+                family: MusicStyle.fontMain
                 axes: MusicStyle.axesHero
-                color: MusicStyle.colOnSecondaryContainer
-                font.pixelSize: MusicStyle.npCleanTitleSize
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: MusicStyle.npCleanTitleMin
-                font.letterSpacing: MusicStyle.npCleanTitleTracking
-                maximumLineCount: 1
-                elide: Text.ElideRight
-                lineHeightMode: Text.FixedHeight
-                lineHeight: Math.max(32, Math.round((fontInfo.pixelSize > 0 ? fontInfo.pixelSize : MusicStyle.npCleanTitleSize) * MusicStyle.npCleanTitleLine / MusicStyle.npCleanTitleSize))
+                tracking: MusicStyle.npCleanTitleTracking / MusicStyle.npCleanTitleSize
+                ink: MusicStyle.colOnSecondaryContainer
             }
 
             // Artist link + tabular time readout
             Item { width: 1; height: 6 }
             Row {
+                id: credits
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 10
                 MusicArtistLinks {
                     id: artistLinks
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, heroCol.width - timeLabel.implicitWidth - 16)
+                    width: Math.min(implicitWidth, hero.width - timeLabel.implicitWidth - 16)
                     visible: hasLinks || fallbackText.length > 0
-                    artists: MusicNav.artistsOf(root.cur)
-                    fallbackText: root.cur?.artist || ""
+                    artists: MusicNav.artistsOf(hero.song.track)
+                    fallbackText: MusicStore.subtitle(hero.song.track)
                     color: MusicStyle.colPrimary
                     hoverColor: MusicStyle.colPrimary
                     pixelSize: MusicStyle.npCleanArtistSize
@@ -288,53 +318,20 @@ Item {
                 MusicText {
                     id: timeLabel
                     anchors.verticalCenter: parent.verticalCenter
-                    text: MusicStyle.formatTime(cookieRing.shownPositionMs) + " / " + MusicStyle.formatTime(MusicPlayer.durationMs)
+                    text: MusicStyle.formatTime(cookieRing.shownPositionMs) + " / " + MusicStyle.formatTime(hero.song.durationMs)
                     color: MusicStyle.colSubtext
                     font.pixelSize: MusicStyle.npCleanTimeSize
                     font.weight: Font.DemiBold
                     font.features: MusicStyle.tabular
                 }
             }
-
-            // Playback error banner (only when playback fails)
-            Rectangle {
-                visible: MusicPlayer.state === "error"
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(parent.width, 460)
-                height: errRow.implicitHeight + MusicStyle.gap * 2
-                radius: MusicStyle.trackGroupRadius
-                color: MusicStyle.colErrorContainer
-                RowLayout {
-                    id: errRow
-                    anchors.fill: parent
-                    anchors.margins: MusicStyle.gap
-                    spacing: MusicStyle.gap
-                    MusicIcon {
-                        symbol: "error"
-                        size: MusicStyle.iconMedium
-                        color: MusicStyle.colOnErrorContainer
-                    }
-                    MusicText {
-                        Layout.fillWidth: true
-                        text: [Translation.tr("Could not play %1").arg(root.cur?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(" · ")
-                        wrapMode: Text.Wrap
-                        color: MusicStyle.colOnErrorContainer
-                        font.pixelSize: MusicStyle.textBodySize
-                        font.weight: Font.DemiBold
-                    }
-                    MusicButton {
-                        kind: "tonal"
-                        label: Translation.tr("Try again")
-                        onClicked: MusicPlayer.selectTrack(MusicPlayer.currentIndex)
-                    }
-                    MusicButton {
-                        kind: "text"
-                        label: Translation.tr("Skip")
-                        onClicked: MusicPlayer.next()
-                    }
-                }
-            }
         }
+    }
+    NowPlayingErrorBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: bottomControls.top
+        anchors.bottomMargin: 8
+        width: Math.min(parent.width, 460)
     }
 
     // ── Bottom controls: Like · [Prev | Play/Pause | Next] · Volume ─────────────

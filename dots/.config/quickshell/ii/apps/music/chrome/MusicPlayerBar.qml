@@ -45,8 +45,8 @@ Rectangle {
     readonly property real modesTransportWidth: MusicStyle.playerTransport * 4 + MusicStyle.playerEndButton
         + MusicStyle.gapTiny * 4 + MusicStyle.gapLarge + MusicStyle.playerTimeWidth * 2 + MusicStyle.gapSmall * 2
     readonly property real infoMin: root.coverPad + MusicStyle.playerBarCover + MusicStyle.gap + MusicStyle.playerInfoMinText
-    readonly property real actionsCore: MusicStyle.playerTransport * 3 + MusicStyle.playerEndButton
-        + MusicStyle.gapTiny * 3 + root.endPad
+    readonly property real actionsCore: MusicStyle.playerTransport * (MusicMix.playback.active ? 4 : 3) + MusicStyle.playerEndButton
+        + MusicStyle.gapTiny * (MusicMix.playback.active ? 4 : 3) + root.endPad
     readonly property real moreExtra: MusicStyle.playerTransport + MusicStyle.gapTiny
     readonly property real sliderExtra: MusicStyle.playerVolumeWidth + MusicStyle.gapSmall + MusicStyle.gapTiny
 
@@ -56,6 +56,7 @@ Rectangle {
     }
 
     readonly property bool modesShown: !root.isCompact
+        && !MusicMix.playback.active
         && root.width - root.sideFor(false, root.sourceDiffers) * 2 - root.modesTransportWidth >= MusicStyle.playerSeekFloor
     readonly property bool sliderShown: !root.isCompact
         && root.showVolume
@@ -151,6 +152,7 @@ Rectangle {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.maximumWidth: MusicStyle.playerInfoMaxWidth
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 0
@@ -168,11 +170,15 @@ Rectangle {
                     elide: Text.ElideRight
                 }
                 RowLayout {
+                    id: artistRow
                     Layout.fillWidth: true
-                    spacing: MusicStyle.gapTiny
+                    spacing: MusicStyle.gapSmall
                     MusicArtistLinks {
+                        // Only up to its text. Never bound to the width of the row: that became the
+                        // least the row could shrink to, and long names ran under the controls.
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
+                        Layout.maximumWidth: implicitWidth
                         visible: hasLinks || fallbackText.length > 0
                         artists: root.artistLinks
                         fallbackText: MusicStore.subtitle(root.cur)
@@ -187,13 +193,15 @@ Rectangle {
                         id: fullSourceChip
                         visible: root.fullSourceShown
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.maximumWidth: 132
+                        Layout.leftMargin: 2
+                        Layout.rightMargin: 4
+                        Layout.maximumWidth: 148
                         padding: 0
                         hoverEnabled: true
                         focusPolicy: Qt.TabFocus
                         activeFocusOnTab: visible
-                        implicitWidth: fullSourceRow.implicitWidth + 12
-                        implicitHeight: 18
+                        implicitWidth: fullSourceRow.implicitWidth + 20
+                        implicitHeight: 20
                         Accessible.role: Accessible.Link
                         Accessible.name: Translation.tr("Open in %1").arg(root.playingSourceLabel)
                         onClicked: overflowMenu.openSource()
@@ -203,8 +211,8 @@ Rectangle {
                             color: fullSourceChip.down
                                 ? MusicStyle.colPrimaryContainerActive
                                 : fullSourceChip.hovered
-                                    ? MusicStyle.colPrimaryContainer
-                                    : MusicStyle.colLayer2
+                                    ? MusicStyle.colPrimaryContainerHover
+                                    : MusicStyle.colPrimaryContainer
                             Behavior on color {
                                 enabled: MusicStyle.animate
                                 ColorAnimation {
@@ -221,25 +229,26 @@ Rectangle {
                         contentItem: Row {
                             id: fullSourceRow
                             anchors.centerIn: parent
-                            spacing: 3
+                            spacing: 4
                             MusicIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 symbol: "open_in_new"
                                 size: 11
-                                color: MusicStyle.colPrimary
+                                color: MusicStyle.colOnPrimaryContainer
                             }
                             MusicText {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 98)
+                                width: Math.min(implicitWidth, 108)
                                 text: root.playingSourceLabel
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
-                                color: MusicStyle.colPrimary
+                                color: MusicStyle.colOnPrimaryContainer
                             }
                         }
                     }
+                    Item { Layout.fillWidth: true }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -256,7 +265,8 @@ Rectangle {
     RowLayout {
         id: center
         visible: !root.isCompact
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenter: parent.horizontalCenter
         spacing: 0
 
         RowLayout {
@@ -376,6 +386,8 @@ Rectangle {
             Layout.preferredHeight: MusicStyle.playerSeekHeight
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
+            mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+            mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
             // Covered by a full-page Now Playing, its wave would redraw the window 60 times a second.
             playing: MusicPlayer.isPlaying && !(MusicStore.nowPlayingOpen && MusicStore.npFullPage)
             showHandle: true
@@ -400,6 +412,22 @@ Rectangle {
         anchors.rightMargin: root.endPad
         anchors.verticalCenter: parent.verticalCenter
         spacing: MusicStyle.gapTiny
+
+        MusicIconButton {
+            id: fullMixBtn
+            visible: MusicMix.playback.active
+            symbol: "join_inner"
+            label: MusicMix.playback.inTransition
+                ? Translation.tr("Mixing, %1%. Open live desk").arg(Math.round(MusicMix.playback.transitionProgress * 100))
+                : Translation.tr("Mix on. Open live desk")
+            kind: "text-surface"
+            pressedState: MusicMix.playback.djDeckOpen
+            size: MusicStyle.playerTransport
+            iconPx: MusicStyle.iconNormal
+            Accessible.checkable: true
+            Accessible.checked: MusicMix.playback.djDeckOpen
+            onClicked: MusicMix.playback.djDeckOpen = !MusicMix.playback.djDeckOpen
+        }
 
         MusicLikeButton {
             item: root.cur
@@ -505,6 +533,24 @@ Rectangle {
             iconPx: MusicStyle.iconLarge
             onClicked: root.expandRequested()
         }
+    }
+
+    // =========================================================================
+    // LIVE MIXING OVERLAY (two-colour split with transport, %, expand)
+    // =========================================================================
+    MixBarOverlay {
+        anchors.fill: parent
+        z: 5
+        visible: !root.isCompact && opacity > 0.01
+        curTrack: root.cur
+        cornerRadius: root.radius
+        showTransport: true
+        showArtists: true
+        showPercent: true
+        showExpand: true
+        coverSize: MusicStyle.playerBarCover
+        coverRadius: Math.round(MusicStyle.playerBarCover / 3)
+        onExpandRequested: root.expandRequested()
     }
 
     // =========================================================================

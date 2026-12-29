@@ -1,4 +1,5 @@
 //@ pragma UseQApplication
+//@ pragma AppId ii-music
 //@ pragma Env QS_NO_RELOAD_POPUP=1
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
@@ -201,6 +202,7 @@ Scope {
     function quitApp(): void {
         if (root.quitting) return;
         root.quitting = true;
+        MusicMix.shutdown();
         MusicStore.shutdown();
         Qt.quit();
     }

@@ -11,6 +11,7 @@ Item {
     property real durationMs: 0
     property bool playing: false
     property bool flat: false
+    property bool gliding: false       // `positionMs` is travelling to another song's place
     // Colours for surfaces with their own scheme (cover Now Playing). The wave leaves a gap
     // where the handle sits, so the handle is always drawn there.
     property color indicatorColor: MusicStyle.colPrimary
@@ -21,11 +22,22 @@ Item {
     property real strokeWidth: root.flat ? MusicStyle.playerSeekFlatStroke : MusicStyle.playerSeekStroke
     property real wavelength: MusicStyle.playerSeekWavelength
     property real amplitude: root.flat ? 0 : MusicStyle.playerSeekAmplitude
+    // Optional scheduled DJ mix start marker (in ms); -1 disables indicator cleanly.
+    property real mixMarkerMs: -1
+    property real mixDurationMs: 0
 
     property bool scrubbing: false
     property real scrubRatio: 0
 
     readonly property bool hasDuration: root.durationMs > 0
+    readonly property bool hasMixMarker: root.hasDuration
+        && root.mixMarkerMs >= 0
+        && root.mixMarkerMs < root.durationMs - 100
+    readonly property real mixStartRatio: root.hasMixMarker
+        ? Math.max(0, Math.min(1, root.mixMarkerMs / root.durationMs)) : -1
+    readonly property real mixEndRatio: root.hasMixMarker && root.mixDurationMs > 0
+        ? Math.max(root.mixStartRatio, Math.min(1, (root.mixMarkerMs + root.mixDurationMs) / root.durationMs))
+        : root.mixStartRatio
     readonly property real ratio: root.scrubbing
         ? root.scrubRatio
         : (root.hasDuration ? Math.max(0, Math.min(1, root.positionMs / root.durationMs)) : 0)
@@ -81,6 +93,7 @@ Item {
         visible: root.hasDuration && !root.flat
         anchors.fill: parent
         value: root.ratio
+        eased: !root.gliding
         running: root.playing && root.visible && MusicPlayer.windowVisible && MusicStyle.animate && !root.scrubbing
         strokeWidth: root.strokeWidth
         wavelength: root.wavelength
@@ -120,6 +133,21 @@ Item {
         }
     }
 
+    // Orange scheduled DJ Mix zone (visible only when a non-bypass mix is armed)
+    Rectangle {
+        visible: root.hasMixMarker
+        x: Math.max(0, Math.min(root.width - width, root.width * root.mixStartRatio))
+        width: {
+            if (root.mixEndRatio > root.mixStartRatio + 0.004)
+                return Math.max(10, root.width * (root.mixEndRatio - root.mixStartRatio));
+            return Math.max(10, root.width - x);
+        }
+        anchors.verticalCenter: parent.verticalCenter
+        height: root.flat ? Math.max(6, root.strokeWidth + 3) : 10
+        radius: height / 2
+        color: MusicStyle.colTertiary
+    }
+
     MouseArea {
         id: seekArea
         anchors.fill: parent
@@ -153,7 +181,9 @@ Item {
 
     MusicToolTip {
         requireOverlay: false
-        text: MusicStyle.formatTime(root.displayMs)
+        text: (root.hasMixMarker && root.displayMs >= root.mixMarkerMs)
+            ? (MusicStyle.formatTime(root.displayMs) + " · Mix")
+            : MusicStyle.formatTime(root.displayMs)
         alternativeVisibleCondition: root.scrubbing
         extraVisibleCondition: false
     }

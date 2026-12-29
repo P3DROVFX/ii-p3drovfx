@@ -520,6 +520,24 @@ def _extract_embedded_cover(audio: Any, cache_dir: Path) -> str:
     return ""
 
 
+def _cover_gone(uri: str) -> bool:
+    return bool(uri) and not os.path.isfile(urllib.parse.unquote(urllib.parse.urlparse(uri).path))
+
+
+def _with_cover(entry: dict[str, Any], cache_dir: Path) -> dict[str, Any]:
+    """The covers live in the cache, which may be emptied while the index stays: read it from the
+    song again. One that cannot be read now is tried at the next scan."""
+    if mutagen is not None and _cover_gone(entry.get("embeddedCover") or ""):
+        try:
+            audio = mutagen.File(str(entry.get("path") or ""), easy=False)
+        except Exception:  # noqa: BLE001
+            return entry
+        cover = _extract_embedded_cover(audio, cache_dir)
+        if cover:
+            entry["embeddedCover"] = cover
+    return entry
+
+
 def _extract_embedded_lyrics(path: Path) -> str:
     if mutagen is None:
         return ""
@@ -2504,7 +2522,7 @@ class SourcesManager:
                         if ct.get("mtime") != ast.st_mtime or ct.get("size") != ast.st_size:
                             cache_ok = False
                             break
-                        entry = dict(ct)
+                        entry = _with_cover(dict(ct), self.cache_dir)
                         entry["folderCover"] = folder_cover
                         reused[entry["videoId"]] = entry
                     if cache_ok and reused:
@@ -2600,7 +2618,7 @@ class SourcesManager:
                     for ct in emb_cached
                 ):
                     for ct in emb_cached:
-                        entry = dict(ct)
+                        entry = _with_cover(dict(ct), self.cache_dir)
                         entry["folderCover"] = folder_cover
                         new_index[entry["videoId"]] = entry
                         pending_partial[entry["videoId"]] = entry
@@ -2633,7 +2651,7 @@ class SourcesManager:
                     and "trackNumber" in cached
                     and "cueEmbedded" in cached
                 ):
-                    entry = dict(cached)
+                    entry = _with_cover(dict(cached), self.cache_dir)
                     entry["folderCover"] = folder_cover
                     new_index[vid] = entry
                     pending_partial[vid] = entry
@@ -3002,6 +3020,7 @@ class SourcesManager:
                 known = self._local_item(vid)
                 use_covers = bool(self._config["settings"].get("covers", True))
             if known and known.get("mtime") == st.st_mtime and known.get("size") == st.st_size:
+                known = _with_cover(dict(known), self.cache_dir)
                 items.append(known)
                 if vid in self._opened:
                     opened[vid] = known
@@ -3032,7 +3051,10 @@ class SourcesManager:
     def _local_track_dto(self, item: dict[str, Any]) -> dict[str, Any]:
         vid = item["videoId"]
         use_covers = bool(self._config["settings"].get("covers", True))
-        thumb = item.get("embeddedCover") or (item.get("folderCover") if use_covers else "") or ""
+        embedded = item.get("embeddedCover") or ""
+        if _cover_gone(embedded):
+            embedded = ""       # the scan brings it back, and the page sees it change
+        thumb = embedded or (item.get("folderCover") if use_covers else "") or ""
         liked_set = set(self._local_state["liked"])
         play_counts = self._local_state["playCounts"]
         album = str(item.get("album", "") or "")

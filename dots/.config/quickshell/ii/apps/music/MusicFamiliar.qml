@@ -76,6 +76,12 @@ QtObject {
         }
     }
 
+    // Songs the user likes, saved or plays, for the mixer to find company for a song.
+    function songs(): var {
+        _index();
+        return _songs.map(s => s.item);
+    }
+
     // New opening shelves for a home about to be shown. Its own songs are left to it.
     function deal(home, except = null): void {
         _index();

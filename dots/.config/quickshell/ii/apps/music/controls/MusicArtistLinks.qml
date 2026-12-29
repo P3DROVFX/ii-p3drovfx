@@ -50,7 +50,23 @@ Item {
     }
     readonly property string cleanAlbum: (root.albumName || "").trim()
     readonly property bool hasLinks: root.normalizedArtists.length > 0 || root.cleanAlbum.length > 0
-    readonly property var tokens: {
+    // Links are dear to make, and every player bar and dock has them, on screen or not. Making them
+    // all again took most of the time of a song change. So they are made for a number of names, and
+    // take the names from here: the same ones in another array change nothing, other ones change the
+    // text, and what is out of sight waits until it is seen.
+    property var tokens: []
+    readonly property string _tokenText: JSON.stringify(root._makeTokens())
+    property string _taken: "[]"
+    function _take(): void {
+        if (!root.visible || root._taken === root._tokenText) return;
+        root._taken = root._tokenText;
+        root.tokens = JSON.parse(root._taken);
+    }
+    on_TokenTextChanged: root._take()
+    onVisibleChanged: root._take()
+    Component.onCompleted: root._take()
+    readonly property var _none: ({ kind: "text", text: "", id: "", tabular: false })
+    function _makeTokens(): var {
         if (!root.hasLinks) return [];
         const out = [];
         if (root.prefixText.length > 0)
@@ -132,12 +148,12 @@ Item {
 
         Repeater {
             id: lineRepeater
-            model: root.hasLinks && !root.wrap ? root.tokens : []
+            model: root.hasLinks && !root.wrap ? root.tokens.length : 0
 
             Item {
                 id: tokenItem
-                required property var modelData
                 required property int index
+                readonly property var modelData: root.tokens[index] ?? root._none
                 readonly property bool interactive: modelData.kind !== "text"
                 readonly property real startX: singleLine.offsetFor(index)
                 readonly property real naturalWidth: interactive ? linkBtn.implicitWidth : plainText.implicitWidth
@@ -248,11 +264,12 @@ Item {
         spacing: 0
 
         Repeater {
-            model: root.hasLinks && root.wrap ? root.tokens : []
+            model: root.hasLinks && root.wrap ? root.tokens.length : 0
 
             Item {
                 id: wrapToken
-                required property var modelData
+                required property int index
+                readonly property var modelData: root.tokens[index] ?? root._none
                 readonly property bool interactive: modelData.kind !== "text"
                 readonly property real naturalWidth: interactive ? wrapLinkBtn.implicitWidth : wrapPlainText.implicitWidth
 

@@ -240,12 +240,13 @@ AbstractButton {
                     radius: MusicStyle.quickRowRadius
                     color: MusicStyle.reliefBase
                     readonly property real pad: height * 0.12
+                    ReliefCover { id: miniCover; coverUrl: MusicPlayer.current?.coverUrl || "" }
                     ReliefMap {
                         width: land.width * 3
                         height: land.height * 3
                         scale: 1 / 3
                         transformOrigin: Item.TopLeft
-                        coverUrl: MusicPlayer.current?.coverUrl || ""
+                        cover: miniCover.texture
                         peak: Qt.vector2d(width * 0.72, height * 0.44)
                         peakRadius: height * 0.3
                         focusRadius: height * 0.5

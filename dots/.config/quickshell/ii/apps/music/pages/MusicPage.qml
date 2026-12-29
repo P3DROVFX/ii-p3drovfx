@@ -45,6 +45,7 @@ ListView {
     onListRowsChanged: syncRows()
     onRowsKeyChanged: syncRows()
     ListModel { id: rowModel }
+    readonly property ListModel rowsModel: rowModel
     model: rowModel
 
     function checkMore() {
@@ -52,7 +53,43 @@ ListView {
                 && contentY + height * 2 >= originY + contentHeight)
             pager.more();
     }
-    onContentYChanged: checkMore()
+    // A header that changes height (or a new left margin) moves the origin, not the view:
+    // a page resting at its top stays there.
+    property bool _atTop: true
+    function _keepTop(): void {
+        if (!root._atTop || root.pendingY > 0 || root.moving) return;
+        if (Math.abs(root.contentY - root.originY) > 0.5) root.contentY = root.originY;
+    }
+    onContentYChanged: {
+        root._atTop = root.contentY <= root.originY + 1;
+        checkMore();
+    }
+    onOriginYChanged: root._keepTop()
+    onLeftMarginChanged: root.contentX = -root.leftMargin
+
+    // Another layout of the same list (Mix on/off): the header fades in and the rows glide
+    // from where they were. Call beginSwitch() right before the change.
+    property real switchProgress: 1
+    readonly property bool switching: root.switchProgress < 1
+    property real _switchHeader: 0
+    readonly property real rowShift: root.switching && root.headerItem
+        ? (root._switchHeader - root.headerItem.height) * (1 - root.switchProgress) : 0
+    function beginSwitch(): void {
+        root.scrollToTop();
+        if (!MusicStyle.animate) return;
+        root._switchHeader = root.headerItem?.height ?? 0;
+        switchAnim.restart();
+    }
+    NumberAnimation {
+        id: switchAnim
+        target: root
+        property: "switchProgress"
+        from: 0
+        to: 1
+        duration: MusicStyle.motionEnter.duration
+        easing.type: MusicStyle.motionEnter.type
+        easing.bezierCurve: MusicStyle.motionEnter.bezierCurve
+    }
 
     clip: true
     boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
@@ -127,6 +164,25 @@ ListView {
             root.tryRestore(true);
             root.pendingY = 0;
         }
+    }
+
+    // Rows being reordered by their handle: delegates read these.
+    property int dragFrom: -1
+    property int dragTo: -1
+    property real dragY: 0
+    // Off before the drop: the new order arrives with the rows already in place.
+    property bool dragging: false
+    function dragRow(index: int, dy: real): void {
+        root.dragging = true;
+        root.dragFrom = index;
+        root.dragTo = Math.max(0, Math.min(root.count - 1, index + Math.round(dy / MusicStyle.mixRowPitch)));
+        root.dragY = Math.max(-index * MusicStyle.mixRowPitch, Math.min((root.count - 1 - index) * MusicStyle.mixRowPitch, dy));
+    }
+    function dropRow(): void {
+        root.dragging = false;
+        root.dragFrom = -1;
+        root.dragTo = -1;
+        root.dragY = 0;
     }
 
     function scrollToTop() {

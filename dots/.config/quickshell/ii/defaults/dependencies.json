@@ -75,6 +75,25 @@
             ]
         },
         {
+            "id": "music-mixer",
+            "tier": "optional",
+            "label": "ii Music Mix",
+            "description": "Analyze tracks, mix transitions and export DJ sets in ii Music.",
+            "packages": [
+                { "arch": "python-numpy", "fedora": "python3-numpy", "python": "numpy" },
+                { "arch": "python-scipy", "fedora": "python3-scipy", "python": "scipy" },
+                { "arch": "ffmpeg", "fedora": "ffmpeg-free", "bin": "ffmpeg" },
+                { "arch": "libpulse", "fedora": "pulseaudio-libs" }
+            ]
+        },
+        {
+            "id": "music-mixer-rubberband",
+            "tier": "optional",
+            "label": "ii Music Mix · Rubber Band",
+            "description": "Preserve pitch during tempo changes in ii Music Mix.",
+            "packages": [{ "arch": "rubberband", "fedora": "rubberband-libs" }]
+        },
+        {
             "id": "bluez-utils",
             "tier": "required",
             "label": "bluetoothctl",

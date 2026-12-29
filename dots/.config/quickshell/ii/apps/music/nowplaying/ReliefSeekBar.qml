@@ -10,6 +10,9 @@ Item {
     property real ratio: 0
     property bool playing: false
     property bool endless: false
+    // Where the next song is mixed in, 0…1; -1 when it is not.
+    property real mixStart: -1
+    property real mixEnd: -1
     readonly property bool settling: root.playing ? root.amplitude < 4.95 : root.amplitude > 0.05
     signal scrubbed(real ratio)
     signal released()
@@ -28,6 +31,35 @@ Item {
         if (root.playing) root.phase = (root.phase + 27 * MusicStyle.reliefTick / 1000 / 44) % 1;
     }
 
+    // The stretch of the mix, behind the line.
+    Rectangle {
+        readonly property bool on: !root.endless && root.mixStart >= 0
+        // Kept while it fades out.
+        property real start: 0
+        property real end: 0
+        Behavior on start { enabled: MusicStyle.animate && zone.opacity > 0.05; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on end { enabled: MusicStyle.animate && zone.opacity > 0.05; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        function take(): void { if (on) { start = root.mixStart; end = Math.max(root.mixStart, root.mixEnd); } }
+        onOnChanged: take()
+        Component.onCompleted: take()
+        Connections {
+            target: root
+            function onMixStartChanged() { zone.take(); }
+            function onMixEndChanged() { zone.take(); }
+        }
+        id: zone
+        x: Math.min(start * root.width, root.width - width)
+        width: Math.max(18, (end - start) * root.width)
+        y: 15
+        height: 18
+        radius: 9
+        color: MusicStyle.reliefRail
+        border.width: 2
+        border.color: MusicStyle.reliefInk
+        opacity: on ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { enabled: MusicStyle.animate; NumberAnimation { duration: 300 } }
+    }
     ShaderEffect {
         readonly property int pad: 8
         x: -pad
