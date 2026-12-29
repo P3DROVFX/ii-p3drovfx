@@ -1329,6 +1329,8 @@ class AnalysisStore:
 
 # Songs of the playing queue kept downloaded and analyzed ahead of the listener.
 QUEUE_LOOKAHEAD = 12
+# A set to put in order needs all its songs; of a library of a thousand, these are enough for now.
+BATCH_WINDOW = 60
 
 
 class AnalysisWorker:
@@ -1511,8 +1513,30 @@ class AnalysisWorker:
         self._emit({"event": "analysisError", "videoId": video_id, "error": str(exc)[:120]})
         self._mark_done(video_id)
 
+    def drop_batches(self, keep: set[str], wanted: set[str] = frozenset()) -> None:
+        """Stop downloading for playlists nobody looks at or plays any more."""
+        with self._lock:
+            old = {pid: b for pid, b in self._batches.items() if pid not in keep}
+            still = set(wanted).union(*(b["remaining"] for pid, b in self._batches.items() if pid in keep))
+            songs = set().union(*(b["remaining"] for b in old.values())) - still
+        if not old:
+            return
+        dropped = self.cache.cancel(songs)
+        updates = []
+        with self._lock:
+            for vid in dropped:
+                self._queued_prio.pop(vid, None)
+            for pid, batch in old.items():
+                batch["remaining"] -= dropped
+                if not batch["remaining"] and self._batches.pop(pid, None):
+                    updates.append({"event": "analysisProgress", "playlistId": pid, "active": False,
+                                    "done": batch["total"], "total": batch["total"]})
+        for ev in updates:
+            self._emit(ev)
+
     def enqueue_playlist(self, playlist_id: str, tracks: list[dict[str, Any]]) -> dict[str, Any]:
-        """Queue all unanalyzed (or older-schema) tracks in a playlist.
+        """Queue the unanalyzed (or older-schema) tracks in a playlist, BATCH_WINDOW at a time.
+        Asked again, a long playlist goes on; while it plays, prioritize_queue stays ahead of it.
 
         Returns already-cached v7 summaries AND legacy fallback summaries immediately so UI badges
         stay populated while background v7 re-indexing runs at low priority!
@@ -1536,7 +1560,8 @@ class AnalysisWorker:
                     cached_map[vid] = older
                 pending.append((vid, local_path))
 
-        total = len(seen)
+        total = len(seen) - max(0, len(pending) - BATCH_WINDOW)
+        pending = pending[:BATCH_WINDOW]
         done = total - len(pending)
         with self._lock:
             if pending:

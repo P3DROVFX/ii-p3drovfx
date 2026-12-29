@@ -37,7 +37,14 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 - Events carry the `uid` of the row. The queue may have moved since they were
   sent, so match by it, never by index.
 - `AudioCache.prefetch` takes a priority: 0 to 2 for the songs about to play, up to
-  5 for the rest of the queue ahead, 10 for long lists (one at a time).
+  5 for the rest of the queue ahead, 10 for long lists (one at a time). A long playlist is
+  queued 60 songs at a time, and `drop_batches` cancels the waiting ones of the list left behind.
+- `mix_cache.pin(path)` / `unpin(path)` count who holds a file open. `StreamDeckSource`
+  does it for deck A, deck B and the preview, and `_evict_lru` skips what is pinned. `.part`
+  files go when the process that wrote them is gone or after five quiet minutes.
+- The audio thread never waits for a plan, the database or a decoder closing: those run on
+  the `mix-ahead` thread and `_transition_for` returns the last plan until the new one is in.
+  At the end of a mix deck B is swapped into a spare `DeckDSP` that is ready beforehand.
 - `MusicPlayer.feedQueue()` loads the next page of the queue and, under Mix,
   adds recommendations when few songs are left. `improveNextMix()` asks for the
   analysis of the next 12 songs (`_analyzeAhead`) and lines up the free ones with
@@ -160,7 +167,7 @@ available. The Qt tests use a fake transport and require no running shell.
 ```sh
 QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/mix
 node tests/mix_controls.cjs
-python3 -m unittest test_mix_automix test_mix_integration test_sources
+python3 -m unittest test_mix_automix test_mix_cache test_mix_integration test_sources
 python3 test_mix_reorder.py
 python3 test_mix_install.py
 python3 ../../apps/music/tests/test_mix_player.py

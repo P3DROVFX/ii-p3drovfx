@@ -7,6 +7,7 @@ and playback never download the same track twice.
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import heapq
 import os
@@ -16,6 +17,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from collections import Counter
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, Callable
@@ -39,6 +41,42 @@ def is_youtube_id(video_id: str) -> bool:
 
 def _safe_stem(video_id: str) -> str:
     return _SAFE_KEY_RE.sub("_", video_id)[:80]
+
+
+# Files a deck has open: it reads them again at every seek, so making room must not take them.
+# Counted, because the same song can be on deck A, on deck B and in the preview.
+_pins: Counter[str] = Counter()
+_pins_lock = threading.Lock()
+
+
+def pin(path: Path) -> None:
+    with _pins_lock:
+        _pins[str(path)] += 1
+
+
+def unpin(path: Path) -> None:
+    with _pins_lock:
+        _pins[str(path)] -= 1
+        if _pins[str(path)] <= 0:
+            del _pins[str(path)]
+
+
+def _pinned() -> set[str]:
+    with _pins_lock:
+        return set(_pins)
+
+
+_PART_RE = re.compile(r"\.(\d+)\.\d+\.part")
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
 
 
 # Priorities up to this one belong to songs that play next.
@@ -156,6 +194,21 @@ class AudioCache:
             self._inflight[video_id] = fut
             self._push(video_id, {"future": fut, "local": local_path}, priority)
         return fut
+
+    def cancel(self, video_ids) -> set[str]:
+        """Forget downloads nobody waits for any more: the ones not started, and not wanted by
+        the songs about to play. Returns those it dropped."""
+        dropped = {}
+        with self._work:
+            for vid in video_ids:
+                job = self._jobs.get(vid)
+                if job and job["priority"] >= QUEUE_PRIORITY:
+                    del self._jobs[vid]
+                    self._inflight.pop(vid, None)
+                    dropped[vid] = job["future"]
+        for future in dropped.values():
+            future.cancel()
+        return set(dropped)
 
     def _push(self, video_id: str, job: dict[str, Any], priority: int) -> None:
         job["priority"] = priority
@@ -299,6 +352,7 @@ class AudioCache:
             final = self.cache_dir / f"{stem}{ext}"
             os.replace(part, final)
             self._evict_lru()
+            self.clear_stale_parts()
             self._emit({
                 "event": "cacheStatus",
                 "videoId": video_id,
@@ -307,7 +361,8 @@ class AudioCache:
             })
             return final
         except Exception as exc:
-            part.unlink(missing_ok=True)
+            for left in self.cache_dir.glob(f"{glob.escape(part.name)}*"):     # yt-dlp adds an extension
+                left.unlink(missing_ok=True)
             self._emit({
                 "event": "cacheStatus",
                 "videoId": video_id,
@@ -394,8 +449,9 @@ class AudioCache:
         try:
             files = []
             total = 0
+            pinned = _pinned()
             for f in self.cache_dir.iterdir():
-                if not f.is_file() or f.suffix == ".part":
+                if ".part" in f.name or not f.is_file():
                     continue
                 st = f.stat()
                 total += st.st_size
@@ -407,6 +463,8 @@ class AudioCache:
             for _mtime, sz, f in files:
                 if total <= target:
                     break
+                if str(f) in pinned:
+                    continue
                 try:
                     f.unlink(missing_ok=True)
                     total -= sz
@@ -420,7 +478,7 @@ class AudioCache:
         count = 0
         try:
             for f in self.cache_dir.iterdir():
-                if f.is_file() and f.suffix != ".part":
+                if f.is_file() and ".part" not in f.name:
                     total += f.stat().st_size
                     count += 1
         except OSError:
@@ -434,10 +492,15 @@ class AudioCache:
         }
 
     def clear_stale_parts(self) -> None:
+        """Remove what a download left behind when its process ended before it did."""
         now = time.time()
-        try:
-            for f in self.cache_dir.iterdir():
-                if f.is_file() and ".part" in f.name and now - f.stat().st_mtime > 300:
+        for f in self.cache_dir.iterdir():
+            if ".part" not in f.name:
+                continue
+            owner = _PART_RE.search(f.name)
+            try:
+                quiet = now - f.stat().st_mtime
+                if quiet > 300 or (owner and not _is_running(int(owner[1]))):
                     f.unlink(missing_ok=True)
-        except OSError:
-            pass
+            except OSError:
+                pass

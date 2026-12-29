@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""The mixer's downloads: what stays on disk, what stops, and how far ahead they go."""
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+import mix_cache
+from mix_analyzer import BATCH_WINDOW, AnalysisStore, AnalysisWorker
+from mix_cache import AudioCache
+
+
+class CacheTest(unittest.TestCase):
+    def setUp(self):
+        self._folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self._folder.cleanup)
+        self.dir = Path(self._folder.name)
+        self.cache = AudioCache(cache_dir=self.dir / "audio")
+        self.addCleanup(self.cache.close)
+
+    def file(self, name, size=9000, age=0):
+        path = self.cache.cache_dir / name
+        path.write_bytes(b"0" * size)
+        os.utime(path, (time.time() - age,) * 2)
+        return path
+
+    def test_what_a_deck_plays_is_not_evicted(self):
+        self.cache.max_bytes = 20000
+        playing, old = self.file("playing.webm", age=90), self.file("old.webm", age=80)
+        self.file("new.webm")
+        mix_cache.pin(playing)      # on deck A and in the preview
+        mix_cache.pin(playing)
+        mix_cache.unpin(playing)
+        self.cache._evict_lru()
+        self.assertTrue(playing.exists())
+        self.assertFalse(old.exists())
+        mix_cache.unpin(playing)
+        self.file("newer.webm", 15000)
+        self.cache._evict_lru()
+        self.assertFalse(playing.exists())
+        self.assertEqual(dict(mix_cache._pins), {})
+
+    def test_leftovers_go_and_live_downloads_stay(self):
+        gone = self.file("aaaaaaaaaaa.4194399.5.part")          # beyond pid_max: nobody's
+        mine = self.file(f"bbbbbbbbbbb.{os.getpid()}.5.part.webm")
+        quiet = self.file(f"ccccccccccc.{os.getpid()}.6.part", age=400)
+        self.cache.clear_stale_parts()
+        self.assertEqual([p.exists() for p in (gone, mine, quiet)], [False, True, False])
+
+    def test_another_playlist_stops_the_downloads_of_the_last(self):
+        gate, events = threading.Event(), []
+
+        def fetch(video_id, _local=None):
+            gate.wait(5)
+            raise RuntimeError("no network")
+        self.cache._fetch_and_store = fetch
+        store = AnalysisStore(self.dir / "analysis.db")
+        worker = AnalysisWorker(self.cache, store, on_event=events.append)
+        try:
+            songs = [{"videoId": f"{i:011d}"} for i in range(200)]
+            first = worker.enqueue_playlist("A", songs[:100])
+            self.assertEqual((first["pending"], first["total"]), (BATCH_WINDOW, BATCH_WINDOW))
+            worker.prioritize_queue(songs[10:20], 0)
+            wanted = {s["videoId"] for s in songs[30:33]}
+            worker.drop_batches({"queue", "B"}, wanted)
+            left = {int(v) for v in self.cache._jobs}
+            self.assertLessEqual({30, 31, 32}, left, "the new playlist has them too")
+            self.assertLessEqual({13, 14, 15}, left, "they play next")
+            self.assertFalse(left & set(range(33, BATCH_WINDOW)))
+            # What was dropped can be asked for again.
+            worker.enqueue_playlist("A", songs[40:50])
+            self.assertLessEqual(set(range(40, 50)), {int(v) for v in self.cache._jobs})
+        finally:
+            gate.set()
+            worker.close()
+            store.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

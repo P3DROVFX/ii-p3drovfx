@@ -10,6 +10,7 @@ Protocol matches MusicBackend.qml:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -325,6 +326,9 @@ class MixDaemon:
             tracks = req.get("tracks") or []
             if not isinstance(tracks, list):
                 raise ValueError("invalid_tracks")
+            if pl_id != "queue":
+                self.analyzer.drop_batches({"queue", pl_id, self.engine._playlist_id},
+                                           {str(t.get("videoId") or "") for t in tracks})
             return self.analyzer.enqueue_playlist(pl_id, tracks)
 
         if op == "getAnalysis":
@@ -694,6 +698,11 @@ def main() -> None:
             deps["message"] = f"The mixer engine failed to load: {_DSP_IMPORT_ERROR}"
         UnavailableMixDaemon(deps, playlists_dir=args.playlists_dir).serve()
         return
+    # The audio thread shares the interpreter with the analysis and the plans. At the usual 5 ms
+    # per turn it could wait longer than its buffer lasts; and nothing loaded so far is garbage.
+    sys.setswitchinterval(0.0005)
+    gc.collect()
+    gc.freeze()
     daemon = MixDaemon(
         silent=args.silent,
         cache_dir=args.cache_dir,

@@ -25,6 +25,7 @@ from mix_dsp import (
     CHANNELS,
     DECK_B_ENTRY_FADE_MS,
     HOLD_A_POST_RAMP_SEC,
+    post_ramp_sec,
     MASTER_CEILING_LIN,
     deck_gain_db,
     MAX_STRETCH_RATIO_DELTA,
@@ -301,6 +302,7 @@ def export_mixed_audio(
                         post_ramp_active = True
                         post_ramp_elapsed = 0
                         post_ramp_start_spd = handoff_spd
+                        post_ramp_total = int(round(post_ramp_sec(handoff_spd, 1.0) * SAMPLE_RATE))
                         post_ramp_target_spd = 1.0
                     else:
                         post_ramp_active = False
