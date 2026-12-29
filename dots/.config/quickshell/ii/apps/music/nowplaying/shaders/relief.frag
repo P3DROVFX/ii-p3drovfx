@@ -91,19 +91,21 @@ float waveCrest;       // 0..1 circular bass wave amplitude at this fragment
 float shimmerCrest;    // 0..1 melodic & high-frequency shimmer energy at this fragment
 float apron;           // the slope that carries the lines on, from the foot of the summit to the edges of the page
 float hillHeight;      // summit elevation contribution at this fragment (for contour spacing & colour plateaus)
+float minD;            // closest rise-weighted summit distance (symmetric across peak and peak2)
 // The land at a place of the page, 0..1, and what warps it (yz): the cylinder around the album art
 // that travels outwards with the music. How the music bends it here is the same wherever it is
 // looked at from, so the rim of the page can show it turned.
 struct Swing { float push, glide, hiAngle, fine, hiPhase, hiBoost, strength, twist, coast; };
-vec3 ground(vec2 px, Swing s) {
-    vec2 from = px - ubuf.peak;
+vec3 ground(vec2 px, vec2 center, Swing s) {
+    vec2 from = px - center;
     float far = length(from) / max(244.0 * ubuf.grain, 1.0);
     // The land forms keep about the same size all the way out: a plain log of the distance made
     // them small and slow around the cover, where the lines piled up.
     float radialCoord = log(max(far, 0.22) + 2.0) * 5.0 - ubuf.radialFlow - s.push;
     float ang = atan(from.y, from.x) + s.glide + s.hiAngle;
     float beyond = max(0.0, far - 1.8);
-    float girth = 2.95 + 0.3 * beyond * beyond / (beyond + 0.6);
+    // Taper girth to zero at the origin so a moving polar centre never exposes a starburst pinch.
+    float girth = (2.95 + 0.3 * beyond * beyond / (beyond + 0.6)) * smoothstep(0.0, 0.35, far);
     vec3 pRad = vec3(cos(ang) * girth, sin(ang) * girth, radialCoord);
     // The land also changes by itself all the time, bass or not: the cylinder slides through the
     // noise, each of the three layers its own way, so it goes nowhere as a whole.
@@ -117,20 +119,28 @@ vec3 ground(vec2 px, Swing s) {
     return vec3(fbm(pWarped + t * vec3(-0.27, -0.36, 0.0), s.fine, s.hiPhase, s.hiBoost), warp);
 }
 float field(vec2 px) {
-    float d = summit(px);
-    float near = exp(-d * d * 0.55) * ubuf.rise, hill = 13.5 * exp(-d * d * 0.95) * ubuf.rise, radius = ubuf.peakRadius, reach = d;
+    float riseSum = max(ubuf.rise + ubuf.rise2, 1e-4);
+    float w2 = ubuf.rise2 / riseSum;
+    vec2 activePeak = mix(ubuf.peak, ubuf.peak2, w2);
+    float activeRadius = mix(ubuf.peakRadius, ubuf.peakRadius2, w2);
+
+    float d1raw = summit(px);
+    float d1 = ubuf.rise > 1e-4 ? d1raw / ubuf.rise : 1e4;
+    float near = exp(-d1raw * d1raw * 0.55) * ubuf.rise, hill = 13.5 * exp(-d1raw * d1raw * 0.95) * ubuf.rise, radius = ubuf.peakRadius, reach = d1raw;
+    float d = d1;
     second = -1.0;
-    d /= max(ubuf.rise, 0.05);
     if (ubuf.rise2 > 0.0) {
-        float e = summit2(px);
-        float near2 = exp(-e * e * 0.55) * ubuf.rise2, hill2 = 13.5 * exp(-e * e * 0.95) * ubuf.rise2;
+        float d2raw = summit2(px);
+        float d2 = ubuf.rise2 > 1e-4 ? d2raw / ubuf.rise2 : 1e4;
+        float near2 = exp(-d2raw * d2raw * 0.55) * ubuf.rise2, hill2 = 13.5 * exp(-d2raw * d2raw * 0.95) * ubuf.rise2;
         second = hill2 - hill;
-        reach = mix(d, e, ubuf.rise2 / max(ubuf.rise + ubuf.rise2, 1e-4));
+        reach = mix(d1raw, d2raw, w2);
         radius = mix(radius, ubuf.peakRadius2, near2 / max(near + near2, 1e-4));
         near = max(near, near2);
         hill = max(hill, hill2);
-        d = min(d, e / max(ubuf.rise2, 0.05));
+        d = min(d1, d2);
     }
+    minD = d;
     apron = 26.0 * exp(-reach * 0.32);
     float fine = 1.0 - near * 0.96;
     float land = smoothstep(0.88, 1.45, d);     // waves push the land outward, not the cover coast
@@ -163,12 +173,15 @@ float field(vec2 px) {
     vec2 hub = ubuf.resolution * 0.5;
     float rim = abs(ubuf.spin) > 0.0005 ? smoothstep(1.12, 1.25, length((px - hub) / hub)) * land : 0.0;
     vec2 turnedPx = hub + rot2(px - hub, -ubuf.spin);
-    if (rim > 0.0) apron = mix(apron, 26.0 * exp(-0.32 * summit(turnedPx) / max(ubuf.rise, 0.05)), ubuf.rise2 > 0.0 ? 0.0 : rim);
+    if (rim > 0.0) {
+        float turnedReach = length((turnedPx - activePeak) * vec2(0.92, 1.06)) / max(activeRadius, 1.0);
+        apron = mix(apron, 26.0 * exp(-0.32 * turnedReach), rim);
+    }
 
-    // Polar geometry around the album art centre.
-    vec2 fromPeak = px - ubuf.peak;
+    // Polar geometry around the active album art centre (symmetric across song transitions).
+    vec2 fromPeak = px - activePeak;
     float distPeak = length(fromPeak);
-    float rc = distPeak / max(ubuf.peakRadius, 1.0);
+    float rc = distPeak / max(activeRadius, 1.0);
     float rcFlow = distPeak / max(244.0 * ubuf.grain, 1.0);
     float angle = atan(fromPeak.y, fromPeak.x);
 
@@ -218,8 +231,8 @@ float field(vec2 px) {
         + (midHit - lowMidHit) * 0.12 * drive) * land;
     Swing swing = Swing(shockRadialPush, swirlAngle, hiAngle, fine, hiPhase, hiBoost, strength, warpTwist, smoothstep(0.70, 1.38, d));
     vec3 land3 = vec3(0.5);
-    if (rim < 1.0) land3 += (ground(px, swing) - 0.5) * (1.0 - rim);
-    if (rim > 0.0) land3 += (ground(turnedPx, swing) - 0.5) * rim;
+    if (rim < 1.0) land3 += (ground(px, activePeak, swing) - 0.5) * (1.0 - rim);
+    if (rim > 0.0) land3 += (ground(turnedPx, activePeak, swing) - 0.5) * rim;
     // Two lands averaged are flatter than either.
     land3 = (land3 - 0.5) / sqrt(rim * rim + (1.0 - rim) * (1.0 - rim)) + 0.5;
     float h = land3.x;
@@ -274,7 +287,7 @@ void main() {
     float other = second;
     float crest = waveCrest;
     float shimmer = shimmerCrest;
-    float hillV = hillHeight, apronV = apron;
+    float hillV = hillHeight, apronV = apron, coverD = minD;
 
     // The colours: a wash of the second pair, its edge torn by the land, thin ahead of itself
     // and darker where the pigment gathers.
@@ -326,7 +339,7 @@ void main() {
     float lit = clamp(dot(grad / (length(grad) + 0.06), lightDir), -1.0, 1.0);
     float landV = v - hillV * 0.88;
     float gl = max(fwidth(landV), 1e-4);
-    float farBloom = smoothstep(1.35, 2.20, summit(px) / max(ubuf.rise, 0.05));
+    float farBloom = smoothstep(1.35, 2.20, coverD);
     float steps = (smoothstep(-0.5, 0.5, (landV - 9.4) / gl) * 0.13
                 + smoothstep(-0.5, 0.5, (landV - 7.8) / gl) * 0.09
                 + smoothstep(-0.5, 0.5, (landV - 6.2) / gl) * 0.06) * farBloom;

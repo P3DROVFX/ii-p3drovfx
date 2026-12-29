@@ -527,8 +527,8 @@ Item {
         ratio: root.shownRatio
         playing: root.going
         endless: root.endless
-        mixStart: root.np.mixStart
-        mixEnd: root.np.mixEnd
+        mixStart: turn.turning ? -1 : root.np.mixStart
+        mixEnd: turn.turning ? -1 : root.np.mixEnd
         onScrubbed: r => root.dragRatio = r
         onReleased: {
             const ms = root.dragRatio * MusicPlayer.durationMs;

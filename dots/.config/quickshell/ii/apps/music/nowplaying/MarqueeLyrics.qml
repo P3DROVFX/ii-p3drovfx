@@ -24,7 +24,7 @@ Item {
         height: 0
     }
     readonly property var lines: lyrics.showSynced
-        ? Array.from(lyrics.isSourceTrack ? lyrics.sourceSyncedLines : LyricsService.syncedLines) : []
+        ? Array.from(lyrics.activeSyncedLines) : []
     readonly property int currentLine: {
         const at = root.clock.ms / 1000 + lyrics.lyricsOffsetSec + 0.05;
         let i = -1;
@@ -215,18 +215,19 @@ Item {
         }
         NowPlayingStageButton {
             y: none.y + none.height + 32
-            symbol: lyrics.isSourceTrack ? "upload_file" : "refresh"
-            text: lyrics.isSourceTrack ? Translation.tr("Add lyrics") : Translation.tr("Search again")
+            symbol: lyrics.effectiveProvider === "source" ? "upload_file" : "refresh"
+            text: lyrics.effectiveProvider === "source" ? Translation.tr("Add lyrics") : Translation.tr("Search again")
             bg: MusicStyle.marqueeWell
             bgHover: MusicStyle.marqueeWellHover
             bgActive: MusicStyle.marqueeWellActive
             ink: MusicStyle.marqueeInk
             onClicked: {
-                if (lyrics.isSourceTrack) {
+                if (lyrics.effectiveProvider === "source") {
                     lyrics.pickLyricsFile();
                 } else {
                     LyricsService.retrySearch();
-                    lyrics.loadYouTube();
+                    if (lyrics.isSourceTrack) lyrics.loadSourceLyrics();
+                    else lyrics.loadYouTube();
                 }
             }
         }
@@ -242,14 +243,16 @@ Item {
             id: sourceBtn
             implicitHeight: 40
             corners: [20, 8, 8, 20]
-            symbol: lyrics.isSourceTrack ? (lyrics.sourceCustom ? "edit_note" : lyrics.isLocalTrack ? "folder" : "dns") : lyrics.chosen.icon
-            label: Translation.tr("Lyrics source") + (lyrics.sourceName && !lyrics.isSourceTrack ? " · " + lyrics.sourceName : "")
+            symbol: lyrics.effectiveProvider === "auto" && lyrics.useSourceLyrics
+                ? (lyrics.sourceCustom ? "edit_note" : lyrics.isLocalTrack ? "folder" : "dns")
+                : lyrics.chosen.icon
+            label: Translation.tr("Lyrics source") + (lyrics.sourceName ? " · " + lyrics.sourceName : "")
             iconPx: 20
             bg: MusicStyle.marqueeWell
             bgHover: MusicStyle.marqueeWellHover
             bgActive: MusicStyle.marqueeWellActive
             ink: MusicStyle.marqueeInk
-            onClicked: lyrics.isSourceTrack ? lyrics.openCustomMenu(sourceBtn) : lyrics.openSources(sourceBtn)
+            onClicked: lyrics.openSources(sourceBtn)
         }
         NowPlayingStageButton {
             id: translateBtn

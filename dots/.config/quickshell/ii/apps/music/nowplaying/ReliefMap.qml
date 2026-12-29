@@ -33,6 +33,13 @@ Item {
     property vector2d peak: Qt.vector2d(884, 330)
     property real peakRadius: 244
     property real focusRadius: 340
+    // Rise-weighted active peak, matching relief.frag so downstream shaders never jump on settle().
+    readonly property real _riseWeight: (root.rise + root.rise2) > 0.0001 ? root.rise2 / (root.rise + root.rise2) : 0
+    readonly property vector2d activePeak: Qt.vector2d(
+        root.peak.x + (root.peak2.x - root.peak.x) * root._riseWeight,
+        root.peak.y + (root.peak2.y - root.peak.y) * root._riseWeight
+    )
+    readonly property real activePeakRadius: Math.max(1, root.peakRadius + (root.peakRadius2 - root.peakRadius) * root._riseWeight)
     property vector4d calm: Qt.vector4d(270, 372, 430, 260)
     property real footStart: height - 260
     property real grain: 1               // size of the land forms, grows with the page
@@ -395,13 +402,20 @@ Item {
     onPeakChanged: root.moved()
     onPeakRadiusChanged: root.moved()
     onFocusRadiusChanged: root.moved()
+    onPeak2Changed: root.moved()
+    onPeakRadius2Changed: root.moved()
+    onFocusRadius2Changed: root.moved()
     onCalmChanged: root.moved()
     onFootStartChanged: root.moved()
     onSpreadChanged: root.moved()
     onRiseChanged: root.moved()
+    onRise2Changed: root.moved()
     onCoverChanged: root.moved()
+    onCover2Changed: root.moved()
     onBaseColorChanged: root.moved()
     onInkColorChanged: root.moved()
+    onBaseColor2Changed: root.moved()
+    onInkColor2Changed: root.moved()
     onTickingChanged: root.moved()
     Component.onCompleted: {
         root.ready = true;

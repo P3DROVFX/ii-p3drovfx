@@ -107,16 +107,25 @@ QtObject {
             }
             if (typeof msg.playbackRate === "number" && msg.playbackRate > 0)
                 root.playbackRate = msg.playbackRate;
-            root.nextMixStartMs = (typeof msg.nextMixStartSec === "number" && msg.nextMixStartSec >= 0)
-                ? msg.nextMixStartSec * 1000 : -1;
-            root.nextMixDurationMs = (typeof msg.nextMixDurationSec === "number" && msg.nextMixDurationSec > 0)
-                ? msg.nextMixDurationSec * 1000 : 0;
-            root.nextMixBypass = Boolean(msg.nextMixBypass);
             root.vuA = Number(msg.vuA || 0);
             root.vuB = Number(msg.vuB || 0);
             root.vuL = Number(msg.vuL || 0);
             root.vuR = Number(msg.vuR || 0);
             root.statusUpdated(posMs, durMs, idx, root.inTransition, root.transitionProgress);
+            const nextStart = (typeof msg.nextMixStartSec === "number" && msg.nextMixStartSec >= 0)
+                ? msg.nextMixStartSec * 1000 : -1;
+            const nextDur = (typeof msg.nextMixDurationSec === "number" && msg.nextMixDurationSec > 0)
+                ? msg.nextMixDurationSec * 1000 : 0;
+            const nextBypass = Boolean(msg.nextMixBypass);
+            if (nextStart < 0 || nextBypass) {
+                root.nextMixStartMs = nextStart;
+                root.nextMixBypass = nextBypass;
+                root.nextMixDurationMs = nextDur;
+            } else {
+                root.nextMixBypass = nextBypass;
+                root.nextMixDurationMs = nextDur;
+                root.nextMixStartMs = nextStart;
+            }
         } else if (ev === "transitionState") {
             root.inTransition = !!msg.active;
             root.transitionProgress = Number(msg.progress || 0);

@@ -34,7 +34,7 @@ Rectangle {
 
     readonly property bool synced: lyricsData.showSynced
     readonly property var lines: root.synced
-        ? Array.from(lyricsData.isSourceTrack ? lyricsData.sourceSyncedLines : LyricsService.syncedLines)
+        ? Array.from(lyricsData.activeSyncedLines)
         : lyricsData.showPlain ? Array.from(lyricsData.shownLines).map(t => ({ text: t })) : []
     readonly property int currentLine: {
         if (!root.synced || root.lines.length === 0) return -1;

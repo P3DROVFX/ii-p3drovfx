@@ -37,6 +37,8 @@ Item {
         // Kept while it fades out.
         property real start: 0
         property real end: 0
+        Behavior on start { enabled: MusicStyle.animate && zone.opacity > 0.05; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on end { enabled: MusicStyle.animate && zone.opacity > 0.05; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         function take(): void { if (on) { start = root.mixStart; end = Math.max(root.mixStart, root.mixEnd); } }
         onOnChanged: take()
         Component.onCompleted: take()

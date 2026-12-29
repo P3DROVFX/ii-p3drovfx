@@ -42,7 +42,7 @@ Item {
     }
     readonly property bool synced: lyrics.showSynced
     readonly property var lines: root.synced
-        ? Array.from(lyrics.isSourceTrack ? lyrics.sourceSyncedLines : LyricsService.syncedLines)
+        ? Array.from(lyrics.activeSyncedLines)
         : lyrics.showPlain ? Array.from(lyrics.shownLines).map(t => ({ text: t })) : []
     readonly property int current: {
         if (!root.synced) return -1;
@@ -425,8 +425,8 @@ Item {
         property var source: viewSource
         property vector2d size: Qt.vector2d(width, height)
         property vector2d origin: Qt.vector2d(root.pageOrigin.x, root.pageOrigin.y)
-        property vector2d peak: root.map ? root.map.peak : Qt.vector2d(0, 0)
-        property real peakRadius: root.map ? Math.max(1, root.map.peakRadius) : 1
+        property vector2d peak: root.map ? root.map.activePeak : Qt.vector2d(0, 0)
+        property real peakRadius: root.map ? root.map.activePeakRadius : 1
         property real grain: root.map ? root.map.grain : 1
         property real pulse: root.map ? root.map.pulse : 0
         property real beat: root.map ? root.map.beat : 0
@@ -470,7 +470,7 @@ Item {
             menuAt.x = point.position.x;
             menuAt.y = point.position.y;
             MusicStore.openActions([[
-                { icon: "lyrics", label: Translation.tr("Lyrics source"), run: () => Qt.callLater(() => lyrics.isSourceTrack ? lyrics.openCustomMenu(menuAt) : lyrics.openSources(menuAt)) },
+                { icon: "lyrics", label: Translation.tr("Lyrics source"), run: () => Qt.callLater(() => lyrics.openSources(menuAt)) },
                 { icon: "translate", label: Translation.tr("Translate lyrics"), run: () => Qt.callLater(() => lyrics.openTranslation(menuAt)) }
             ]], menuAt);
         }
