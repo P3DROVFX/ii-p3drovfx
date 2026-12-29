@@ -73,25 +73,32 @@ TestCase {
     }
 
     function test_registry() {
-        compare(entries.length, 36);
-        compare(new Set(entries.map(w => w.widgetId)).size, 36);
-        for (const name of ["clock", "media", "weather", "timer", "pomodoro", "resources", "sports", "calendar", "countdown"])
-            for (const size of ["1x1", "2x1", "1x2"]) {
-                const id = "neural_dashboard_" + name + "_" + size;
-                compare(WidgetsRegistry.getStyleOverride(id), id);
-            }
+        compare(entries.length, 18);
+        compare(new Set(entries.map(w => w.widgetId)).size, 18);
+        for (const name of ["clock", "media", "weather", "timer", "pomodoro", "resources", "sports", "calendar", "countdown"]) {
+            const id = "neural_dashboard_" + name;
+            compare(WidgetsRegistry.getStyleOverride(id), id);
+        }
     }
 
     function test_layout_data() {
-        return entries.map(entry => ({tag: entry.widgetId, entry}));
+        const rows = [];
+        for (const entry of entries) {
+            const layouts = entry.tileType ? ["1x1", "2x1", "1x2"] : [entry.name];
+            for (const layout of layouts)
+                rows.push({tag: entry.widgetId + "_" + layout, entry, layout});
+        }
+        return rows;
     }
     function test_layout(data) {
-        const id = data.tag;
+        const id = data.entry.widgetId;
         const widget = load(id);
         const preview = load(id, true);
         const options = Config.options.background.widgets[id];
-        const width = data.entry.name.includes("2x1") ? 492 : 240;
-        const height = data.entry.name.includes("1x2") ? 492 : 240;
+        if (data.entry.tileType)
+            options.layout = data.layout;
+        const width = data.layout.includes("2x1") ? 492 : 240;
+        const height = data.layout.includes("1x2") ? 492 : 240;
         verify(options.showBackground);
         for (const item of [widget, preview]) {
             compare(item.configEntryName, id);
@@ -120,8 +127,10 @@ TestCase {
             fuzzyCompare(widget.implicitHeight, height * percent / 100, 0.01);
         }
         widget.paused = true;
-        if (data.entry.tileType)
+        if (data.entry.tileType) {
             verify(!widget.tile.polling);
+            options.layout = "1x1";
+        }
         mouseClick(preview, 60, 40);
         compare(GlobalStates.lastOpened, "");
     }
@@ -242,7 +251,8 @@ TestCase {
     }
 
     function test_drag_and_edit() {
-        const clock = load("neural_dashboard_clock_2x1");
+        const clock = load("neural_dashboard_clock");
+        clock.options.layout = "2x1";
         tryCompare(clock, "entryDone", true);
         mouseDrag(clock, 115, 100, 65, 30, Qt.LeftButton);
         verify(clock.x > 40);
@@ -262,7 +272,8 @@ TestCase {
     }
 
     function test_dashboard_controls() {
-        const media = load("neural_dashboard_media_2x1");
+        const media = load("neural_dashboard_media");
+        media.options.layout = "2x1";
         const playing = MprisController.isPlaying;
         press(media, "play");
         compare(MprisController.isPlaying, !playing);
@@ -271,16 +282,19 @@ TestCase {
         canvas.editMode = true;
         verify(!findChild(media, "play").enabled);
         canvas.editMode = false;
-        const preview = load("neural_dashboard_media_1x1", true);
+        media.options.layout = "1x1";
+        const preview = load("neural_dashboard_media", true);
         press(preview, "play");
         compare(MprisController.isPlaying, playing);
     }
 
     function test_pause() {
-        const resources = load("neural_dashboard_resources_2x1");
-        const sports = load("neural_dashboard_sports_1x2");
-        load("neural_dashboard_sports_1x1", true);
-        load("neural_dashboard_resources_2x1", true);
+        const resources = load("neural_dashboard_resources");
+        resources.options.layout = "2x1";
+        const sports = load("neural_dashboard_sports");
+        sports.options.layout = "1x2";
+        load("neural_dashboard_sports", true);
+        load("neural_dashboard_resources", true);
         compare(ResourceUsage.requests.history, 1);
         compare(SportsService.subscribers, 1);
         resources.paused = true;

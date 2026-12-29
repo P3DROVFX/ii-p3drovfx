@@ -168,6 +168,12 @@ Item {
                 }
                 Binding {
                     target: widgetLoader.item
+                    property: "layoutInstanceId"
+                    value: slot.modelData.id
+                    when: widgetLoader.status === Loader.Ready && !!slot.meta?.tileType
+                }
+                Binding {
+                    target: widgetLoader.item
                     property: "styleOverride"
                     value: WidgetsRegistry.getStyleOverride(slot.modelData.widgetId) || ""
                     when: widgetLoader.status === Loader.Ready

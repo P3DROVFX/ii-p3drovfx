@@ -18,11 +18,11 @@ def build_modules(tmp):
     sources.extend([ROOT / WIDGETS / "utility" / name for name in ["SearchActions.qml", "NeuralWaterCard.qml"]])
     module, singleton, real = build_dashboard(tmp, "".join(p.read_text() for p in sources))
 
-    # Use the real per-size defaults, with plain Qt objects in place of the
+    # Use the real per-widget defaults, with plain Qt objects in place of the
     # persistent JsonObjects. Tests never start processes or write shell state.
     source = (ROOT / "modules/common/Config.qml").read_text()
     sections = re.findall(r"property JsonObject (?:neural_\w+|water_reminder): JsonObject \{[^}]+\}", source)
-    assert len(sections) == 37
+    assert len(sections) == 19
     defaults = "\n".join(sections).replace("JsonObject", "QtObject")
     module("Quickshell", {"Quickshell": singleton('property var screens: []; function shellPath(path) { return path }')})
     module("Quickshell.Io", {

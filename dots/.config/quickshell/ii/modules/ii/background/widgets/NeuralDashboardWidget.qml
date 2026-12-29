@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.common.quickToggles.androidStyle
 import qs.modules.common.quickToggles.androidStyle.neural
@@ -15,8 +16,19 @@ ExpressiveCardWidget {
     configEntryName: styleOverride
     readonly property var design: configEntryName ? WidgetsRegistry.getWidgetMetadata(configEntryName) : null
     readonly property NeuralTile tile: chooser.item as NeuralTile
-    designWidth: design?.columns === 4 ? 492 : 240
-    designHeight: design?.rows === 4 ? 492 : 240
+    // Previews for an individual copy (Edit Mode and lock screen) have
+    // its id but no desktop instance. Gallery previews use the default.
+    property string layoutInstanceId: widgetInstance?.id ?? ""
+    readonly property var placement: layoutInstanceId
+        ? WidgetPlacement.findEntry(Config.options.background.activeWidgets, layoutInstanceId) : null
+    readonly property string layout: {
+        const value = placement?.neuralLayout ?? options?.layout;
+        return value === "2x1" || value === "1x2" ? value : "1x1";
+    }
+    readonly property int columns: layout === "2x1" ? 4 : 2
+    readonly property int rows: layout === "1x2" ? 4 : 2
+    designWidth: columns === 4 ? 492 : 240
+    designHeight: rows === 4 ? 492 : 240
     showCard: false
     cardColor: options?.showBackground === false || !tile ? "transparent"
         : WidgetColorScheme.tintBackground(tile.card.defaultSurface)
@@ -45,8 +57,8 @@ ExpressiveCardWidget {
         modelData: ({
             type: root.design?.tileType ?? "",
             id: root.configEntryName,
-            sizeW: root.design?.columns ?? 2,
-            sizeH: root.design?.rows ?? 2,
+            sizeW: root.columns,
+            sizeH: root.rows,
             desktopHost: root
         })
     }

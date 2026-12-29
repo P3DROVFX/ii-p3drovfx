@@ -16,6 +16,7 @@ ContentPage {
     signal goBack()
 
     property string desktopWidgetId: ""
+    property string desktopInstanceId: ""
     readonly property var metadata: WidgetsRegistry.getWidgetMetadata(desktopWidgetId)
     readonly property var options: Config.options.background.widgets[desktopWidgetId]
     readonly property var water: Config.options.background.widgets.water_reminder
@@ -34,14 +35,34 @@ ContentPage {
             scale: Math.min(1, Math.max(0, parent.width - 44) / Math.max(1, implicitWidth), 340 / Math.max(1, implicitHeight))
             property var entry: root.metadata
             onEntryChanged: {
-                if (entry)
-                    setSource(entry.qmlPath, { isPreview: true, styleOverride: entry.styleOverride ?? "" });
-                else
+                if (!entry) {
                     source = "";
+                    return;
+                }
+                const props = { isPreview: true, styleOverride: entry.styleOverride ?? "" };
+                if (entry.tileType)
+                    props.layoutInstanceId = Qt.binding(() => root.desktopInstanceId);
+                setSource(entry.qmlPath, props);
             }
         }
     }
     WidgetPlacementNote { widgetId: root.desktopWidgetId }
+    ColumnLayout {
+        visible: !!root.metadata?.tileType
+        Layout.fillWidth: true
+        spacing: 4
+        ContentSubsectionLabel { text: Translation.tr("Layout") }
+        ConfigSelectionArray {
+            objectName: "dashboardLayout"
+            options: [
+                { value: "1x1", displayName: "1×1", icon: "crop_square", tooltip: Translation.tr("Square") },
+                { value: "2x1", displayName: "2×1", icon: "crop_landscape", tooltip: Translation.tr("Horizontal") },
+                { value: "1x2", displayName: "1×2", icon: "crop_portrait", tooltip: Translation.tr("Vertical") }
+            ]
+            currentValue: preview.item?.layout ?? root.options?.layout ?? "1x1"
+            onSelected: value => Config.setNeuralDashboardLayout(root.desktopWidgetId, value, root.desktopInstanceId)
+        }
+    }
     WidgetSizeSlider { options: root.options }
     ConfigSwitch {
         objectName: "showBackground"

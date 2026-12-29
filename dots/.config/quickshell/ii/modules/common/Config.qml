@@ -951,6 +951,35 @@ Singleton {
         GlobalStates.editHistoryEndBatch();
     }
 
+    // Settings changes the default and every copy. The canvas menu can
+    // instead change just the selected copy when several share one face.
+    function setNeuralDashboardLayout(widgetId, layout, instanceId = "") {
+        const options = root.options.background.widgets[widgetId];
+        if (!widgetId.startsWith("neural_dashboard_") || !options || !["1x1", "2x1", "1x2"].includes(layout))
+            return;
+        if (instanceId && root.countWidgetInstances(widgetId) > 1) {
+            root._editWidgetEntry(instanceId, entry => {
+                if (entry.widgetId === widgetId)
+                    entry.neuralLayout = layout;
+            });
+            return;
+        }
+        const previous = options.layout;
+        const list = root.options.background.activeWidgets;
+        const overrides = list.filter(entry => entry.widgetId === widgetId && entry.neuralLayout);
+        GlobalStates.editHistoryBeginBatch();
+        if (previous !== layout) {
+            options.layout = layout;
+            GlobalStates.editHistoryPush({
+                undo: () => { options.layout = previous; },
+                redo: () => { options.layout = layout; }
+            });
+        }
+        for (const copy of overrides)
+            root._editWidgetEntry(copy.id, entry => { delete entry.neuralLayout; });
+        GlobalStates.editHistoryEndBatch();
+    }
+
     // A widget instance id that nothing else holds. `Date.now()` alone is not
     // one: two widgets added inside the same millisecond - a batch, or a
     // double click on a catalogue row, both of which are ordinary now that a
@@ -1222,7 +1251,7 @@ Singleton {
     //
     // Bump `currentConfigVersion` and add a matching block to `migrateRaw()`
     // whenever an existing key changes type or meaning.
-    readonly property int currentConfigVersion: 36
+    readonly property int currentConfigVersion: 37
     // Defaults have to be captured before the file lands, because deserializing
     // is what destroys them. FileView loads asynchronously, so at component
     // completion the adapter still holds nothing but the QML defaults.
@@ -2046,6 +2075,48 @@ Singleton {
                 visualizer.lengthPx = visualizer.lengthPx ?? visualizer.length;
                 delete visualizer.length;
             }
+        }
+
+        // v36 -> v37: the three desktop shapes now share one catalogue entry.
+        // Prefer the shape actually on the canvas over unused default sections.
+        // Keep instance ids, monitor forks, pins and lock placements intact.
+        if (from < 37 && raw.background && typeof raw.background === "object" && !Array.isArray(raw.background)) {
+            const bg = raw.background;
+            const oldId = /^(neural_dashboard_(?:clock|media|weather|timer|pomodoro|resources|sports|calendar|countdown))_(1x1|2x1|1x2)$/;
+            const widgets = bg.widgets && typeof bg.widgets === "object" && !Array.isArray(bg.widgets) ? bg.widgets : {};
+            const chosen = new Set();
+            const adopt = (id, match) => {
+                const key = match[1];
+                const saved = widgets[id];
+                widgets[key] = Object.assign({}, saved && typeof saved === "object" ? saved : {}, { layout: match[2] });
+                chosen.add(key);
+            };
+            for (const entry of Array.isArray(bg.activeWidgets) ? bg.activeWidgets : []) {
+                const match = oldId.exec(entry?.widgetId);
+                if (!match)
+                    continue;
+                const key = match[1];
+                if (!chosen.has(key))
+                    adopt(entry.widgetId, match);
+                else if (widgets[key].layout !== match[2])
+                    entry.neuralLayout = match[2];
+                entry.widgetId = key;
+            }
+            for (const id of Object.keys(widgets)) {
+                const match = oldId.exec(id);
+                if (!match)
+                    continue;
+                const saved = widgets[id];
+                const customized = saved?.showBackground === false || (saved?.widgetSize ?? 100) !== 100;
+                if (!chosen.has(match[1]) && customized)
+                    adopt(id, match);
+                delete widgets[id];
+            }
+            if (chosen.size)
+                bg.widgets = widgets;
+            const center = oldId.exec(raw.lock?.centerWidget);
+            if (center)
+                raw.lock.centerWidget = center[1];
         }
 
         raw.configVersion = root.currentConfigVersion;
@@ -5474,219 +5545,84 @@ Singleton {
                         property string shortcut2: "files"
                         property string shortcut3: "ai_chat"
                     }
-                    property JsonObject neural_dashboard_clock_1x1: JsonObject {
+                    property JsonObject neural_dashboard_clock: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_clock_2x1: JsonObject {
+                    property JsonObject neural_dashboard_media: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_clock_1x2: JsonObject {
+                    property JsonObject neural_dashboard_weather: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_media_1x1: JsonObject {
+                    property JsonObject neural_dashboard_timer: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_media_2x1: JsonObject {
+                    property JsonObject neural_dashboard_pomodoro: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_media_1x2: JsonObject {
+                    property JsonObject neural_dashboard_resources: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_weather_1x1: JsonObject {
+                    property JsonObject neural_dashboard_sports: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_weather_2x1: JsonObject {
+                    property JsonObject neural_dashboard_calendar: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }
-                    property JsonObject neural_dashboard_weather_1x2: JsonObject {
+                    property JsonObject neural_dashboard_countdown: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
                         property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_timer_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_timer_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_timer_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_pomodoro_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_pomodoro_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_pomodoro_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_resources_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_resources_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_resources_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_sports_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_sports_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_sports_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_calendar_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_calendar_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_calendar_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_countdown_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_countdown_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool showBackground: true
-                    }
-                    property JsonObject neural_dashboard_countdown_1x2: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
+                        property string layout: "1x1"
                         property int widgetSize: 100
                         property bool showBackground: true
                     }

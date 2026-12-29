@@ -555,6 +555,7 @@ Item {
 
         sourceComponent: EditWidgetConfigPanel {
             id: configPanel
+            instanceId: root.instanceId
             widgetId: root.instance ? root.instance.widgetId : ""
             maxWidth: root.configWidth
             maxHeight: root.configMaxHeight

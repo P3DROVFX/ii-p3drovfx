@@ -9,23 +9,17 @@ import qs.modules.common
 Singleton {
     id: root
 
-    // The desktop stores each shape separately. Both gallery loaders and
-    // the canvas pass styleOverride, even before a preview has an instance.
-    function neuralSizes(face, category, icon, name, description) {
-        return ["1x1", "2x1", "1x2"].map(size => {
-            const key = "neural_dashboard_" + face.toLowerCase() + "_" + size;
-            return {
-                widgetId: key,
-                name: name + " (" + size + ")",
-                category, icon, description,
-                qmlPath: Qt.resolvedUrl("NeuralDashboardWidget.qml"),
-                styleOverride: key,
-                tileType: "neural" + face + "Widget",
-                columns: size === "2x1" ? 4 : 2,
-                rows: size === "1x2" ? 4 : 2,
-                configPage: "widgets/DesktopNeuralWidgetConfig.qml"
-            };
-        });
+    // A desktop face keeps the same identity when the user changes its layout.
+    function neuralDashboard(face, category, icon, name, description) {
+        const key = "neural_dashboard_" + face.toLowerCase();
+        return {
+            widgetId: key,
+            name, category, icon, description,
+            qmlPath: Qt.resolvedUrl("NeuralDashboardWidget.qml"),
+            styleOverride: key,
+            tileType: "neural" + face + "Widget",
+            configPage: "widgets/DesktopNeuralWidgetConfig.qml"
+        };
     }
 
     // List of built-in widgets
@@ -1641,23 +1635,23 @@ Singleton {
             "description": Translation.tr("Launcher search with three shortcuts you can customize."),
             "configPage": "widgets/DesktopNeuralWidgetConfig.qml"
         },
-        ...root.neuralSizes("Clock", "Clock", "schedule", Translation.tr("Neural Dial"),
+        root.neuralDashboard("Clock", "Clock", "schedule", Translation.tr("Neural Dial"),
             Translation.tr("Analog hands, digital time and the next alarm.")),
-        ...root.neuralSizes("Media", "Media", "album", Translation.tr("Neural Vinyl"),
+        root.neuralDashboard("Media", "Media", "album", Translation.tr("Neural Vinyl"),
             Translation.tr("Record sleeve, playback position and player controls.")),
-        ...root.neuralSizes("Weather", "Weather", "partly_cloudy_day", Translation.tr("Neural Forecast"),
+        root.neuralDashboard("Weather", "Weather", "partly_cloudy_day", Translation.tr("Neural Forecast"),
             Translation.tr("Current conditions and temperature ranges for the next few days.")),
-        ...root.neuralSizes("Timer", "Utility", "timer", Translation.tr("Neural Stopwatch"),
+        root.neuralDashboard("Timer", "Utility", "timer", Translation.tr("Neural Stopwatch"),
             Translation.tr("Record laps, pause and reset the stopwatch.")),
-        ...root.neuralSizes("Pomodoro", "Utility", "filter_vintage", Translation.tr("Neural Focus"),
+        root.neuralDashboard("Pomodoro", "Utility", "filter_vintage", Translation.tr("Neural Focus"),
             Translation.tr("A petal for each step of your focus or break.")),
-        ...root.neuralSizes("Resources", "Resources", "data_usage", Translation.tr("Neural Rings"),
+        root.neuralDashboard("Resources", "Resources", "data_usage", Translation.tr("Neural Rings"),
             Translation.tr("Concentric gauges for CPU, memory, storage and graphics.")),
-        ...root.neuralSizes("Sports", "Utility", "scoreboard", Translation.tr("Neural Scoreboard"),
+        root.neuralDashboard("Sports", "Utility", "scoreboard", Translation.tr("Neural Scoreboard"),
             Translation.tr("Live scores, upcoming games and standings.")),
-        ...root.neuralSizes("Calendar", "Date", "date_range", Translation.tr("Neural Week"),
+        root.neuralDashboard("Calendar", "Date", "date_range", Translation.tr("Neural Week"),
             Translation.tr("Choose a weekday and see the events on your calendar.")),
-        ...root.neuralSizes("Countdown", "Utility", "hourglass_top", Translation.tr("Neural Hourglass"),
+        root.neuralDashboard("Countdown", "Utility", "hourglass_top", Translation.tr("Neural Hourglass"),
             Translation.tr("Follow the countdown, pause it or add a minute.")),
     ]
 
