@@ -520,6 +520,9 @@ class MixDaemon:
         if op == "triggerMixNow":
             return self.engine.trigger_mix_now(req.get("presetName"))
 
+        if op == "handBack":
+            return self.engine.hand_back()
+
         if op == "getLyricsOffsets":
             return {"offsets": self.lyrics_offsets.get_all()}
 

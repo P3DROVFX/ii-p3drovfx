@@ -66,6 +66,7 @@ MAX_STRETCH_RATIO_DELTA = 0.28  # safety clamp for combined beatmatch + manual s
 MASTER_CEILING_DB = -0.5
 MASTER_CEILING_LIN = 10.0 ** (MASTER_CEILING_DB / 20.0)  # ~0.944061 (-0.5 dBFS)
 PREBUFFER_LEAD_SEC = 5.5        # Pre-buffer Deck B >= 5 s before out_start_sec
+HAND_GLIDE_SEC = 4.0             # The crossfader goes to B by itself when this much of A is left
 HOLD_A_POST_RAMP_SEC = 3.0      # Smooth 3.0 s return ramp to 1.0x after hold_a transition
 LOOP_STOP_FADE_MS = 10.0        # 10 ms anti-bleed micro-fade for Beat Loop at t=1.0
 LOOP_SEAM_MS = 4.0              # 4 ms (3-5 ms) C1 raised-cosine seam & release crossfade for clickless Beat Loop
@@ -2634,6 +2635,49 @@ def volume_to_gain(volume: float) -> float:
     return clamp(float(volume), 0.0, 1.0) ** 3
 
 
+class LiveDeck:
+    """What a hand does to one deck, on top of whatever the transition does."""
+
+    # pad: (effect, strongest amount, parameter)
+    PADS = {
+        "echo_34": ("echo", 0.85, 0.75), "dub_echo": ("dub_echo", 0.9, 0.75), "reverb_wash": ("reverb", 0.82, 0.75),
+        "freeze": ("freeze", 1.0, 0.0), "roll_14": ("beat_roll", 1.0, 0.25), "roll_18": ("beat_roll", 1.0, 0.125),
+        "gate_116": ("gate_116", 1.0, 0.0), "phaser": ("phaser", 1.0, 0.0), "flanger": ("flanger", 0.90, 0.5),
+        "bitcrush": ("bitcrush", 0.9, 0.0), "radio": ("radio", 1.0, 0.0), "vinyl_brake": ("vinyl_brake", 1.0, 0.0),
+    }
+    __slots__ = ("eq", "filter", "pad", "amount", "started")
+
+    def __init__(self):
+        self.eq = [1.0, 1.0, 1.0]   # low, mid, high: 0 to 1.45
+        self.filter = 0.0           # -1 muffled, 0 open, 1 no bass
+        self.pad = "none"
+        self.amount = 1.0
+        self.started = 0.0
+
+    def update(self, params: dict[str, Any]) -> None:
+        for i, key in enumerate(("eqLow", "eqMid", "eqHigh")):
+            if key in params:
+                self.eq[i] = clamp(float(params[key]), 0.0, 1.45)
+        if "filter" in params:
+            self.filter = clamp(float(params["filter"]), -1.0, 1.0)
+        if "fxAmount" in params:
+            self.amount = clamp(float(params["fxAmount"]), 0.0, 1.0)
+        if "fxPad" in params:
+            pad = str(params["fxPad"] or "none").lower()
+            if pad != self.pad:
+                self.pad, self.started = pad, time.monotonic()
+
+    def fx(self) -> tuple[str, float, float]:
+        kind, amount, param = self.PADS.get(self.pad, ("none", 0.0, 0.0))
+        if kind == "vinyl_brake":   # half a stop is not a stop
+            return kind, amount, clamp((time.monotonic() - self.started) / 0.85, 0.0, 1.0)
+        return kind, amount * self.amount, param
+
+    def state(self) -> dict[str, Any]:
+        return {"eqLow": self.eq[0], "eqMid": self.eq[1], "eqHigh": self.eq[2],
+                "filter": self.filter, "fxPad": self.pad, "fxAmount": self.amount}
+
+
 class DualDeckEngine:
     """Master Dual-Deck DSP Engine driving seamless DJ transitions, Live Remixing & Loop Preview."""
 
@@ -2709,10 +2753,8 @@ class DualDeckEngine:
         self._post_ramp_target_speed = 1.0
 
         # Live Performance DJ Deck Controls (multiplicative/offset overlay — never fights automation!)
-        self._live_eq = [1.0, 1.0, 1.0]        # Low, Mid, High (0.0 .. 1.45, 1.0 = neutral)
-        self._live_filter = 0.0                # -1.0 (LPF) .. 0.0 (neutral) .. +1.0 (HPF)
-        self._live_fx_pad = "none"             # none | echo_34 | reverb_wash | roll_14 | roll_18 | flanger | vinyl_brake
-        self._live_fx_started_at = 0.0
+        self._live = [LiveDeck(), LiveDeck()]
+        self._fader = self._fader_now = 0.0    # 0 = A, 1 = B. Only a transition made by hand listens to it.
         self._live_tempo_scale = 1.0           # 0.92 .. 1.08 (pitch-locked!)
         self._mix_now_requested = False
         self._mix_now_target_sec = -1.0
@@ -2852,6 +2894,7 @@ class DualDeckEngine:
         self._armed_index = self._arming_index = -1
         self._armed_in_cue = -1.0
         self._in_transition = self._mix_now_requested = False
+        self._fader = self._fader_now = 0.0
 
     def _close_decks(self) -> None:
         self._fx_tail = None
@@ -2953,55 +2996,89 @@ class DualDeckEngine:
             self._muted = bool(muted)
 
     def set_live_control(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Update Live DJ Deck performance controls in real time (applied as overlay!)."""
+        """Turn the knobs of deck "a", "b" or, with no `deck`, of both."""
         with self._lock:
-            if "eqLow" in params:
-                self._live_eq[0] = clamp(float(params["eqLow"]), 0.0, 1.45)
-            if "eqMid" in params:
-                self._live_eq[1] = clamp(float(params["eqMid"]), 0.0, 1.45)
-            if "eqHigh" in params:
-                self._live_eq[2] = clamp(float(params["eqHigh"]), 0.0, 1.45)
-            if "filter" in params:
-                self._live_filter = clamp(float(params["filter"]), -1.0, 1.0)
-            if "fxPad" in params:
-                nxt = str(params["fxPad"] or "none").lower()
-                if nxt != self._live_fx_pad:
-                    self._live_fx_pad = nxt
-                    self._live_fx_started_at = time.monotonic()
+            if params.get("resetAll"):
+                self._live = [LiveDeck(), LiveDeck()]
+                self._live_tempo_scale = 1.0
+            deck = params.get("deck")
+            for i, live in enumerate(self._live):
+                if deck not in ("a", "b") or "ab"[i] == deck:
+                    live.update(params)
             if "tempoScale" in params:
                 self._live_tempo_scale = clamp(float(params["tempoScale"]), 0.92, 1.08)
-            if params.get("resetAll"):
-                self._live_eq = [1.0, 1.0, 1.0]
-                self._live_filter = 0.0
-                self._live_fx_pad = "none"
-                self._live_tempo_scale = 1.0
-            return {
-                "eqLow": self._live_eq[0],
-                "eqMid": self._live_eq[1],
-                "eqHigh": self._live_eq[2],
-                "filter": self._live_filter,
-                "fxPad": self._live_fx_pad,
-                "tempoScale": self._live_tempo_scale,
-            }
+            if "fader" in params:
+                self._fader = clamp(float(params["fader"]), 0.0, 1.0)
+            return {**self._live[1 if deck == "b" else 0].state(), **self._live_state_locked()}
+
+    def _live_state_locked(self) -> dict[str, Any]:
+        return {"decks": [d.state() for d in self._live], "tempoScale": self._live_tempo_scale, "fader": self._fader}
+
+    def _by_hand_locked(self) -> bool:
+        return self._in_transition and bool(self._trans_cfg.get("by_hand"))
+
+    def _progress_locked(self) -> float:
+        if not self._in_transition:
+            return 0.0
+        if self._by_hand_locked():
+            return round(self._fader_now, 4)
+        return round(self._trans_elapsed_samples / float(max(1, self._trans_total_samples)), 4)
+
+    def _mix_now_target_locked(self, next_idx: int) -> float:
+        """The next bar of A. By hand, the moment that makes the first bar of B fall on a bar of A."""
+        pos = self._src_a.position_sec
+        lead = 0.0
+        if self._mix_now_preset == "by_hand":
+            meta_b = self._meta_b if self._armed_index == next_idx else self._plan_meta(str(self._tracks[next_idx].get("videoId") or ""))
+            if self._can_lock(self._meta_a, meta_b, pos):
+                start = max(0.0, self._in_cue(self._transition_for(self._current_index, next_idx, self._meta_a, meta_b)))
+                bar_b = next((t for t in meta_b.get("downbeats") or [] if t >= start - 0.01), start)
+                ratio_b = self.compute_beatmatch_state(self._meta_a["bpm"], meta_b["bpm"], 0.0, "hold_a")[1]
+                lead = max(0.0, bar_b - start) * ratio_b
+        return float(next((t - lead for t in self._meta_a.get("downbeats") or [] if t - lead >= pos + 0.35), pos + 0.5))
+
+    @staticmethod
+    def _can_lock(meta_a: dict[str, Any], meta_b: dict[str, Any], pos: float) -> bool:
+        if not (meta_a.get("bpm") and meta_b.get("bpm") and meta_a.get("beats") and meta_b.get("beats")):
+            return False
+        from mix_planner import GRID_SLIP, _slip
+        cue = float(meta_b.get("defaultInCue") or 0.0)
+        return (effective_bpm_with_multiplier(float(meta_a["bpm"]), float(meta_b["bpm"]))[2] <= AUTO_BEATMATCH_MAX_DIFF
+                and _slip(meta_a, pos - 20, pos + 8) < GRID_SLIP and _slip(meta_b, cue, cue + 24) < GRID_SLIP)
 
     def trigger_mix_now(self, preset_override: str | None = None) -> dict[str, Any]:
-        """Schedule a beat-quantized live transition on the VERY NEXT downbeat!"""
+        """Start the next song on the next bar. `by_hand` leaves the way to it to the crossfader."""
         with self._lock:
             if self._mode != "playlist" or self._src_a is None or self._in_transition:
                 return {"ok": False, "reason": "not_mixable"}
             next_idx = self._current_index + 1
             if next_idx >= len(self._tracks):
                 return {"ok": False, "reason": "no_next_track"}
-
-            pos_a = self._src_a.position_sec
-            downbeats = self._meta_a.get("downbeats") or []
-            target = next((t for t in downbeats if t >= pos_a + 0.35), pos_a + 0.5)
             self._mix_now_requested = True
-            self._mix_now_target_sec = float(target)
             self._mix_now_preset = preset_override
+            self._mix_now_target_sec = target = self._mix_now_target_locked(next_idx)
+            pos_a = self._src_a.position_sec
             if self._armed_index != next_idx:
                 self._arm_next_deck_async(next_idx)
             return {"ok": True, "scheduledAt": round(target, 3), "inSeconds": round(max(0.0, target - pos_a), 2)}
+
+    def hand_back(self) -> dict[str, Any]:
+        """Drop a transition by hand, or one still waiting for its bar. A goes on alone."""
+        with self._lock:
+            waiting = self._mix_now_requested and self._mix_now_preset == "by_hand"
+            if not waiting and not self._by_hand_locked():
+                return {"ok": False}
+            if self._in_transition:
+                pos = self._audible_pos_a()
+                nxt = self._current_index + 1
+                if pos >= self._out_cue(self._transition_for(self._current_index, nxt, self._meta_a, self._meta_b)) - 1.0:
+                    self._skip_transition_for_idx = self._current_index   # or Auto would start it again at once
+                self._discard_b()
+                self._deck_b_dsp.reset(initial_gain=0.0)
+            self._mix_now_requested, self._mix_now_preset = False, None
+            self._fader = self._fader_now = 0.0
+        self._emit({"event": "transitionState", "active": False, "progress": 0.0})
+        return {"ok": True}
 
     def update_transitions(self, transitions, *, playlist_id=None, replace=False):
         with self._lock:
@@ -3132,8 +3209,8 @@ class DualDeckEngine:
             self._meta_a = meta
             self._deck_a_gain_db = self._level_db(meta)
             init_ratio_a = clamp(1.0 / max(0.70, self._live_tempo_scale), 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
-            init_eq_a = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-            init_flt_a = clamp(0.5 + 0.5 * self._live_filter, 0.0, 1.0)
+            init_eq_a = (self._live[0].eq[0], self._live[0].eq[1], self._live[0].eq[2])
+            init_flt_a = clamp(0.5 + 0.5 * self._live[0].filter, 0.0, 1.0)
             self._deck_a_dsp.prewarm(
                 src_a_new.read,
                 initial_ratio=init_ratio_a,
@@ -3568,10 +3645,10 @@ class DualDeckEngine:
                 ra_s, rb_s, _, _, _ = self.compute_beatmatch_state(
                     bpm_a_s, bpm_b_s, t_prog, bm_s, spd_a_s, spd_b_s, self._live_tempo_scale
                 )
-                eq_a_s = (st_p["eqA"][0] * self._live_eq[0], st_p["eqA"][1] * self._live_eq[1], st_p["eqA"][2] * self._live_eq[2])
-                eq_b_s = (st_p["eqB"][0] * self._live_eq[0], st_p["eqB"][1] * self._live_eq[1], st_p["eqB"][2] * self._live_eq[2])
-                flt_a_s = clamp(float(st_p["filterYA"]) + 0.5 * float(self._live_filter), 0.0, 1.0)
-                flt_b_s = clamp(float(st_p["filterYB"]) + 0.5 * float(self._live_filter), 0.0, 1.0)
+                eq_a_s = (st_p["eqA"][0] * self._live[0].eq[0], st_p["eqA"][1] * self._live[0].eq[1], st_p["eqA"][2] * self._live[0].eq[2])
+                eq_b_s = (st_p["eqB"][0] * self._live[1].eq[0], st_p["eqB"][1] * self._live[1].eq[1], st_p["eqB"][2] * self._live[1].eq[2])
+                flt_a_s = clamp(float(st_p["filterYA"]) + 0.5 * float(self._live[0].filter), 0.0, 1.0)
+                flt_b_s = clamp(float(st_p["filterYB"]) + 0.5 * float(self._live[1].filter), 0.0, 1.0)
                 self._deck_a_dsp.prewarm(
                     src_a_new.read, initial_ratio=ra_s, initial_gain=float(st_p["gainA"]),
                     eq_gains=eq_a_s, filter_y=flt_a_s, entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
@@ -3602,8 +3679,8 @@ class DualDeckEngine:
                 }
             else:
                 init_ratio_a = clamp(1.0 / max(0.70, self._live_tempo_scale), 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
-                init_eq_a = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-                init_flt_a = clamp(0.5 + 0.5 * self._live_filter, 0.0, 1.0)
+                init_eq_a = (self._live[0].eq[0], self._live[0].eq[1], self._live[0].eq[2])
+                init_flt_a = clamp(0.5 + 0.5 * self._live[0].filter, 0.0, 1.0)
                 self._deck_a_dsp.prewarm(
                     src_a_new.read, initial_ratio=init_ratio_a, initial_gain=1.0,
                     eq_gains=init_eq_a, filter_y=init_flt_a, entry_fade_ms=BOUNDARY_MICRO_RAMP_MS,
@@ -3627,8 +3704,8 @@ class DualDeckEngine:
                     )
                     soft_p = normalize_soft_entry_beats(trans_cfg.get("soft_entry_beats", 0.0))
                     entry_ms_p = 0.0 if soft_p > 0.0 else (BOUNDARY_MICRO_RAMP_MS if float(st0_p["gainB"]) > 1e-4 else DECK_B_ENTRY_FADE_MS)
-                    eq_b_p = (st0_p["eqB"][0] * self._live_eq[0], st0_p["eqB"][1] * self._live_eq[1], st0_p["eqB"][2] * self._live_eq[2])
-                    flt_b_p = clamp(float(st0_p["filterYB"]) + 0.5 * float(self._live_filter), 0.0, 1.0)
+                    eq_b_p = (st0_p["eqB"][0] * self._live[1].eq[0], st0_p["eqB"][1] * self._live[1].eq[1], st0_p["eqB"][2] * self._live[1].eq[2])
+                    flt_b_p = clamp(float(st0_p["filterYB"]) + 0.5 * float(self._live[1].filter), 0.0, 1.0)
                     self._deck_b_dsp.prewarm(
                         src_b_new.read, initial_ratio=rb0_p, initial_gain=float(st0_p["gainB"]),
                         eq_gains=eq_b_p, filter_y=flt_b_p, entry_fade_ms=entry_ms_p,
@@ -3731,9 +3808,8 @@ class DualDeckEngine:
                 "muted": self._muted,
                 "playbackRate": round(self._cur_playback_rate, 4),
                 "inTransition": self._in_transition,
-                "transitionProgress": round(
-                    self._trans_elapsed_samples / float(max(1, self._trans_total_samples)), 4
-                ) if self._in_transition else 0.0,
+                "transitionProgress": self._progress_locked(),
+                "byHand": self._by_hand_locked(),
                 "nextMixStartSec": mix_start_s,
                 "nextMixDurationSec": mix_dur_s,
                 "nextMixBypass": mix_bypass,
@@ -3990,8 +4066,6 @@ class DualDeckEngine:
             cur_idx = self._current_index
             meta_a = dict(self._meta_a)
             tempo_scale_snap = float(self._live_tempo_scale)
-            live_eq_snap = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-            live_flt_snap = float(self._live_filter)
 
         def _worker() -> None:
             staged_dsp_b: DeckDSP | None = None
@@ -4007,8 +4081,8 @@ class DualDeckEngine:
                 with self._lock:
                     tr = self._transition_for(cur_idx, next_idx, meta_a, meta_b)
                     tempo_scale_snap_cur = float(self._live_tempo_scale)
-                    live_eq_cur = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-                    live_flt_cur = float(self._live_filter)
+                    live_eq_cur = (self._live[1].eq[0], self._live[1].eq[1], self._live[1].eq[2])
+                    live_flt_cur = float(self._live[1].filter)
                 # Respect exact in_start_sec (or 0.0s when pair is set to 'Sin mix' / bypass!)
                 bypass_tr = is_bypass_transition(tr)
                 in_cue = 0.0 if bypass_tr else self._in_cue(tr)
@@ -4210,6 +4284,8 @@ class DualDeckEngine:
         live_fx_pad: tuple[str, float, float] | None = None,
         pre_speed_a: float | None = None,
         gain_db: tuple[float, float] | None = None,
+        live_b: tuple[tuple[float, float, float], float, tuple[str, float, float] | None] | None = None,
+        fader: tuple[float, float] | None = None,
     ) -> tuple[np.ndarray, float, float, float]:
         """Render one 512-sample block split into 64-sample vectorized sub-blocks.
 
@@ -4246,6 +4322,8 @@ class DualDeckEngine:
         # Negative in_start_sec delays Deck B's sample 0 inside the transition window with clean silence!
         delay_b_samples = max(0, min(max(0, total_samples - SUB_BLOCK), int(round(max(0.0, -in_cue_val) * SAMPLE_RATE))))
         soft_beats = normalize_soft_entry_beats(trans.get("soft_entry_beats", 0.0))
+        # Without `live_b` the knobs hold both decks, except the pad.
+        live_eq_b, live_filter_b, live_pad_b = live_b or (live_eq, live_filter_offset, None)
         pos = 0
 
         trans_sec_total = float(max(1, total_samples)) / float(SAMPLE_RATE)
@@ -4259,6 +4337,9 @@ class DualDeckEngine:
             cur_samp = elapsed_samples + pos
             p = clamp((cur_samp + sub * 0.5) / float(max(1, total_samples)), 0.0, 1.0)
             st = evaluate_spec(spec, p)
+            if fader is not None:
+                x = (fader[0] + (fader[1] - fader[0]) * (pos + sub) / n_frames) * math.pi / 2
+                st = {**st, "gainA": math.cos(x), "gainB": math.sin(x)}
             bm_mode = str(st.get("beatmatchMode") or trans.get("beatmatch_mode") or "ramp")
             eff_speed_a = speed_a
             if pre_speed_a is not None and abs(pre_speed_a - speed_a) > 1e-3 and cur_samp < speed_glide_samples:
@@ -4306,9 +4387,9 @@ class DualDeckEngine:
 
             # Multiplicative Live DJ Deck EQ overlay + additive Live Filter offset!
             eq_a = (st["eqA"][0] * live_eq[0], st["eqA"][1] * live_eq[1], st["eqA"][2] * live_eq[2])
-            eq_b = (st["eqB"][0] * live_eq[0], st["eqB"][1] * live_eq[1], st["eqB"][2] * live_eq[2])
+            eq_b = (st["eqB"][0] * live_eq_b[0], st["eqB"][1] * live_eq_b[1], st["eqB"][2] * live_eq_b[2])
             flt_y_a = clamp(float(st["filterYA"]) + 0.5 * float(live_filter_offset), 0.0, 1.0)
-            flt_y_b = clamp(float(st["filterYB"]) + 0.5 * float(live_filter_offset), 0.0, 1.0)
+            flt_y_b = clamp(float(st["filterYB"]) + 0.5 * float(live_filter_b), 0.0, 1.0)
 
             blk_a = dsp_a.pull_and_process(
                 sub, read_a, ratio_a, lg_a, st["gainA"], eq_a, flt_y_a,
@@ -4365,7 +4446,7 @@ class DualDeckEngine:
                 part_b = dsp_b.pull_and_process(
                     act_n, read_b, ratio_b, lg_b, st["gainB"], eq_b, flt_y_b,
                     fx.get("bSpecial", "none"), fx.get("bSpecialAmount", 0.0), fx.get("bSpecialParam", 0.75),
-                    bpm_t, loop_beats=loop_b, live_fx_pad=None,
+                    bpm_t, loop_beats=loop_b, live_fx_pad=live_pad_b,
                     special_fx_2=fx.get("bSpecial2", "none"),
                     special_amount_2=fx.get("bSpecialAmount2", 0.0),
                     special_param_2=fx.get("bSpecialParam2", 0.75),
@@ -4387,7 +4468,7 @@ class DualDeckEngine:
                 blk_b = dsp_b.pull_and_process(
                     sub, read_b, ratio_b, lg_b, st["gainB"], eq_b, flt_y_b,
                     fx.get("bSpecial", "none"), fx.get("bSpecialAmount", 0.0), fx.get("bSpecialParam", 0.75),
-                    bpm_t, loop_beats=loop_b, live_fx_pad=None,
+                    bpm_t, loop_beats=loop_b, live_fx_pad=live_pad_b,
                     special_fx_2=fx.get("bSpecial2", "none"),
                     special_amount_2=fx.get("bSpecialAmount2", 0.0),
                     special_param_2=fx.get("bSpecialParam2", 0.75),
@@ -4403,24 +4484,6 @@ class DualDeckEngine:
         vu_a = min(1.0, math.sqrt(rms_a_acc / sub_cnt) * 2.4)
         vu_b = min(1.0, math.sqrt(rms_b_acc / sub_cnt) * 2.4)
         return out, vu_a, vu_b, last_rate_a
-
-    def _live_pad_tuple(self) -> tuple[str, float, float]:
-        pad = self._live_fx_pad
-        if pad == "echo_34":
-            return ("echo", 0.85, 0.75)
-        if pad == "reverb_wash":
-            return ("reverb", 0.82, 0.75)
-        if pad == "roll_14":
-            return ("beat_roll", 1.0, 0.25)
-        if pad == "roll_18":
-            return ("beat_roll", 1.0, 0.125)
-        if pad == "flanger":
-            return ("flanger", 0.90, 0.5)
-        if pad == "vinyl_brake":
-            elapsed = time.monotonic() - self._live_fx_started_at
-            prog = clamp(elapsed / 0.85, 0.0, 1.0)
-            return ("vinyl_brake", 1.0, prog)
-        return ("none", 0.0, 0.0)
 
     @staticmethod
     def soft_limit(stereo: np.ndarray, master_gain: float = 1.0) -> np.ndarray:
@@ -4447,6 +4510,9 @@ class DualDeckEngine:
         self._armed_index = -1
         self._armed_in_cue = -1.0
         self._in_transition = False
+        # What was done to B goes with it, and the next song comes in untouched.
+        self._live = [self._live[1], LiveDeck()]
+        self._fader = self._fader_now = 0.0
 
         # Start smooth 3.0 s post-transition return ramp if `hold_a` left Deck B off 1.0x!
         if abs(post_ramp_start_speed - post_ramp_target_speed) > 0.003:
@@ -4459,7 +4525,8 @@ class DualDeckEngine:
             self._post_ramp_active = False
 
         self._prefetch_ahead(self._current_index)
-        return [{"event": "transitionState", "active": False, "progress": 1.0}, self._track_event_locked()]
+        return [{"event": "transitionState", "active": False, "progress": 1.0}, self._track_event_locked(),
+                {"event": "liveState", **self._live_state_locked()}]
 
     def _render_solo_a_frames_locked(self, n_frames: int) -> np.ndarray:
         """Render n_frames of solo Deck A playback with Live DJ overlay + smooth hold_a post-ramp."""
@@ -4483,9 +4550,9 @@ class DualDeckEngine:
         speed_total = max(0.70, base_speed * self._live_tempo_scale)
         time_ratio = clamp(1.0 / speed_total, 1.0 - MAX_STRETCH_RATIO_DELTA, 1.0 + MAX_STRETCH_RATIO_DELTA)
         self._cur_playback_rate = 1.0 / time_ratio
-        eq_t = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-        flt_y_live = clamp(0.5 + 0.5 * self._live_filter, 0.0, 1.0)
-        sp_fx, sp_amt, sp_param = self._live_pad_tuple()
+        eq_t = (self._live[0].eq[0], self._live[0].eq[1], self._live[0].eq[2])
+        flt_y_live = clamp(0.5 + 0.5 * self._live[0].filter, 0.0, 1.0)
+        sp_fx, sp_amt, sp_param = self._live[0].fx()
 
         blk = np.empty((n_frames, CHANNELS), dtype=np.float32)
         pos = 0
@@ -4540,6 +4607,30 @@ class DualDeckEngine:
         patched["curves"] = curves
         return migrate_transition(patched) or base_cfg
 
+    @staticmethod
+    def _hand_config(base: dict[str, Any], locked: bool) -> dict[str, Any]:
+        """Both songs as they are, side by side. The crossfader and the knobs do the rest."""
+        flat = DualDeckEngine.resolve_live_mix_override(base, "fade")
+        curves = {k: (v if k == "vol_interp" else [[0.0, 0.5 if k[:2] in ("a_", "b_") or k.startswith("filter") else 0.0],
+                                                  [1.0, 0.5 if k[:2] in ("a_", "b_") or k.startswith("filter") else 0.0]])
+                  for k, v in flat["curves"].items()}
+        curves.update(vol_a=[[0.0, 1.0], [1.0, 1.0]], vol_b=[[0.0, 1.0], [1.0, 1.0]], vol_interp="linear")
+        none = {"type": "none", "subdivision": 0.75}
+        return {**flat, "preset_name": "by_hand", "by_hand": True, "beatmatch_mode": "hold_a" if locked else "off",
+                "volume_preset": "custom", "eq_preset": "custom", "filter_preset": "custom", "curves": curves,
+                "in_start_sec": max(0.0, float(base.get("in_start_sec") or 0.0)), "soft_entry_beats": 0.0,
+                "key_shift_b": base.get("key_shift_b") if locked else 0.0, "speed_override_a": 1.0, "speed_override_b": 1.0,
+                "loop_a_beats": 0, "loop_b_beats": 0, "fx_a": none, "fx_b": none, "fx_a_2": none, "fx_b_2": none}
+
+    def _step_fader_locked(self, n: int) -> tuple[float, float]:
+        """Follow the hand without zipper noise. When A runs out the fader goes to B by itself."""
+        left = (self._trans_total_samples - self._trans_elapsed_samples - n) / SAMPLE_RATE
+        goal = max(self._fader, 1.0 - left / HAND_GLIDE_SEC)
+        was = self._fader_now
+        now = was + (goal - was) * (1.0 - math.exp(-n / (0.02 * SAMPLE_RATE)))
+        self._fader_now = goal if abs(goal - now) < 0.002 else now
+        return was, self._fader_now
+
     def _activate_transition_locked(self, next_idx: int) -> list[dict]:
         """Enter transition at exact t = 0.0 without resetting Deck A or pre-warmed Deck B stretcher."""
         self._in_transition = True
@@ -4547,7 +4638,11 @@ class DualDeckEngine:
         preset_overridden = False
         if self._mix_now_requested and self._mix_now_preset:
             raw_preset = str(self._mix_now_preset).strip().lower()
-            if raw_preset and raw_preset != "auto":
+            if raw_preset == "by_hand":
+                self._trans_cfg = self._hand_config(self._trans_cfg, self._can_lock(self._meta_a, self._meta_b, self._audible_pos_a()))
+                self._fader_now = 0.0
+                preset_overridden = True
+            elif raw_preset and raw_preset != "auto":
                 self._trans_cfg = self.resolve_live_mix_override(self._trans_cfg, raw_preset)
                 preset_overridden = True
         self._mix_now_requested = False
@@ -4571,6 +4666,12 @@ class DualDeckEngine:
         trans_sec = transition_duration_sec(bars, bpm_a, bpm_b, bm_mode, spd_a, spd_b)
         self._trans_elapsed_samples = 0
         self._trans_total_samples = max(BLOCK_SIZE, int(round(trans_sec * SAMPLE_RATE)))
+        if self._trans_cfg.get("by_hand"):
+            # It lasts as long as A does.
+            end = float(self._meta_a.get("lastActiveSec") or self._meta_a.get("duration") or 180.0)
+            left = (end - self._audible_pos_a()) / max(0.5, self._cur_playback_rate)
+            self._trans_total_samples = int(max(HAND_GLIDE_SEC, left) * SAMPLE_RATE)
+            st0 = {**st0, "gainB": 0.0}
         self._trans_pre_speed_a = clamp(
             self._cur_playback_rate / max(0.5, self._live_tempo_scale), 0.75, 1.30
         )
@@ -4583,11 +4684,11 @@ class DualDeckEngine:
         self._deck_b_dsp.set_key_shift(float(self._trans_cfg.get("key_shift_b") or 0.0))
         if preset_overridden or not self._deck_b_dsp.stretcher.is_primed:
             eq_b_0 = (
-                st0["eqB"][0] * self._live_eq[0],
-                st0["eqB"][1] * self._live_eq[1],
-                st0["eqB"][2] * self._live_eq[2],
+                st0["eqB"][0] * self._live[1].eq[0],
+                st0["eqB"][1] * self._live[1].eq[1],
+                st0["eqB"][2] * self._live[1].eq[2],
             )
-            flt_b_0 = clamp(float(st0["filterYB"]) + 0.5 * float(self._live_filter), 0.0, 1.0)
+            flt_b_0 = clamp(float(st0["filterYB"]) + 0.5 * float(self._live[1].filter), 0.0, 1.0)
             self._deck_b_dsp.vol_smoother.reset(float(st0["gainB"]))
             self._deck_b_dsp.eq.set_smoother_state(eq_b_0)
             self._deck_b_dsp.flt.set_smoother_state(flt_b_0)
@@ -4634,6 +4735,9 @@ class DualDeckEngine:
             if self._armed_index == next_idx and self._src_b is not None and (not bypass_pair or self._mix_now_requested):
                 trigger_sec: float | None = None
                 if self._mix_now_requested and self._mix_now_target_sec >= 0.0:
+                    if pos_a > self._mix_now_target_sec + 0.1:
+                        # B was not ready in time: take the next bar instead of starting anywhere.
+                        self._mix_now_target_sec = self._mix_now_target_locked(next_idx)
                     trigger_sec = self._mix_now_target_sec
                 elif not bypass_pair:
                     trigger_sec = out_cue
@@ -4664,8 +4768,9 @@ class DualDeckEngine:
             avail_frames = BLOCK_SIZE - pre_frames
             rem_trans = max(1, self._trans_total_samples - self._trans_elapsed_samples)
             trans_frames = min(avail_frames, rem_trans)
-            live_eq_t = (self._live_eq[0], self._live_eq[1], self._live_eq[2])
-            live_pad = self._live_pad_tuple()
+            live_a, live_b = self._live
+            pads = [pad if pad[0] != "none" else None for pad in (live_a.fx(), live_b.fx())]
+            by_hand = self._by_hand_locked()
             mixed, vu_a, vu_b, rate_a = self.render_transition_block(
                 self._deck_a_dsp,
                 self._deck_b_dsp,
@@ -4678,9 +4783,11 @@ class DualDeckEngine:
                 self._trans_total_samples,
                 trans_frames,
                 tempo_scale=self._live_tempo_scale,
-                live_eq=live_eq_t,
-                live_filter_offset=self._live_filter,
-                live_fx_pad=live_pad if live_pad[0] != "none" else None,
+                live_eq=tuple(live_a.eq),
+                live_filter_offset=live_a.filter,
+                live_fx_pad=pads[0],
+                live_b=(tuple(live_b.eq), live_b.filter, pads[1]),
+                fader=self._step_fader_locked(trans_frames) if by_hand else None,
                 pre_speed_a=self._trans_pre_speed_a,
                 gain_db=(self._deck_a_gain_db, self._deck_b_gain_db),
             )
@@ -4688,6 +4795,8 @@ class DualDeckEngine:
             self._vu_b = 0.7 * self._vu_b + 0.3 * vu_b
             self._cur_playback_rate = rate_a
             self._trans_elapsed_samples += trans_frames
+            if by_hand and self._fader_now >= 1.0:
+                self._trans_total_samples = self._trans_elapsed_samples
             parts = [p for p in (pre_blk, mixed) if p is not None and len(p) > 0]
 
             # Extended cue support: when out_start_sec + T_sec > dur_A, Deck A pads clean silence
@@ -4924,9 +5033,8 @@ class DualDeckEngine:
                         "index": self._current_index,
                         "playbackRate": round(self._cur_playback_rate, 4),
                         "inTransition": self._in_transition,
-                        "transitionProgress": round(
-                            self._trans_elapsed_samples / float(max(1, self._trans_total_samples)), 4
-                        ) if self._in_transition else 0.0,
+                        "transitionProgress": self._progress_locked(),
+                        "byHand": self._by_hand_locked(),
                         "nextMixStartSec": mix_start_s,
                         "nextMixDurationSec": mix_dur_s,
                         "nextMixBypass": mix_bypass,

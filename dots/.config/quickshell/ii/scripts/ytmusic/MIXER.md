@@ -61,6 +61,20 @@ and `MusicMix.enabled` hides every entry point and stops the daemon.
 - Between transitions the source skips the stretcher, which changes the sound even
   at 100% speed (`DeckDSP._pull_source`).
 
+## Live desk
+
+- `setLiveControl` takes `eqLow`, `eqMid`, `eqHigh`, `filter`, `fxPad` and `fxAmount` for `deck`
+  `a` or `b`, or for both without it. `tempoScale` and `fader` belong to the whole mix. The knobs
+  multiply or shift what the transition does. When B takes over, its knobs go with it, deck B is
+  neutral again and a `liveState` event tells the app. The pads are in `LiveDeck.PADS`.
+- `triggerMixNow` with `by_hand` starts B on a bar of A and gives the way to the crossfader:
+  both curves are flat, the tempo stays at A's (`hold_a`) when both grids are steady, and
+  `transitionProgress` is the fader. At 1 the songs change places. In the last
+  `HAND_GLIDE_SEC` of A the fader goes to B by itself. `handBack` drops B.
+- A seek during a mix by hand drops it. During an automatic transition the fader only shows
+  the progress.
+- `test_mix_live.py` steps the engine block by block and measures the sound.
+
 ## Automatic transitions
 
 Analysis v8 stores compact `introProfile` and `outroProfile` objects in SQLite
