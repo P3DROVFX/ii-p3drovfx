@@ -32,9 +32,12 @@ Item {
         ];
     }
 
-    LockWidgetLayer {
+    Loader {
         anchors.fill: parent
-        monitorName: root.monitorName
+        active: !Config.neuralLockLayout
+        sourceComponent: LockWidgetLayer {
+            monitorName: root.monitorName
+        }
     }
 
     LockSurface {

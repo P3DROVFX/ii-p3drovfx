@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
-import Quickshell.Services.UPower
 import qs
 import qs.services
 import qs.modules.common
@@ -9,10 +8,7 @@ import qs.modules.common.widgets
 import qs.modules.ii.modes
 import qs.modules.common.functions
 import qs.modules.common.panels.lock
-import qs.modules.ii.bar as Bar
-import qs.modules.ii.bar.widgets.tray
 import Quickshell
-import Quickshell.Services.SystemTray
 import qs.modules.ii.editMode
 import qs.modules.ii.oledSaver
 import "../../common/functions/lock_islands.js" as LockIslands
@@ -22,6 +18,7 @@ MouseArea {
     id: root
     // The real LockContext on the lock, LockPreviewContext on Edit Mode's
     // Lockscreen tab. Typed loosely for exactly that reason.
+    objectName: "lockSurface"
     required property QtObject context
     // False for the preview: nothing here takes a click or a key, and the
     // password field never takes focus away from the desktop being edited.
@@ -31,6 +28,17 @@ MouseArea {
     property var sampleNotifications: null
     property bool showInputField: active || context.currentText.length > 0
     readonly property bool requirePasswordToPower: Config.options.lock.security.requirePasswordToPower
+
+    // Only change the host once the card exists. Both layouts keep the same
+    // TextInput, fingerprint state, context menu and notification lock time.
+    readonly property bool neural: neuralLoader.item !== null
+    readonly property alias notifications: lockNotificationsLoader.item
+    readonly property string submitIcon: confirmGlyph.text
+    onNeuralChanged: {
+        layoutDialog.close();
+        lockContextMenu.close();
+        Qt.callLater(root.forceFieldFocus);
+    }
 
     // ── Always On Display ───────────────────────────────────────────────────
     // Set by LockScreen from the session lock surface this is drawn on.
@@ -85,10 +93,10 @@ MouseArea {
         "right": { "sleep": sleepButton, "power": powerButton, "reboot": rebootButton }
     })
     readonly property var islandToolbars: ({ "main": mainIsland, "left": leftIsland, "right": rightIsland })
-    readonly property var mainOrder: LockIslands.orderedItems(Config.options.lock.islands.main, LockIslands.MAIN_DEFAULT)
+    readonly property var mainOrder: root.neural ? LockIslands.MAIN_DEFAULT : LockIslands.orderedItems(Config.options.lock.islands.main, LockIslands.MAIN_DEFAULT)
     readonly property var leftOrder: LockIslands.orderedItems(Config.options.lock.islands.left, LockIslands.LEFT_DEFAULT)
     readonly property var rightOrder: LockIslands.orderedItems(Config.options.lock.islands.right, LockIslands.RIGHT_DEFAULT)
-    readonly property bool editingIslands: !root.interactive && GlobalStates.editLockPreview
+    readonly property bool editingIslands: !root.interactive && GlobalStates.editLockPreview && !root.neural
 
     // What the two side islands have been asked not to draw. Index-walked
     // rather than `indexOf`: a `list<string>` that has crossed the QML
@@ -147,7 +155,7 @@ MouseArea {
         }
     }
     HoverHandler {
-        enabled: root.interactive && GlobalStates.screenLocked && !root.aodActive
+        enabled: root.interactive && !root.neural && GlobalStates.screenLocked && !root.aodActive
         onPointChanged: {
             if (!enabled || !hovered)
                 return;
@@ -258,29 +266,46 @@ MouseArea {
     //     }
     // }
 
+    readonly property real keyboardInset: root.touchKeyboardShown
+        ? touchKeyboardLoader.height + touchKeyboardLoader.anchors.bottomMargin : 0
+
+    Loader {
+        id: neuralLoader
+        active: Config.neuralLockLayout
+        width: root.width
+        height: Math.max(1, root.height - root.keyboardInset)
+        // Resolve the optional presentation separately. If it cannot load,
+        // the classic controls and their original focus stay available.
+        Component.onCompleted: setSource(Qt.resolvedUrl("NeuralLockCard.qml"), { surface: root })
+    }
+
     // Notifications (read-only)
     Loader {
         id: lockNotificationsLoader
+        parent: neuralLoader.item?.notificationSlot ?? root
         readonly property bool notifsOnTop: Config.options.lock.notifications.position.startsWith("top")
         readonly property bool notifsOnLeft: Config.options.lock.notifications.position.endsWith("left")
         // Placed by x/y, not by switching anchors: on a change of corner the new anchor
         // lands before the old one lets go, the loader is held by both edges and stretches
         // the list over the whole screen.
         readonly property real margin: 20
-        x: notifsOnLeft ? margin : parent.width - width - margin
-        y: notifsOnTop ? margin : parent.height - height - margin
+        x: root.neural ? 0 : notifsOnLeft ? margin : parent.width - width - margin
+        y: root.neural ? Math.max(0, (parent.height - height) / 2)
+            : notifsOnTop ? margin : parent.height - height - margin
         active: Config.options.lock.notifications.enable
-        scale: 0.9 + 0.1 * root.edgeProgress
-        opacity: topMotion.smooth((root.edgeProgress - 0.25) / 0.75) * (1 - root.aodProgress)
+        scale: root.neural ? 1 : 0.9 + 0.1 * root.edgeProgress
+        opacity: root.neural ? 1 : topMotion.smooth((root.edgeProgress - 0.25) / 0.75) * (1 - root.aodProgress)
         visible: opacity > 0
         sourceComponent: LockNotifications {
             sampleList: root.sampleNotifications
+            embeddedWidth: root.neural ? Math.max(1, lockNotificationsLoader.parent.width - 6) : 0
         }
     }
 
     // Top Toolbars Row (Now Playing & Sports)
     Row {
         id: topToolbars
+        visible: !root.neural
         anchors {
             top: parent.top
             topMargin: 20
@@ -289,7 +314,7 @@ MouseArea {
         spacing: 12
         z: 5
         opacity: topMotion.alpha
-        layer.enabled: topMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.enabled: !root.neural && topMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
         layer.smooth: true
         layer.mipmap: true
         layer.sourceRect: Qt.rect(-24, -24, width + 48, height + 48)
@@ -303,7 +328,7 @@ MouseArea {
         Toolbar {
             id: nowPlayingIsland
             
-            readonly property bool showNowPlaying: (Config.options.lock.nowPlaying ?? true) && MprisController.activePlayer !== null
+            readonly property bool showNowPlaying: !root.neural && (Config.options.lock.nowPlaying ?? true) && MprisController.activePlayer !== null
             
             opacity: showNowPlaying ? 1 : 0
             scale: showNowPlaying ? 1 : 0.8
@@ -344,7 +369,7 @@ MouseArea {
                 Image {
                     id: albumArt
                     anchors.fill: parent
-                    source: MprisController.artUrl && MprisController.artUrl !== "" ? MprisController.artUrl : ""
+                    source: !root.neural && MprisController.artUrl && MprisController.artUrl !== "" ? MprisController.artUrl : ""
                     fillMode: Image.PreserveAspectCrop
                     visible: source !== "" && status === Image.Ready
                     
@@ -448,7 +473,7 @@ MouseArea {
         // Sports island
         MouseArea {
             id: sportsIsland
-            readonly property bool showSports: (Config.options.lock.sports ?? true) && SportsService.currentGame !== null && SportsService.allGames.length > 0
+            readonly property bool showSports: !root.neural && (Config.options.lock.sports ?? true) && SportsService.currentGame !== null && SportsService.allGames.length > 0
             property var displayGame: SportsService.currentGame
 
             implicitWidth: sportsToolbar.implicitWidth
@@ -684,10 +709,12 @@ MouseArea {
         }
 
         sourceComponent: LockTouchKeyboard {
+            objectName: "lockKeyboard"
             context: root.context
+            availableHeight: root.neural ? Math.max(0, root.height - 210) : Infinity
             shown: root.touchKeyboardShown
             mode: Config.options.lock.touchKeyboard?.mode ?? "text"
-            onSubmitRequested: root.context.tryUnlock()
+            onSubmitRequested: if (root.interactive && !root.context.unlockInProgress) root.context.tryUnlock()
             onCollapseRequested: root.touchKeyboardOpen = false
         }
     }
@@ -696,8 +723,10 @@ MouseArea {
     // even when one of the side toolbars has no visible buttons.
     Item {
         id: bottomToolbars
-        readonly property real leftSpace: leftIsland.visible ? leftIsland.width + leftIsland.anchors.rightMargin : 0
-        readonly property real rightSpace: rightIsland.visible ? rightIsland.width + rightIsland.anchors.leftMargin : 0
+        visible: !root.neural
+        readonly property int gap: 10
+        readonly property real leftSpace: leftIsland.visible ? leftIsland.width + gap : 0
+        readonly property real rightSpace: rightIsland.visible ? rightIsland.width + gap : 0
         width: leftSpace + mainIsland.width + rightSpace
         height: mainIsland.height
         x: Math.round((root.width - mainIsland.width) / 2) - leftSpace
@@ -705,9 +734,7 @@ MouseArea {
             bottom: parent.bottom
             // Cleared by the keyboard when it is up, so the field being typed into is never
             // the thing the keyboard covers.
-            bottomMargin: root.touchKeyboardShown
-                ? (touchKeyboardLoader.height + touchKeyboardLoader.anchors.bottomMargin + 20)
-                : 20
+            bottomMargin: root.keyboardInset + 20
         }
         Behavior on anchors.bottomMargin {
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
@@ -728,12 +755,17 @@ MouseArea {
 
     Toolbar {
         id: mainIsland
-        parent: bottomToolbars
-        x: bottomToolbars.leftSpace
+        parent: neuralLoader.item?.fieldSlot ?? bottomToolbars
+        x: root.neural ? 0 : bottomToolbars.leftSpace
+        width: root.neural ? parent.width : implicitWidth
+        height: root.neural ? parent.height : implicitHeight
+        enableShadow: !root.neural
+        colBackground: root.neural ? "transparent" : Appearance.m3colors.m3surfaceContainer
 
         // Fingerprint
         Loader {
             id: fingerprintLoader
+            objectName: "lockFingerprint"
             Layout.rightMargin: 2
             Layout.fillHeight: true
             Layout.preferredWidth: height
@@ -743,7 +775,7 @@ MouseArea {
             sourceComponent: Rectangle {
                 id: fingerprintStatus
                 radius: Appearance.rounding.full
-                color: Appearance.colors.colSurfaceContainerHigh
+                color: root.neural ? "transparent" : Appearance.colors.colSurfaceContainerHigh
 
                 readonly property int triesLeft: root.context.fingerprintTriesLeft
                 readonly property bool exhausted: triesLeft === 0
@@ -758,7 +790,7 @@ MouseArea {
                     function onFingerprintFailed() {
                         fingerprintStatus.failureFlash = true;
                         failureFlashTimer.restart();
-                        fingerprintShakeAnim.restart();
+                        if (!Appearance.reducedMotion) fingerprintShakeAnim.restart();
                     }
                 }
                 Timer {
@@ -825,12 +857,17 @@ MouseArea {
 
         ToolbarTextField {
             id: passwordBox
+            objectName: "lockPassword"
+            Layout.fillWidth: root.neural
+            Layout.minimumWidth: 0
+            colBackground: root.neural ? "transparent" : Appearance.colors.colLayer1
+            placeholderTextColor: root.neural && root.context.showFailure ? Appearance.colors.colError : Appearance.colors.colSubtext
             Layout.rightMargin: -Layout.leftMargin
             placeholderText: GlobalStates.screenUnlockFailed ? Translation.tr("Incorrect password") : Translation.tr("Enter password")
 
             // Style
             clip: true
-            font.pixelSize: Appearance.font.pixelSize.small
+            font.pixelSize: root.neural ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.small
             selectedTextColor: materialShapeChars ? "transparent" : Appearance.colors.colOnSecondaryContainer
             selectionColor: materialShapeChars ? "transparent" : Appearance.colors.colSecondaryContainer
 
@@ -876,7 +913,7 @@ MouseArea {
                 }
             }
             
-            layer.enabled: true
+            layer.enabled: !root.neural && GraphicsInfo.api !== GraphicsInfo.Software
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
                     width: passwordBox.width - 8
@@ -889,11 +926,12 @@ MouseArea {
             ErrorShakeAnimation {
                 id: wrongPasswordShakeAnim
                 target: passwordBox
+                distance: root.neural ? 9 : 30
             }
             Connections {
                 target: GlobalStates
                 function onScreenUnlockFailedChanged() {
-                    if (GlobalStates.screenUnlockFailed) wrongPasswordShakeAnim.restart();
+                    if (GlobalStates.screenUnlockFailed && !Appearance.reducedMotion) wrongPasswordShakeAnim.restart();
                 }
             }
 
@@ -918,6 +956,7 @@ MouseArea {
 
         ToolbarButton {
             id: confirmButton
+            visible: !root.neural
             implicitWidth: height
             toggled: true
             enabled: !root.context.unlockInProgress
@@ -930,6 +969,7 @@ MouseArea {
             }
 
             contentItem: MaterialSymbol {
+                id: confirmGlyph
                 anchors.centerIn: parent
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -952,13 +992,11 @@ MouseArea {
     Toolbar {
         id: leftIsland
         parent: bottomToolbars
-        anchors {
-            right: mainIsland.left
-            top: mainIsland.top
-            bottom: mainIsland.bottom
-            rightMargin: 10
-        }
-        visible: batteryButton.visible || capsLockPill.visible || nextAlarmButton.visible || weatherButton.visible || layoutSwitcherButton.visible || touchKeyboardButton.visible || keepAwakeButton.visible || modeButton.visible
+        x: mainIsland.x - width - bottomToolbars.gap
+        height: mainIsland.height
+        // An ancestor hidden by the neural layout also hides every child.
+        // The row still measures the controls requested by the saved layout.
+        visible: implicitWidth > 2 * padding
 
         ToolbarButton {
             id: batteryButton
@@ -1096,7 +1134,7 @@ MouseArea {
             Layout.fillHeight: true
             
             readonly property var nextAlarm: {
-                if (!AlarmService.alarms || AlarmService.alarms.length === 0) return null;
+                if (root.neural || !AlarmService.alarms || AlarmService.alarms.length === 0) return null;
                 let enabledAlarms = AlarmService.alarms.filter(a => a.enabled);
                 if (enabledAlarms.length === 0) return null;
 
@@ -1234,7 +1272,7 @@ MouseArea {
             implicitWidth: height
             padding: 0
             
-            readonly property bool showWeather: (Config.options.lock.showWeather ?? true) && Weather.data !== null && Weather.data.wCode !== undefined
+            readonly property bool showWeather: !root.neural && (Config.options.lock.showWeather ?? true) && Weather.data !== null && Weather.data.wCode !== undefined
             
             visible: showWeather && !root.islandHidden("weather")
             pointingHandCursor: false
@@ -1433,16 +1471,12 @@ MouseArea {
     Toolbar {
         id: rightIsland
         parent: bottomToolbars
-        anchors {
-            left: mainIsland.right
-            top: mainIsland.top
-            bottom: mainIsland.bottom
-            leftMargin: 10
-        }
+        x: mainIsland.x + mainIsland.width + bottomToolbars.gap
+        height: mainIsland.height
 
         // An island whose every item has been taken off is an empty pill, and
         // an empty pill on the lock screen reads as something failing to load.
-        visible: sleepButton.visible || powerButton.visible || rebootButton.visible
+        visible: implicitWidth > 2 * padding
 
         IconToolbarButton {
             id: sleepButton
@@ -1515,20 +1549,27 @@ MouseArea {
         colRipple: toggled ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
         colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
 
-        onClicked: {
-            if (!root.interactive)
-                return;
-            if (!root.requirePasswordToPower) {
-                root.context.unlocked(guardedBtn.targetAction);
-                return;
-            }
-            if (root.context.targetAction === guardedBtn.targetAction) {
-                root.context.resetTargetAction();
-            } else {
-                root.context.targetAction = guardedBtn.targetAction;
-                root.context.shouldReFocus();
-            }
+        onClicked: root.requestPowerAction(guardedBtn.targetAction)
+    }
+
+    function requestPowerAction(action) {
+        if (!root.interactive)
+            return;
+        if (!root.requirePasswordToPower) {
+            root.context.unlocked(action);
+            return;
         }
+        if (root.context.targetAction === action) {
+            root.context.resetTargetAction();
+        } else {
+            root.context.targetAction = action;
+            root.context.shouldReFocus();
+        }
+    }
+
+    function toggleLayoutDialog() {
+        if (root.interactive)
+            layoutDialog.toggle();
     }
 
     component IconAndTextPair: Row {
@@ -1568,13 +1609,22 @@ MouseArea {
 
     Rectangle {
         id: layoutDialog
+        objectName: "lockLayoutDialog"
         visible: opacity > 0.01
         opacity: 0
         scale: 0.8
         transformOrigin: Item.Bottom
         
-        x: bottomToolbars.x + leftIsland.x + layoutSwitcherButton.x + (layoutSwitcherButton.width - width) / 2
-        y: bottomToolbars.y - height - 10
+        readonly property point buttonOrigin: {
+            const button = neuralLoader.item?.layoutButton;
+            // mapToItem does not subscribe to the ancestor transforms. Sample
+            // the button when opening, after keyboard and lock motion settle.
+            if (button && visible)
+                return button.mapToItem(root, button.width / 2, 0);
+            return Qt.point(bottomToolbars.x + leftIsland.x + layoutSwitcherButton.x + layoutSwitcherButton.width / 2, bottomToolbars.y);
+        }
+        x: Math.max(8, Math.min(root.width - width - 8, buttonOrigin.x - width / 2))
+        y: Math.max(8, buttonOrigin.y - height - 10)
         
         width: 140
         height: layoutList.implicitHeight + 16
@@ -1676,9 +1726,11 @@ MouseArea {
             // an AOD translation cannot move the origin outside the output.
             if (!GlobalStates.screenLocked && root.interactive && root.screenName !== ""
                     && root.width > 0 && root.height > 0) {
-                const x = bottomToolbars.x + mainIsland.x + mainIsland.width / 2;
-                const y = bottomToolbars.y + mainIsland.y + mainIsland.height / 2;
-                GlobalStates.unlockRippleRequested(root.screenName, Qt.point(x / root.width, y / root.height));
+                const origin = root.neural
+                    ? passwordBox.mapToItem(root, passwordBox.width / 2, passwordBox.height / 2)
+                    : Qt.point(bottomToolbars.x + mainIsland.x + mainIsland.width / 2,
+                        bottomToolbars.y + mainIsland.y + mainIsland.height / 2);
+                GlobalStates.unlockRippleRequested(root.screenName, Qt.point(origin.x / root.width, origin.y / root.height));
             }
             layoutDialog.close();
             lockContextMenu.close();

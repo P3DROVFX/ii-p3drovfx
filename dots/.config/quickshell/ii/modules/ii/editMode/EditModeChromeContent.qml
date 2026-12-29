@@ -444,15 +444,15 @@ Item {
                     text: Translation.tr("Apps")
                     tooltip: Translation.tr("Add apps to home screen")
                 }
-                // The AOD tab has one chip, its own: the lock's widgets are
-                // laid out on the Lock screen tab.
+                // A fixed lock leaves free widget placement to the widget AOD.
                 SectionChip {
-                    shown: !GlobalStates.editAodPreview
+                    shown: GlobalStates.editAodPreview ? Config.neuralLockLayout && !GlobalStates.aodUsesClockFace
+                        : !(GlobalStates.editLockPreview && Config.neuralLockLayout)
                     section: "widgets"
                     iconText: "widgets"
                     text: Translation.tr("Widgets")
-                    tooltip: GlobalStates.editLockPreview
-                        ? Translation.tr("Widgets on the lock screen and the AOD")
+                    tooltip: GlobalStates.editAodPreview ? Translation.tr("Always On Display")
+                        : GlobalStates.editLockPreview ? Translation.tr("Widgets on the lock screen and the AOD")
                         : Translation.tr("Desktop widgets")
                 }
                 SectionChip {
@@ -517,6 +517,7 @@ Item {
         // spend the words.
             IconToolbarButton {
             id: snapButton
+            visible: !(GlobalStates.editLockPreview && Config.neuralLockLayout)
             opacity: root.slotReveal(3)
             scale: (snapButton.down ? 0.92 : 1) * root.slotScale(3)
             Layout.alignment: Qt.AlignVCenter

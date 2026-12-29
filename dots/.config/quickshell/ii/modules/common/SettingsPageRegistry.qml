@@ -467,7 +467,7 @@ Singleton {
             "component": "modules/settings/configs/LockScreenConfig.qml",
             "subPages": ["widgets/LockscreenNotificationsConfig.qml", "widgets/FingerprintConfig.qml"],
             "searchSources": ["sections/LockLookSection.qml", "sections/LockGeneralSection.qml"],
-            "aliases": ["Fingerprint", "Biometrics", "fprintd", "Fingerprint reader", "Lock blur", "Vignette", "Color wash", "Desaturate"]
+            "aliases": ["Lock screen layout", "Neural Expressive", "Fingerprint", "Biometrics", "fprintd", "Fingerprint reader", "Lock blur", "Vignette", "Color wash", "Desaturate"]
         },
         {
             "id": "about",

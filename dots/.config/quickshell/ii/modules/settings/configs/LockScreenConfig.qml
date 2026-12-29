@@ -23,6 +23,23 @@ Item {
         forceWidth: false
         opacity: subPageOverlay.slideProgress
 
+        ContentSubsection {
+            title: Translation.tr("Lock screen layout")
+            icon: "view_quilt"
+            visible: !Config.options.lock.useHyprlock
+
+            ConfigSelectionArray {
+                currentValue: Config.neuralLockLayout ? "neural" : "classic"
+                onSelected: value => Config.options.lock.layout = value
+                options: [
+                    { displayName: Translation.tr("Classic"), icon: "view_agenda", value: "classic",
+                        tooltip: Translation.tr("Arrange widgets and islands on the desktop") },
+                    { displayName: Translation.tr("Neural Expressive"), icon: "grid_view", value: "neural",
+                        tooltip: Translation.tr("One centered card. Your classic layout stays saved.") }
+                ]
+            }
+        }
+
         // ── The lock, live, with its look ───────────────────────────────
         LockHero {
             Layout.fillWidth: true
@@ -38,6 +55,7 @@ Item {
                 title: Translation.tr("Elements")
 
                 ContentSubsection {
+                    visible: !Config.neuralLockLayout
                     title: Translation.tr("Centered widgets")
                     icon: "align_vertical_center"
                     Layout.fillWidth: true
@@ -54,6 +72,7 @@ Item {
 
                 ConfigSlider {
                     buttonIcon: "space_bar"
+                    visible: !Config.neuralLockLayout
                     text: Translation.tr("Center spacing")
                     from: 0
                     to: 100
@@ -72,11 +91,13 @@ Item {
                         checked: Config.options.lock.showLockedText
                         onCheckedChanged: Config.options.lock.showLockedText = checked
                         StyledToolTip {
-                            text: Translation.tr("Write \"Locked\" under the clock while the screen is locked.")
+                            text: Config.neuralLockLayout ? Translation.tr("Show the lock status next to the padlock.")
+                                : Translation.tr("Write \"Locked\" under the clock while the screen is locked.")
                         }
                     }
                     ConfigSwitch {
                         buttonIcon: "timer_off"
+                        visible: !Config.neuralLockLayout
                         text: Translation.tr("Disable clock animation on lock")
                         checked: Config.options.background.widgets.clock_cookie.disableAnimationOnLock
                         onCheckedChanged: Config.options.background.widgets.clock_cookie.disableAnimationOnLock = checked
@@ -95,7 +116,8 @@ Item {
                         checked: Config.options.lock.nowPlaying ?? true
                         onCheckedChanged: Config.options.lock.nowPlaying = checked
                         StyledToolTip {
-                            text: Translation.tr("Show the playing media at the top while something plays.")
+                            text: Config.neuralLockLayout ? Translation.tr("Show the current track and playback controls on the lock screen.")
+                                : Translation.tr("Show the playing media at the top while something plays.")
                         }
                     }
                     ConfigSwitch {
@@ -118,16 +140,18 @@ Item {
                         checked: Config.options.lock.showAlarm ?? true
                         onCheckedChanged: Config.options.lock.showAlarm = checked
                         StyledToolTip {
-                            text: Translation.tr("Show the next alarm in the left island.")
+                            text: Config.neuralLockLayout ? Translation.tr("Show the next alarm beside the date.")
+                                : Translation.tr("Show the next alarm in the left island.")
                         }
                     }
                     ConfigSwitch {
                         buttonIcon: "cloud"
-                        text: Translation.tr("Show weather icon")
+                        text: Config.neuralLockLayout ? Translation.tr("Weather") : Translation.tr("Show weather icon")
                         checked: Config.options.lock.showWeather ?? true
                         onCheckedChanged: Config.options.lock.showWeather = checked
                         StyledToolTip {
-                            text: Translation.tr("Show the current weather in the left island.")
+                            text: Config.neuralLockLayout ? Translation.tr("Show weather on the lock screen.")
+                                : Translation.tr("Show the current weather in the left island.")
                         }
                     }
                 }
@@ -156,6 +180,7 @@ Item {
                 }
 
                 RippleButton {
+                    visible: !Config.neuralLockLayout
                     Layout.topMargin: 4
                     implicitHeight: 40
                     implicitWidth: arrangeRow.implicitWidth + 32
@@ -264,9 +289,9 @@ Item {
                                 "redacted": Translation.tr("Content hidden"),
                                 "countOnly": Translation.tr("Count only")
                             })
-                            summary: checked
-                                ? `${positionNames[conf.position] ?? ""} · ${privacyNames[conf.privacy] ?? ""}`
-                                : Translation.tr("Nothing shows while locked")
+                            summary: !checked ? Translation.tr("Nothing shows while locked")
+                                : Config.neuralLockLayout ? privacyNames[conf.privacy] ?? ""
+                                : `${positionNames[conf.position] ?? ""} · ${privacyNames[conf.privacy] ?? ""}`
                             checked: conf.enable
                             configurable: true
                             onToggled: value => notificationsTile.conf.enable = value

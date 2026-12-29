@@ -84,7 +84,7 @@ ClippingRectangle {
 
     // ── Where the notifications go ──────────────────────────────────────
     Repeater {
-        model: ["top_left", "top_right", "bottom_left", "bottom_right"]
+        model: Config.neuralLockLayout ? [] : ["top_left", "top_right", "bottom_left", "bottom_right"]
 
         Item {
             id: corner

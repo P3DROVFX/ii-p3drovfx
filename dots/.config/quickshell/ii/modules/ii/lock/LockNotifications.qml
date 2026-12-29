@@ -17,8 +17,12 @@ ColumnLayout {
 
     readonly property var conf: Config.options.lock.notifications
     readonly property string criticalUrgency: NotificationUrgency.Critical.toString()
-    readonly property bool onTop: conf.position.startsWith("top")
-    readonly property bool onLeft: conf.position.endsWith("left")
+    // An embedded list always reads down from the heading. Its width belongs
+    // to the card. Filtering, zoom, critical exceptions and overflow are shared.
+    property real embeddedWidth: 0
+    readonly property bool embedded: embeddedWidth > 0
+    readonly property bool onTop: embedded || conf.position.startsWith("top")
+    readonly property bool onLeft: embedded || conf.position.endsWith("left")
     readonly property real zoom: conf.zoomPercent / 100
 
     property double lockTime: 0
@@ -108,8 +112,8 @@ ColumnLayout {
         return onTop ? items : items.reverse();
     }
 
-    width: 380 * zoom
-    spacing: 8
+    width: embedded ? embeddedWidth : 380 * zoom
+    spacing: embedded ? 3 : 8
     visible: filtered.length > 0
 
     Repeater {
@@ -120,8 +124,10 @@ ColumnLayout {
             readonly property bool isCard: modelData.kind === "full" || modelData.kind === "redacted"
 
             Layout.fillWidth: isCard
-            Layout.alignment: root.onLeft ? Qt.AlignLeft : Qt.AlignRight
-            Layout.leftMargin: (!isCard && root.onLeft) ? 10 : 0
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: root.width
+            Layout.alignment: root.embedded && !isCard ? Qt.AlignHCenter : root.onLeft ? Qt.AlignLeft : Qt.AlignRight
+            Layout.leftMargin: (!isCard && !root.embedded && root.onLeft) ? 10 : 0
             Layout.rightMargin: (!isCard && !root.onLeft) ? 10 : 0
             sourceComponent: {
                 switch (itemLoader.modelData.kind) {
@@ -163,28 +169,30 @@ ColumnLayout {
         }
     }
 
+    readonly property real inset: (embedded ? 6 : 10) * zoom
+
     component Card: Rectangle {
         radius: Appearance.rounding.normal * root.zoom
-        color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainer, 0.08)
+        color: root.embedded ? "transparent" : ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainer, 0.08)
     }
 
     component FullCard: Card {
         id: fullCard
         required property var notif
 
-        implicitHeight: fullCardRow.implicitHeight + 20 * root.zoom
+        implicitHeight: fullCardRow.implicitHeight + 2 * root.inset
 
         RowLayout {
             id: fullCardRow
             anchors {
                 fill: parent
-                margins: 10 * root.zoom
+                margins: root.inset
             }
             spacing: 10 * root.zoom
 
             NotificationAppIcon {
                 Layout.alignment: Qt.AlignTop
-                implicitSize: 38 * root.zoom
+                implicitSize: (root.embedded ? 32 : 38) * root.zoom
                 appIcon: fullCard.notif.appIcon
                 summary: fullCard.notif.summary
                 image: fullCard.notif.image
@@ -201,6 +209,7 @@ ColumnLayout {
 
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: fullCard.notif.appName
                         elide: Text.ElideRight
                         font.pixelSize: Appearance.font.pixelSize.smaller * root.zoom
@@ -242,18 +251,18 @@ ColumnLayout {
         id: redactedCard
         required property var group
 
-        implicitHeight: redactedCardRow.implicitHeight + 20 * root.zoom
+        implicitHeight: redactedCardRow.implicitHeight + 2 * root.inset
 
         RowLayout {
             id: redactedCardRow
             anchors {
                 fill: parent
-                margins: 10 * root.zoom
+                margins: root.inset
             }
             spacing: 10 * root.zoom
 
             NotificationAppIcon {
-                implicitSize: 38 * root.zoom
+                implicitSize: (root.embedded ? 32 : 38) * root.zoom
                 appIcon: redactedCard.group.appIcon
             }
 
@@ -263,6 +272,7 @@ ColumnLayout {
 
                 StyledText {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: redactedCard.group.appName
                     elide: Text.ElideRight
                     font.weight: Font.Medium
@@ -271,6 +281,7 @@ ColumnLayout {
                 }
                 StyledText {
                     Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: redactedCard.group.count === 1 ? Translation.tr("1 new notification") : Translation.tr("%1 new notifications").arg(redactedCard.group.count)
                     font.pixelSize: Appearance.font.pixelSize.smaller * root.zoom
                     color: Appearance.colors.colOnSurfaceVariant
@@ -280,13 +291,14 @@ ColumnLayout {
     }
 
     component CountPill: Card {
-        implicitWidth: pillRow.implicitWidth + 28 * root.zoom
+        implicitWidth: Math.min(root.width, pillRow.implicitWidth + 28 * root.zoom)
         implicitHeight: pillRow.implicitHeight + 14 * root.zoom
         radius: Appearance.rounding.full
 
         RowLayout {
             id: pillRow
             anchors.centerIn: parent
+            width: Math.min(parent.width, implicitWidth)
             spacing: 6 * root.zoom
 
             MaterialSymbol {
@@ -296,7 +308,12 @@ ColumnLayout {
                 color: Appearance.colors.colOnSurfaceVariant
             }
             StyledText {
-                text: root.redactedRest.length
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
+                text: !root.embedded ? root.redactedRest.length
+                    : root.redactedRest.length === 1 ? Translation.tr("1 new notification")
+                    : Translation.tr("%1 new notifications").arg(root.redactedRest.length)
                 font.weight: Font.Medium
                 font.pixelSize: Appearance.font.pixelSize.small * root.zoom
                 color: Appearance.colors.colOnLayer1

@@ -574,11 +574,15 @@ Item {
     // The lock's widget layout: the Lockscreen tab and the AOD tab both edit it.
     readonly property bool lockTab: GlobalStates.editLockLayout
     readonly property bool aodTab: GlobalStates.editAodPreview
+    readonly property bool fixedLock: GlobalStates.editLockPreview && Config.neuralLockLayout
+    readonly property bool widgetAod: root.aodTab && Config.neuralLockLayout && !GlobalStates.aodUsesClockFace
     function sectionFitsTab(section) {
         // Only what the toolbar offers on each tab. A widget's own page
         // (a right-click on one in the AOD preview) is still a widgets page.
         if (root.aodTab)
-            return section === "aod" || (section === "widgets" && root.page !== "");
+            return section === "aod" || (section === "widgets" && (root.widgetAod || root.page !== ""));
+        if (root.fixedLock)
+            return section === "lock";
         if (root.lockTab)
             return section === "widgets" || section === "lock";
         return section !== "lock" && section !== "aod";
@@ -589,6 +593,8 @@ Item {
     }
     onLockTabChanged: root.dropMisplacedSection()
     onAodTabChanged: root.dropMisplacedSection()
+    onFixedLockChanged: root.dropMisplacedSection()
+    onWidgetAodChanged: root.dropMisplacedSection()
 
     readonly property bool anyLockFork: root.activeWidgets.some(entry =>
         WidgetPlacement.fork(entry, root.screenName, true) !== null)
@@ -827,13 +833,17 @@ Item {
                 text: root.section === "apps"
                     ? Translation.tr("Add apps, pairs or folders to the home screen, or drag to place them.")
                     : root.section === "widgets"
-                    ? (root.lockTab
+                    ? (root.widgetAod
+                        ? Translation.tr("Add widgets here and drag them into place on the Always On Display.")
+                        : root.lockTab
                         ? Translation.tr("Drag a widget onto the lock screen to place it, or click to add one. Drag one back here to remove it.")
                         : Translation.tr("Drag a widget onto the desktop to place it, or click to add one. Drag one back here to remove it."))
                     : root.section === "lock"
-                        ? Translation.tr("What the lock screen shows besides your widgets.")
+                        ? (root.fixedLock ? Translation.tr("Choose what appears in the centered card. Your classic layout stays saved.")
+                            : Translation.tr("What the lock screen shows besides your widgets."))
                     : root.section === "aod"
-                        ? Translation.tr("What the screen shows when it goes dark. With Widgets, drag them on the card: the AOD keeps the lock screen's layout.")
+                        ? (Config.neuralLockLayout ? Translation.tr("Choose a clock face or arrange widgets on the Always On Display.")
+                            : Translation.tr("What the screen shows when it goes dark. With Widgets, drag them on the card: the AOD keeps the lock screen's layout."))
                     : root.section === "style"
                         ? Translation.tr("Presets, light or dark, and the colours everything is drawn in. Changes apply at once; undo takes them back.")
                     : root.section === "wallpaper"
@@ -1880,6 +1890,17 @@ Item {
                 width: lockRoot.width
                 spacing: 3
 
+                EditOptionChips {
+                    label: Translation.tr("Lock screen layout")
+                    compact: false
+                    currentValue: Config.neuralLockLayout ? "neural" : "classic"
+                    onSelected: value => Config.options.lock.layout = value
+                    options: [
+                        { displayName: Translation.tr("Classic"), icon: "view_agenda", value: "classic" },
+                        { displayName: Translation.tr("Neural Expressive"), icon: "grid_view", value: "neural" }
+                    ]
+                }
+
                 Repeater {
                     model: root.lockSwitches
 
@@ -1900,12 +1921,12 @@ Item {
                 }
 
                 EditPanelSectionLabel {
-                    visible: root.hiddenLockIslands.length > 0
+                    visible: !Config.neuralLockLayout && root.hiddenLockIslands.length > 0
                     text: Translation.tr("Hidden from the toolbars")
                 }
 
                 Repeater {
-                    model: root.hiddenLockIslands
+                    model: Config.neuralLockLayout ? [] : root.hiddenLockIslands
 
                     delegate: EditPanelRow {
                         required property string modelData
@@ -1926,6 +1947,7 @@ Item {
                     Layout.topMargin: 10
                     first: true
                     last: false
+                    visible: !Config.neuralLockLayout
                     rowEnabled: root.anyLockFork
                     symbol: "reset_wrench"
                     title: Translation.tr("Use desktop layout")
@@ -1940,6 +1962,7 @@ Item {
                     last: true
                     destructive: true
                     symbol: "view_agenda"
+                    visible: !Config.neuralLockLayout
                     title: Translation.tr("Reset the islands")
                     subtitle: Translation.tr("Their order, and everything hidden from them")
                     trailingKind: "none"

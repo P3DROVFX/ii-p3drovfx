@@ -59,6 +59,12 @@ Singleton {
     // ── Shared widget & service state (inert in standalone Settings) ─────────
     property bool lockLookActive: false
     property bool screenLocked: false
+    // The shared LockSurface also reads these when previewing the built-in lock.
+    // The standalone window never edits islands or authenticates a session.
+    readonly property bool editLockPreview: false
+    readonly property bool aodUsesClockFace: false
+    readonly property bool screenUnlockFailed: false
+    readonly property bool capsLockActive: false
     property bool presetBarHidden: false
     property bool presetRecoloring: false
     property bool presetHoldMotion: false

@@ -29,7 +29,8 @@ import qs.modules.common.widgets
 Item {
     id: root
 
-    required property LockContext context
+    // LockSurface also hosts a disabled keyboard over the inert LockPreviewContext.
+    required property QtObject context
     /// Whether the sheet is on screen. The host animates around this.
     property bool shown: false
     /// "text" (qwerty + symbols) or "pin" (numeric pad).
@@ -46,6 +47,8 @@ Item {
     property int shiftState: 0
     property bool symbolLayer: false
 
+    // A short landscape lock reserves space for the password above the keys.
+    property real availableHeight: Infinity
     readonly property bool numeric: root.mode === "pin"
 
     implicitHeight: handleStrip.height + root.keySpacing + keyGrid.implicitHeight
@@ -64,6 +67,7 @@ Item {
     }
     readonly property real keyHeight: Math.max(Appearance.sizes.minimumTouchTarget,
                                                Math.min(root.numeric ? 84 : 68,
+                                                        Math.floor((root.availableHeight - handleStrip.height - 2 * root.verticalPadding) / root.rows.length - root.keySpacing),
                                                         Math.round(root.unitWidth * (root.numeric ? 0.72 : 0.86))))
 
     // ── Layers ──────────────────────────────────────────────────────────────

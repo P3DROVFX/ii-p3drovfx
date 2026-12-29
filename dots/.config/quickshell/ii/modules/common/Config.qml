@@ -12,6 +12,7 @@ Singleton {
     id: root
     property string filePath: Directories.shellConfigPath
     property alias options: configOptionsJsonAdapter
+    readonly property bool neuralLockLayout: root.options.lock.layout === "neural"
     property bool ready: false
     onReadyChanged: if (ready && Quickshell.env("II_BOOT_TRACE") === "1") console.info("II_BOOT config ready")
     property int readWriteDelay: 75 // milliseconds
@@ -2257,6 +2258,7 @@ Singleton {
             "bar.mediaPlayer.popupStyle": ["default", "expressive", "android"],
             "cheatsheet.aminoAcidScheme": ["five", "seven", "four"],
             "userProfile.imageStyle": ["initial", "expressive", "custom"],
+            "lock.layout": ["classic", "neural"],
             "lock.centerAlignment": ["vertical", "horizontal"],
             "lock.touchKeyboard.show": ["auto", "always", "never"],
             "lock.zoomAnimation.style": ["default", "gnome", "material-shape"],
@@ -7595,6 +7597,7 @@ Singleton {
             }
 
             property JsonObject lock: JsonObject {
+                property string layout: "classic" // classic | neural, independent of wallpaper effects and AOD
                 property bool useHyprlock: false
                 property bool launchOnStartup: false
                 property JsonObject blur: JsonObject {

@@ -47,6 +47,7 @@ LAYOUT_PATHS = {
 # what made the mode feel unfinished - but the reach is spelled out rather than
 # handed a `bar.`/`dock.` prefix.
 PREFERENCE_PATHS = {
+    "lock.layout",
     # The shell's corners, and the fake screen frame drawn around the bar.
     "appearance.fakeScreenRounding",
     "appearance.wrappedFrameThickness",
