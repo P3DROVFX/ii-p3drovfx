@@ -143,12 +143,19 @@ Button {
     property real bottomRightRadius: useDynamicRadius && dynamicRadius ? dynamicRadius.bottomRight : buttonEffectiveRadius
 
     property color colBackground: ColorUtils.transparentize(Appearance?.colors.colLayer1Hover, 1) || "transparent"
-    property color colBackgroundHover: Appearance?.colors.colLayer1Hover ?? "#E5DFED"
-    property color colBackgroundActive: Appearance?.colors.colLayer1Active ?? colBackgroundHover
+    // A solid fill answers in its own colour. The layer tones only suit a button without one:
+    // on a primary button they swapped the fill for the card's, under text meant for primary.
+    readonly property bool solidBackground: colBackground.a > 0.9
+    function solidState(amount: real): color {
+        const ink = colBackground.hslLightness > 0.5 ? 0 : 1;
+        return ColorUtils.mix(colBackground, Qt.rgba(ink, ink, ink, colBackground.a), 1 - amount);
+    }
+    property color colBackgroundHover: solidBackground ? solidState(0.08) : (Appearance?.colors.colLayer1Hover ?? "#E5DFED")
+    property color colBackgroundActive: solidBackground ? solidState(0.16) : (Appearance?.colors.colLayer1Active ?? colBackgroundHover)
     property color colBackgroundToggled: Appearance?.colors.colPrimary ?? "#65558F"
     property color colBackgroundToggledHover: Appearance?.colors.colPrimaryHover ?? "#77699C"
     property color colBackgroundToggledActive: Appearance?.colors.colPrimaryActive ?? colBackgroundToggledHover
-    property color colRipple: Appearance?.colors.colLayer1Active ?? "#D6CEE2"
+    property color colRipple: solidBackground ? solidState(0.2) : (Appearance?.colors.colLayer1Active ?? "#D6CEE2")
     property color colRippleToggled: Appearance?.colors.colPrimaryActive ?? "#D6CEE2"
     property real borderWidth: 0
     property color borderColor: Appearance?.colors.colOutline ?? "transparent"
