@@ -30,6 +30,7 @@ Item {
     property string customIcon: ""
     property string customHue: ""
     property string repoBranch: ""
+    property string gitState: ""
     property bool fromPhone: false
     property var tags: []
     property int itemIndex: 0
@@ -380,6 +381,17 @@ Item {
                             color: FileManagerStyle.colOnSecondaryContainer
                         }
                     }
+                }
+
+                // The branch pill and the phone badge use the same corner.
+                GitBadge {
+                    gitState: root.repoBranch.length > 0 || root.fromPhone ? "" : root.gitState
+                    width: root.compact ? 20 : 26
+                    height: width
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: root.isDir ? Math.round(parent.width * 0.10) : 8
+                    anchors.bottomMargin: root.isDir ? Math.round(parent.height * 0.16) : 8
                 }
 
                 // Smartphone origin badge (FileTile.tsx:280-284)

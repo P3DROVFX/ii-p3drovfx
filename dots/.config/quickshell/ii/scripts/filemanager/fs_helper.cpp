@@ -21,6 +21,7 @@
 //   rename        --path <path> --name <newName>
 //   meta          --path <path>
 //   du            --path <dir> [--limit 6]
+//   git-status    --path <dir>
 //   eject         --mount <mountPoint>
 //   compress      --paths-json <json> --dest <archivePath>
 
@@ -3320,6 +3321,71 @@ static int cmd_complete(const std::string &raw_prefix) {
     return 0;
 }
 
+static std::vector<std::string> split_nul(const std::string &s) {
+    std::vector<std::string> out;
+    for (size_t at = 0; at < s.size();) {
+        const size_t end = std::min(s.find('\0', at), s.size());
+        out.push_back(s.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
+}
+
+// Git state of each direct entry of a folder, keyed by path. Ignored entries have none.
+static int cmd_git_status(const std::string &raw_path) {
+    // Weakest first: a folder shows the strongest state of what it holds.
+    enum State { Committed, Untracked, Added, Staged, Modified, Conflict };
+    static const char *const names[] = {"committed", "untracked", "added", "staged", "modified", "conflict"};
+
+    const std::string path = expand_path(raw_path);
+    const size_t cap = 64 * 1024 * 1024;
+    std::string where, status, tree, err;
+    // Runs on every folder opened, so a downloaded repository must not get to start its fsmonitor.
+    if (run_cmd_ex({"git", "rev-parse", "--absolute-git-dir", "--show-prefix"}, path, where, err) != 0 ||
+        run_cmd_ex({"git", "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain", "-z",
+                    "--no-renames", "--untracked-files=normal", "--", "."}, path, status, err, "", cap) != 0) {
+        std::cout << "{\"ok\":true,\"gitDir\":\"\",\"states\":{}}\n";
+        return 0;
+    }
+    if (!where.empty() && where.back() == '\n') where.pop_back();
+    const size_t eol = where.find('\n');
+    const std::string git_dir = where.substr(0, eol), prefix = where.substr(eol + 1);
+
+    // Fails before the first commit: nothing is committed then.
+    run_cmd_ex({"git", "ls-tree", "-z", "--name-only", "HEAD"}, path, tree, err, "", cap);
+    std::map<std::string, State> states;
+    for (const auto &name : split_nul(tree)) states[name] = Committed;
+    const auto committed = states;
+
+    for (const auto &record : split_nul(status)) {
+        // An untracked folder is reported as itself, also from within.
+        if (record.compare(3, prefix.size(), prefix) != 0 || record.size() == 3 + prefix.size()) continue;
+        const std::string file = record.substr(3 + prefix.size());
+        const size_t slash = file.find('/');
+        const std::string name = file.substr(0, slash);
+        const bool inside = slash != std::string::npos && slash + 1 < file.size();
+        const std::string xy = record.substr(0, 2);
+        State state = Staged;
+        if (xy.find('U') != std::string::npos || xy == "AA" || xy == "DD") state = Conflict;
+        else if (xy == "??") state = Untracked;
+        else if (std::strchr("MDT", xy[1])) state = Modified;
+        else if (xy.find('A') != std::string::npos && !(inside && committed.count(name))) state = Added;
+        auto it = states.emplace(name, state).first;
+        it->second = std::max(it->second, state);
+    }
+
+    const std::string base = path == "/" ? path : path + "/";
+    std::cout << "{\"ok\":true,\"gitDir\":" << jstr(git_dir) << ",\"states\":{";
+    bool first = true;
+    for (const auto &[name, state] : states) {
+        if (!first) std::cout << ",";
+        first = false;
+        std::cout << jstr(base + name) << ":\"" << names[state] << "\"";
+    }
+    std::cout << "}}\n";
+    return 0;
+}
+
 static int cmd_watch(const std::string &raw_path) {
     int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) {
@@ -3510,6 +3576,7 @@ int main(int argc, char **argv) {
     if (cmd == "unmount-iso") return cmd_unmount_iso(arg_val("--device", ""));
     if (cmd == "complete") return cmd_complete(arg_val("--prefix", ""));
     if (cmd == "watch") return cmd_watch(arg_val("--path", home_dir()));
+    if (cmd == "git-status") return cmd_git_status(arg_val("--path", home_dir()));
     if (cmd == "dirsize") return cmd_dirsize(arg_val("--path", home_dir()), std::atoll(arg_val("--budget", "200000").c_str()),
                                              std::atoi(arg_val("--ms", "1500").c_str()), std::atoi(arg_val("--limit", "8").c_str()));
     if (cmd == "du") return cmd_du(arg_val("--path", home_dir()), std::atoi(arg_val("--limit", "6").c_str()));

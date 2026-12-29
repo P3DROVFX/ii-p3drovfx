@@ -1924,6 +1924,53 @@ def cmd_batch_rename(args: argparse.Namespace) -> int:
     return emit({"ok": bool(done or not errs), "backend": "python", "count": len(done), "renamed": done, "errors": errs}, 0 if (done or not errs) else 1)
 
 
+# Weakest first: a folder shows the strongest state of what it holds.
+GIT_STATES = ["committed", "untracked", "added", "staged", "modified", "conflict"]
+
+
+def cmd_git_status(args: argparse.Namespace) -> int:
+    path = expand_path(args.path)
+
+    def git(*cmd: str) -> tuple[bool, str]:
+        try:
+            res = subprocess.run(["git", *cmd], cwd=path, capture_output=True, encoding="utf-8", errors="replace")
+        except OSError:  # no git, or the folder is gone
+            return False, ""
+        return res.returncode == 0, res.stdout
+
+    in_repo, where = git("rev-parse", "--absolute-git-dir", "--show-prefix")
+    # Runs on every folder opened, so a downloaded repository must not get to start its fsmonitor.
+    ok, status = in_repo and git("--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain", "-z",
+                                 "--no-renames", "--untracked-files=normal", "--", ".") or (False, "")
+    if not ok:
+        return emit({"ok": True, "gitDir": "", "states": {}})
+    git_dir, prefix = where.removesuffix("\n").split("\n", 1)
+    # Fails before the first commit: nothing is committed then.
+    committed = {name for name in git("ls-tree", "-z", "--name-only", "HEAD")[1].split("\0") if name}
+
+    states = dict.fromkeys(committed, "committed")
+    for record in status.split("\0"):
+        xy, file = record[:2], record[3:]
+        name, _, inside = file.removeprefix(prefix).partition("/")
+        # An untracked folder is reported as itself, also from within.
+        if not file.startswith(prefix) or not name:
+            continue
+        if "U" in xy or xy in ("AA", "DD"):
+            state = "conflict"
+        elif xy == "??":
+            state = "untracked"
+        elif xy[1] in "MDT":
+            state = "modified"
+        elif "A" in xy and not (inside and name in committed):
+            state = "added"
+        else:
+            state = "staged"
+        states[name] = max(states.get(name, state), state, key=GIT_STATES.index)
+
+    base = path.rstrip("/") + "/"
+    return emit({"ok": True, "gitDir": git_dir, "states": {base + n: s for n, s in states.items()}})
+
+
 def cmd_watch(args: argparse.Namespace) -> int:
     import select
     is_trash = (args.path == "trash")
@@ -2026,6 +2073,9 @@ def main() -> int:
     p_wa = sub.add_parser("watch")
     p_wa.add_argument("--path", default=str(Path.home()))
 
+    p_gs = sub.add_parser("git-status")
+    p_gs.add_argument("--path", default=str(Path.home()))
+
     p_ds = sub.add_parser("dirsize")
     p_ds.add_argument("--path", default=str(Path.home()))
     p_ds.add_argument("--budget", default="200000")
@@ -2077,6 +2127,7 @@ def main() -> int:
         "archive-list": cmd_archive_list,
         "complete": cmd_complete,
         "watch": cmd_watch,
+        "git-status": cmd_git_status,
         "du": cmd_du,
         "dirsize": cmd_dirsize,
         "mount-device": cmd_mount_device,

@@ -24,6 +24,7 @@ Item {
     property string customIcon: ""
     property string customHue: ""
     property bool fromPhone: false
+    property string gitState: ""
     property var tags: []
     property Item dragSurface: null
     property bool dragEnabled: true
@@ -315,6 +316,12 @@ Item {
                         font.pixelSize: 11
                         color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.72) : FileManagerStyle.colSubtext
                     }
+                }
+
+                GitBadge {
+                    gitState: root.gitState
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
                 }
 
                 MaterialSymbol {

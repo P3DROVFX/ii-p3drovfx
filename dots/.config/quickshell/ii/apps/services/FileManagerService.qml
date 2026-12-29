@@ -753,6 +753,46 @@ Singleton {
         }
     }
 
+    // Git state of the entries of a folder: { gitDir, states: { path: state } }, both empty
+    // outside a repository. Not in the shared queue, where a slow repository would hold up a rename.
+    function gitStatus(path: string, cb): void {
+        root._startGitStatus(path, cb, root.helperReady);
+    }
+
+    function _startGitStatus(path: string, cb, useCpp: bool): void {
+        const job = gitStatusComponent.createObject(root, {
+            path: path, cb: cb, usedCpp: useCpp,
+            command: (useCpp ? [root.helperBinPath] : ["python3", root.helperPyPath]).concat(["git-status", "--path", path])
+        });
+        job.running = true;
+    }
+
+    Component {
+        id: gitStatusComponent
+        Process {
+            id: gitJob
+            property string path: ""
+            property var cb: null
+            property bool usedCpp: false
+            stdout: StdioCollector { id: gitOut }
+            function end(): void {
+                let res = null;
+                try { res = JSON.parse(gitOut.text); } catch (e) {}
+                // No native helper, or one older than `git-status`: use Python.
+                if (gitJob.usedCpp && !res?.ok)
+                    root._startGitStatus(gitJob.path, gitJob.cb, false);
+                else
+                    gitJob.cb(res ?? {});
+                gitJob.destroy();
+            }
+            // After the event that ended it, so its output is read first.
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(gitJob.end);
+            }
+        }
+    }
+
     // A secondary reader (the Details panel): it joins the folder's listing when there is one.
     function peekDir(path: string, showHidden: bool, cb): void {
         root.listDir(path, showHidden, cb, { owner: "peek" });

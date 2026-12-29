@@ -158,6 +158,53 @@ FocusScope {
         }
     }
 
+    // ── Git badges ──────────────────────────────────────────────────────
+    property var gitStates: ({})    // path → state
+    property string _gitDir: ""
+    property string _gitAsking: ""
+    property bool _gitAgain: false
+    readonly property string _gitTarget: root.isTrash || FileManagerService.isNetworkPath(root.loc) ? "" : root._watchTarget
+    on_GitTargetChanged: root.refreshGit()
+
+    function refreshGit(): void {
+        const target = root._gitTarget;
+        if (target.length > 0 && target === root._gitAsking) {
+            root._gitAgain = true;
+            return;
+        }
+        root._gitAsking = target;
+        root._gitAgain = false;
+        if (target.length === 0) {
+            root.gitStates = {};
+            root._gitDir = "";
+            return;
+        }
+        FileManagerService.gitStatus(target, res => {
+            // `root` is null when the page closed meanwhile.
+            if (target !== root?._gitAsking)
+                return;
+            root._gitAsking = "";
+            root.gitStates = res.states ?? {};
+            root._gitDir = res.gitDir ?? "";
+            if (root._gitAgain)
+                root.refreshGit();
+        });
+    }
+
+    // Staging writes the index; a commit, checkout or reset ends with a line in HEAD's log.
+    FileView {
+        path: root._gitDir.length > 0 ? `${root._gitDir}/index` : ""
+        preload: false
+        watchChanges: true
+        onFileChanged: root.refreshGit()
+    }
+    FileView {
+        path: root._gitDir.length > 0 ? `${root._gitDir}/logs/HEAD` : ""
+        preload: false
+        watchChanges: true
+        onFileChanged: root.refreshGit()
+    }
+
     readonly property var pane: {
         const t = root.store?.activeTab;
         if (!t || !t.panes || t.panes.length === 0)
@@ -373,6 +420,8 @@ FocusScope {
         // `canWrite === false` and leave the folder empty).
         const writable = target.length > 0 && !(root.store ? root.store.isVirtual(target) : false);
         const isSearch = q.length > 0 && writable;
+        if (keepScroll)
+            root.refreshGit();
         root.loadError = "";
         root.loading = true;
         if (!keepScroll || isSearch || !writable)
@@ -701,6 +750,11 @@ FocusScope {
         function onWidthChanged() {
             if (!isNaN(fileGrid.pushWidth))
                 fileGrid.latchPush();
+        }
+        // The folder watch does not see a file saved deeper down by another app.
+        function onActiveChanged() {
+            if (root.Window.window.active)
+                root.refreshGit();
         }
     }
     // Spans a push (elementMove), while tiles glide to their final slots.
@@ -1832,6 +1886,7 @@ FocusScope {
                         }
                         return "";
                     }
+                    gitState: root.searchQuery.length > 0 ? "" : String(root.gitStates[modelData.path] ?? "")
                     fromPhone: {
                         const p = String(modelData.path ?? "");
                         return String(modelData.origin ?? "") === "phone" ||
@@ -1961,6 +2016,7 @@ FocusScope {
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                         customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                         customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
+                        gitState: root.searchQuery.length > 0 ? "" : String(root.gitStates[modelData.path] ?? "")
                         fromPhone: {
                             const p = String(modelData.path ?? "");
                             return String(modelData.origin ?? "") === "phone" ||
