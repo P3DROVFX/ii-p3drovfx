@@ -51,9 +51,18 @@ Item {
         return Translation.tr("Mix ready");
     }
 
+    // A low window makes the header shorter, down to 270: everything in it closes up, and the
+    // title takes the room left between the top chips and the cover.
+    readonly property real tight: root.compact ? 0 : Math.max(0, Math.min(1, (336 - root.height) / 66))
+    readonly property int titlesTop: root.compact ? 72 : Math.round(84 - 16 * root.tight)
+    readonly property int coverSize: root.compact ? 64 : Math.round(88 - 16 * root.tight)
+    readonly property int rowBottom: Math.round(24 - 8 * root.tight)
+    readonly property int rowGap: Math.round(8 - 4 * root.tight)
+    readonly property int titleRoom: root.height - root.rowBottom - root.coverSize - 8 - root.titlesTop - 24
+
     function deckTitleSize(t: string): int {
         const base = root.compact ? 42 : (t.length > 11 ? MusicStyle.mixDeckTitleSm : (t.length > 9 ? MusicStyle.mixDeckTitleMed : MusicStyle.mixDeckTitleSize));
-        return base;
+        return root.compact ? base : Math.min(base, Math.max(40, root.titleRoom / 0.98));
     }
 
     implicitHeight: root.compact ? 290 : 336
@@ -76,7 +85,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 28
                 anchors.top: parent.top
-                anchors.topMargin: root.compact ? 72 : 84
+                anchors.topMargin: root.titlesTop
                 width: root.compact ? Math.max(120, root.width / 2 - 40) : 680
                 spacing: 0
 
@@ -118,7 +127,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 28
                 anchors.top: parent.top
-                anchors.topMargin: root.compact ? 72 : 84
+                anchors.topMargin: root.titlesTop
                 width: root.compact ? Math.max(120, root.width / 2 - 40) : 440
                 spacing: 0
 
@@ -166,11 +175,11 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: 28
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 24
+            anchors.bottomMargin: root.rowBottom
             spacing: 10
 
             MusicCover {
-                size: root.compact ? 64 : 88
+                size: root.coverSize
                 radius: root.compact ? 18 : 26
                 url: root.curTrack?.coverUrl || root.curTrack?.thumbnail || ""
                 fallbackBackground: MusicStyle.colOnPrimaryContainerSoft
@@ -179,7 +188,7 @@ Item {
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
+                spacing: root.rowGap
 
                 Row {
                     spacing: 4
@@ -222,7 +231,7 @@ Item {
                 MixDeskVuBars {
                     visible: !root.compact
                     width: 176
-                    height: 40
+                    height: root.coverSize - 40 - root.rowGap
                     seed: 1
                     barColor: MusicStyle.colOnPrimaryContainer
                     level: MusicMix.playback.vuA
@@ -244,12 +253,12 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 28
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 24
+            anchors.bottomMargin: root.rowBottom
             spacing: 10
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
+                spacing: root.rowGap
 
                 Row {
                     anchors.right: parent.right
@@ -294,7 +303,7 @@ Item {
                     visible: !root.compact
                     anchors.right: parent.right
                     width: 176
-                    height: 40
+                    height: root.coverSize - 40 - root.rowGap
                     seed: 4
                     barColor: MusicStyle.colOnTertiaryContainer
                     level: MusicMix.playback.vuB
@@ -303,7 +312,7 @@ Item {
             }
 
             MusicCover {
-                size: root.compact ? 64 : 88
+                size: root.coverSize
                 radius: root.compact ? 18 : 26
                 url: root.nextTrack?.coverUrl || root.nextTrack?.thumbnail || ""
                 fallbackBackground: ColorUtils.mix(MusicStyle.colTertiaryContainer, MusicStyle.colOnTertiaryContainer, 0.85)
@@ -315,12 +324,12 @@ Item {
     // ── Floating Mix Now / Percentage pill on the seam ──────────────────────
     AbstractButton {
         id: seamBtn
-        y: root.compact ? 142 : 218
+        y: root.compact ? 142 : root.height - height - Math.round(42 - 28 * root.tight)
         x: root.compact
             ? Math.round((root.width - width) / 2)
             : Math.max(16, Math.min(root.width - width - 16, Math.max(130, Math.min(root.width - 130, split.seamX)) - width / 2))
         width: root.mixing ? (root.compact ? 104 : 132) : (root.compact ? 176 : 224)
-        height: root.compact ? 52 : 76
+        height: root.compact ? 52 : Math.round(76 - 16 * root.tight)
         padding: 0
         hoverEnabled: true
         enabled: root.mixing || root.nextTrack !== null
