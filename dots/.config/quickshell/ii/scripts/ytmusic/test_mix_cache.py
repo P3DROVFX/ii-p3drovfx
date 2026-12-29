@@ -61,7 +61,8 @@ class CacheTest(unittest.TestCase):
         try:
             songs = [{"videoId": f"{i:011d}"} for i in range(200)]
             first = worker.enqueue_playlist("A", songs[:100])
-            self.assertEqual((first["pending"], first["total"]), (BATCH_WINDOW, BATCH_WINDOW))
+            self.assertEqual((first["pending"], first["total"]), (100, 100))
+            self.assertEqual(len(self.cache._jobs) + len(self.cache._inflight.keys() - self.cache._jobs.keys()), BATCH_WINDOW)
             worker.prioritize_queue(songs[10:20], 0)
             wanted = {s["videoId"] for s in songs[30:33]}
             worker.drop_batches({"queue", "B"}, wanted)
@@ -74,6 +75,29 @@ class CacheTest(unittest.TestCase):
             self.assertLessEqual(set(range(40, 50)), {int(v) for v in self.cache._jobs})
         finally:
             gate.set()
+            worker.close()
+            store.close()
+
+    def test_a_long_playlist_is_worked_through_to_the_end(self):
+        events, asked = [], []
+
+        def fetch(video_id, _local=None):
+            asked.append(video_id)
+            raise RuntimeError("no network")
+        self.cache._fetch_and_store = fetch
+        store = AnalysisStore(self.dir / "analysis.db")
+        worker = AnalysisWorker(self.cache, store, on_event=events.append)
+        try:
+            songs = [{"videoId": f"{i:011d}"} for i in range(5 * BATCH_WINDOW)]
+            worker.enqueue_playlist("A", songs)
+            worker.enqueue_playlist("A", songs[-1:])        # one song asked again meanwhile
+            until = time.time() + 20
+            while time.time() < until and worker._batches:
+                time.sleep(0.05)
+            self.assertEqual(set(asked), {s["videoId"] for s in songs})
+            last = [e for e in events if e["event"] == "analysisProgress"][-1]
+            self.assertEqual((last["done"], last["total"], last["active"]), (len(songs), len(songs), False))
+        finally:
             worker.close()
             store.close()
 

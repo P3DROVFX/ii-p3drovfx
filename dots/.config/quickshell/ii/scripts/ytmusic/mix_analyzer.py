@@ -32,6 +32,7 @@ import subprocess
 import threading
 import time
 import zlib
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1343,7 +1344,7 @@ class AnalysisStore:
 
 # Songs of the playing queue kept downloaded and analyzed ahead of the listener.
 QUEUE_LOOKAHEAD = 12
-# A set to put in order needs all its songs; of a library of a thousand, these are enough for now.
+# How many songs of a playlist are downloading or waiting at once; as each is done, the next joins.
 BATCH_WINDOW = 60
 
 
@@ -1542,6 +1543,7 @@ class AnalysisWorker:
                 self._queued_prio.pop(vid, None)
             for pid, batch in old.items():
                 batch["remaining"] -= dropped
+                batch["later"].clear()
                 if not batch["remaining"] and self._batches.pop(pid, None):
                     updates.append({"event": "analysisProgress", "playlistId": pid, "active": False,
                                     "done": batch["total"], "total": batch["total"]})
@@ -1550,7 +1552,7 @@ class AnalysisWorker:
 
     def enqueue_playlist(self, playlist_id: str, tracks: list[dict[str, Any]]) -> dict[str, Any]:
         """Queue the unanalyzed (or older-schema) tracks in a playlist, BATCH_WINDOW at a time.
-        Asked again, a long playlist goes on; while it plays, prioritize_queue stays ahead of it.
+        While it plays, prioritize_queue stays ahead of it.
 
         Returns already-cached v7 summaries AND legacy fallback summaries immediately so UI badges
         stay populated while background v7 re-indexing runs at low priority!
@@ -1574,15 +1576,23 @@ class AnalysisWorker:
                     cached_map[vid] = older
                 pending.append((vid, local_path))
 
-        total = len(seen) - max(0, len(pending) - BATCH_WINDOW)
-        pending = pending[:BATCH_WINDOW]
+        total = len(seen)
+        later = pending[BATCH_WINDOW:]
         done = total - len(pending)
+        pending = pending[:BATCH_WINDOW]
         with self._lock:
-            if pending:
+            running = self._batches.get(playlist_id)
+            if running and total < running["total"]:
+                # One song asked again (a retry): the rest of the playlist goes on.
+                running["remaining"].update(vid for vid, _ in pending)
+                total = running["total"]
+                done = total - len(running["remaining"]) - len(running["later"])
+            elif pending:
                 self._batches[playlist_id] = {
                     "total": total,
                     "done": done,
                     "remaining": {vid for vid, _ in pending},
+                    "later": deque(later),
                 }
             else:
                 self._batches.pop(playlist_id, None)
@@ -1603,7 +1613,7 @@ class AnalysisWorker:
             "cached": cached_map,
             "total": total,
             "done": done,
-            "pending": len(pending),
+            "pending": len(pending) + len(later),
         }
 
     @staticmethod
@@ -1635,14 +1645,17 @@ class AnalysisWorker:
         }
 
     def _mark_done(self, video_id: str) -> None:
-        updates = []
+        updates, joining = [], []
         with self._lock:
             self._queued_prio.pop(video_id, None)
             finished_keys = []
             for pid, batch in self._batches.items():
                 if video_id in batch["remaining"]:
                     batch["remaining"].discard(video_id)
-                    batch["done"] = batch["total"] - len(batch["remaining"])
+                    if batch["later"]:
+                        joining.append((pid, *batch["later"].popleft()))
+                        batch["remaining"].add(joining[-1][1])
+                    batch["done"] = batch["total"] - len(batch["remaining"]) - len(batch["later"])
                     active = len(batch["remaining"]) > 0
                     updates.append({
                         "event": "analysisProgress",
@@ -1657,6 +1670,10 @@ class AnalysisWorker:
                 self._batches.pop(pid, None)
         for ev in updates:
             self._emit(ev)
+        for pid, vid, local_path in joining:
+            # Analysed meanwhile for the queue: its place goes to the next one.
+            if self.enqueue_track(vid, local_path, 10, pid):
+                self._mark_done(vid)
 
     def _run(self) -> None:
         # Lower ONLY this analyzer thread's Linux priority so real-time audio never drops a frame!
