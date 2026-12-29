@@ -46,6 +46,8 @@ Item {
         visible: root.isSet
         radius: root.cardRadius
         color: Appearance.colors.colLayer1
+        // The picture is what answers the press; the button over it stays still.
+        scale: press.interactionScale
 
         ColorsWallpaperImage {
             id: picture
@@ -64,10 +66,13 @@ Item {
         }
 
         RippleButton {
+            id: press
             anchors.fill: parent
+            visualScale: 1 / interactionScale
             buttonRadius: root.cardRadius
             colBackground: "transparent"
             colBackgroundHover: "transparent"
+            colBackgroundActive: ColorUtils.applyAlpha(Appearance.colors.colOnPrimary, 0.12)
             colRipple: ColorUtils.applyAlpha(Appearance.colors.colOnPrimary, 0.3)
             onClicked: root.pickRequested()
         }
