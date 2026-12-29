@@ -152,6 +152,7 @@ Rectangle {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.maximumWidth: MusicStyle.playerInfoMaxWidth
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 0
@@ -173,11 +174,11 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: MusicStyle.gapSmall
                     MusicArtistLinks {
-                        Layout.fillWidth: false
+                        // Only up to its text. Never bound to the width of the row: that became the
+                        // least the row could shrink to, and long names ran under the controls.
+                        Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.maximumWidth: Math.max(0, artistRow.width - (fullSourceChip.visible
-                            ? fullSourceChip.implicitWidth + artistRow.spacing + fullSourceChip.Layout.leftMargin + fullSourceChip.Layout.rightMargin
-                            : 0))
+                        Layout.maximumWidth: implicitWidth
                         visible: hasLinks || fallbackText.length > 0
                         artists: root.artistLinks
                         fallbackText: MusicStore.subtitle(root.cur)
