@@ -1103,6 +1103,7 @@ Rectangle {
             Layout.leftMargin: -MusicStyle.npColumnGap * (1 - root.panelReveal)
             Layout.fillWidth: false
             Layout.fillHeight: true
+            clip: root.deskReveal > 0
             visible: root.panelReveal > 0
             enabled: root.inlinePanel
             Loader {
@@ -1167,6 +1168,7 @@ Rectangle {
 
     Keys.onEscapePressed: {
         if (overlayOpen) overlayOpen = false;
+        else if (deskOpen && deskCovers) MusicMix.playback.npDeskOpen = false;
         else if (fullPage && MusicStore.nowPlayingTab !== "") MusicStore.nowPlayingTab = "";
         else MusicStore.nowPlayingOpen = false;
     }
@@ -1179,10 +1181,22 @@ Rectangle {
     readonly property var deskTab: MusicMix.playback.active || (MusicMix.enabled && MusicPlayer.hasTrack && !MusicPlayer.current?.isEpisode)
         ? [root.deskEntry] : []
     readonly property bool deskOpen: MusicMix.playback.npDeskOpen && MusicMix.playback.active
-    // The page makes room for it at once, only the desk slides. In a small window it lies on top.
+    // Same animated reveal as the queue side panel so the stage makes room smoothly and
+    // switching between Queue/Lyrics/Related and Live Desk cross-slides without snapping.
+    // In a small window it overlays on top with a scrim.
     readonly property int deskWidth: 372
     readonly property bool deskCovers: root.width < 900
-    readonly property real deskSpace: root.deskOpen && !root.deskCovers ? root.deskWidth + 12 : 0
+    readonly property bool deskInline: root.deskOpen && !root.deskCovers && !mixOverlay.showMixQueue && !mixOverlay.showMixLyrics
+    property real deskReveal: root.deskInline ? 1 : 0
+    Behavior on deskReveal {
+        enabled: MusicStyle.animate && root.open && root.progress >= 1 && !root.deskCovers
+        NumberAnimation {
+            duration: MusicStyle.panelDuration
+            easing.type: MusicStyle.motionResize.type
+            easing.bezierCurve: MusicStyle.motionResize.bezierCurve
+        }
+    }
+    readonly property real deskSpace: (root.deskWidth + MusicStyle.windowPadding) * root.deskReveal
     function showTab(t) {
         if (t === "mix") { MusicPlayer.toggleQueueMix(); return; }
         if (t === "desk") {

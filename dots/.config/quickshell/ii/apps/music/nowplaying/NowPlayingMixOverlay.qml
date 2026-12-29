@@ -18,7 +18,7 @@ Item {
     readonly property string tab: root.np?.shownTab || ""
 
     readonly property bool showMixQueue: root.fullPageStyle && root.mixActive && root.tab === "queue"
-    readonly property bool showMixLyrics: root.fullPageStyle && root.mixActive && MusicStore.mixLyricsPage && root.tab === "lyrics"
+    readonly property bool showMixLyrics: root.fullPageStyle && !Boolean(root.np?.reliefStyle) && root.mixActive && MusicStore.mixLyricsPage && root.tab === "lyrics"
 
     // Latch tracks so the title/cover never flashes on the transition end frame
     readonly property real progress: !inTransition ? 1 : MusicMix.playback.transitionProgress
@@ -131,21 +131,45 @@ Item {
         readonly property color deskSurface: MusicStyle.colFieldOnSheet
         function toggleDesk(): void { MusicMix.playback.npDeskOpen = !MusicMix.playback.npDeskOpen; }
     }
+    // Narrow-window scrim behind the overlaid live desk (matches the queue sheet overlay).
+    Rectangle {
+        anchors.fill: parent
+        visible: solo.narrow && soloDesk.overlayReveal > 0
+        opacity: soloDesk.overlayReveal * (root.np ? root.np.contentProgress : 1)
+        color: MusicStyle.colScrim
+        MouseArea {
+            anchors.fill: parent
+            enabled: solo.narrow && soloDesk.open
+            onClicked: MusicMix.playback.npDeskOpen = false
+        }
+    }
+
     Loader {
         id: soloDesk
         readonly property bool open: root.mixActive && MusicMix.playback.npDeskOpen && !root.showMixQueue && !root.showMixLyrics
-        property real reveal: open ? 1 : 0
-        Behavior on reveal {
-            enabled: MusicStyle.animate
-            NumberAnimation { duration: 290; easing.type: Easing.OutCubic }
+        readonly property real pad: MusicStyle.windowPadding
+        // Wide mode shares MusicNowPlaying.deskReveal so the stage and desk move in exact lockstep
+        // (including when cross-sliding with the Queue/Lyrics/Related panel). Narrow mode animates
+        // its own overlay reveal with enter/exit motion.
+        property real overlayReveal: (solo.narrow && open) ? 1 : 0
+        Behavior on overlayReveal {
+            enabled: MusicStyle.animate && solo.narrow && Boolean(root.np?.open && root.np?.progress >= 1)
+            NumberAnimation {
+                duration: soloDesk.open ? MusicStyle.motionEnter.duration : MusicStyle.motionExit.duration
+                easing.type: soloDesk.open ? MusicStyle.motionEnter.type : MusicStyle.motionExit.type
+                easing.bezierCurve: soloDesk.open ? MusicStyle.motionEnter.bezierCurve : MusicStyle.motionExit.bezierCurve
+            }
         }
-        active: open || reveal > 0
+        readonly property real reveal: solo.narrow ? overlayReveal : (root.np ? root.np.deskReveal : (open ? 1 : 0))
+        active: (open || reveal > 0) && Boolean(!root.np || root.np.open || root.np.progress > 0 || root.np.contentProgress > 0)
         visible: reveal > 0
+        enabled: open
+        opacity: Math.min(1, reveal * 1.25) * (root.np ? root.np.contentProgress : 1)
         sourceComponent: NowPlayingMixDeskPanel { stage: solo }
-        width: solo.narrow ? root.width - 24 : (root.np?.deskWidth ?? 372)
-        x: root.width - (width + 12) * reveal
-        y: 12
-        height: root.height - y - 12
+        width: solo.narrow ? Math.max(0, root.width - pad * 2) : (root.np?.deskWidth ?? 372)
+        x: root.width - (width + pad) * reveal
+        y: pad
+        height: Math.max(0, root.height - pad * 2)
     }
 
     // Between queue and lyrics both pages are half transparent: same colour behind them.
