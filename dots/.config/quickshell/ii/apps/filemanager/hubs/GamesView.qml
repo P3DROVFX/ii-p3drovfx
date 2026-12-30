@@ -171,15 +171,7 @@ Item {
 
     function launchGame(g): void {
         if (!g) return;
-        const script = `${Directories.scriptPath}/filemanager/games_helper.py`;
-        const payload = JSON.stringify(g);
-        Quickshell.execDetached([
-            "python3", "-c",
-            "import sys,subprocess; subprocess.run(['python3',sys.argv[1],'launch'],input=sys.argv[2],text=True)",
-            script, payload
-        ]);
-        root.store.patchGame(g.id, { last: Date.now() });
-        root.store.showToast(Translation.tr("Launching %1…").arg(String(g.title || "game")), "sports_esports", "", null);
+        root.store.launchGame(g);
     }
 
     Component.onCompleted: root.scanLibrary()
@@ -429,12 +421,13 @@ Item {
                     }
 
                     RippleButton {
-                        visible: covMa.containsMouse || cov.selected
+                        id: cardPlayBtn
+                        visible: covMa.containsMouse || cardPlayBtn.hovered || cov.selected
                         implicitWidth: 42
                         implicitHeight: 42
                         width: 42
                         height: 42
-                        buttonRadius: covMa.containsMouse ? 14 : 21
+                        buttonRadius: (covMa.containsMouse || cardPlayBtn.hovered) ? 14 : 21
                         padding: 0
                         colBackground: cov.hasCover ? FileManagerStyle.colPrimary : cov.hue.onContainer
                         colBackgroundHover: cov.hasCover ? FileManagerStyle.colPrimaryHover : Qt.alpha(cov.hue.onContainer, 0.88)

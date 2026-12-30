@@ -466,14 +466,7 @@ ColumnLayout {
                 colBackgroundHover: FileManagerStyle.colPrimaryHover
                 onClicked: {
                     if (!gamesCol.selGame) return;
-                    const script = `${Directories.scriptPath}/filemanager/games_helper.py`;
-                    Quickshell.execDetached([
-                        "python3", "-c",
-                        "import sys,subprocess; subprocess.run(['python3',sys.argv[1],'launch'],input=sys.argv[2],text=True)",
-                        script, JSON.stringify(gamesCol.selGame)
-                    ]);
-                    root.store.patchGame(gamesCol.selGame.id, { last: Date.now() });
-                    root.store.showToast(Translation.tr("Launching %1…").arg(String(gamesCol.selGame.title || "")), "sports_esports", "", null);
+                    root.store.launchGame(gamesCol.selGame);
                 }
                 contentItem: Item {
                     anchors.fill: parent

@@ -794,15 +794,35 @@ def deduplicate_and_merge_games(games: list[dict]) -> list[dict]:
     return merged
 
 
+def _resolve_steam_cmd(appid: str) -> list[str]:
+    uri = f"steam://rungameid/{appid}"
+    for cand in ("steam", "steam-runtime", "steam-native"):
+        bin_path = shutil.which(cand)
+        if bin_path:
+            return [bin_path, uri]
+    if shutil.which("flatpak") and (Path.home() / ".var" / "app" / "com.valvesoftware.Steam").is_dir():
+        return ["flatpak", "run", "com.valvesoftware.Steam", uri]
+    xdg = shutil.which("xdg-open")
+    if xdg:
+        return [xdg, uri]
+    return []
+
+
 def launch_game(game: dict) -> dict:
     src = str(game.get("source", ""))
-    appid = str(game.get("appid", ""))
+    appid = str(game.get("appid", "")).strip()
+    if not appid and src == "steam":
+        gid = str(game.get("id", ""))
+        if gid.startswith("steam:"):
+            appid = gid.split(":", 1)[1].strip()
     fpath = str(game.get("file", ""))
     runner = str(game.get("runner", ""))
 
     cmd: list[str] = []
     if src == "steam" and appid:
-        cmd = ["steam", f"steam://rungameid/{appid}"]
+        cmd = _resolve_steam_cmd(appid)
+        if not cmd:
+            return {"ok": False, "error": "Steam not found on PATH or Flatpak"}
     elif src == "lutris" and game.get("lutrisId"):
         lutris_bin = shutil.which("lutris")
         if lutris_bin:
@@ -837,7 +857,14 @@ def launch_game(game: dict) -> dict:
         cmd = ["gamemoderun"] + cmd
 
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
         return {"ok": True, "pid": proc.pid, "cmd": cmd}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
@@ -982,7 +1009,12 @@ def main() -> int:
         deduped = deduplicate_and_merge_games(steam_games + heroic_games + lutris_games + omikuji_games + roms)
         all_games = attach_covers(deduped)
         tools = {
-            "steam": bool(shutil.which("steam")),
+            "steam": bool(
+                shutil.which("steam")
+                or shutil.which("steam-runtime")
+                or shutil.which("steam-native")
+                or (Path.home() / ".var" / "app" / "com.valvesoftware.Steam").is_dir()
+            ),
             "heroic": has_heroic,
             "lutris": has_lutris,
             "omikuji": has_omikuji,
@@ -998,9 +1030,15 @@ def main() -> int:
         return 0
 
     if cmd == "launch":
-        payload = json.loads(sys.stdin.read() or "{}")
-        print(json.dumps(launch_game(payload)))
-        return 0
+        raw_payload = sys.argv[2] if len(sys.argv) > 2 else (sys.stdin.read() or "{}")
+        try:
+            payload = json.loads(raw_payload)
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": f"Invalid launch payload: {exc}"}))
+            return 1
+        result = launch_game(payload)
+        print(json.dumps(result))
+        return 0 if result.get("ok") else 1
 
     print(json.dumps({"ok": False, "error": "Unknown command"}))
     return 0

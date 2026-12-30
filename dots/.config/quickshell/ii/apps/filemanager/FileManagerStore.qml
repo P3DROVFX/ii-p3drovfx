@@ -2587,6 +2587,8 @@ QtObject {
                 // Update playtime/size/last from Steam while keeping user fav/hue
                 const prev = cur[existing[key]];
                 cur[existing[key]] = Object.assign({}, prev, {
+                    appid: g.appid || prev.appid || "",
+                    source: g.source || prev.source || "",
                     size: g.size || prev.size,
                     playtime: Math.max(Number(prev.playtime || 0), Number(g.playtime || 0)),
                     last: g.last || prev.last,
@@ -2623,6 +2625,43 @@ QtObject {
             store.gameSel = "";
         store.scheduleSave();
         store.showToast(Translation.tr("Removed from library"), "bookmark_remove", "", null);
+    }
+
+    function launchGame(gameObj): void {
+        if (!gameObj)
+            return;
+        if (_gameLaunchProc.running)
+            return;
+        const script = `${Directories.scriptPath}/filemanager/games_helper.py`;
+        _gameLaunchProc._buf = "";
+        _gameLaunchProc._game = gameObj;
+        _gameLaunchProc.command = ["python3", script, "launch", JSON.stringify(gameObj)];
+        _gameLaunchProc.running = true;
+    }
+
+    property Process _gameLaunchProc: Process {
+        id: gameLaunchProc
+        property string _buf: ""
+        property var _game: null
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { gameLaunchProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const g = gameLaunchProc._game;
+            let parsed = null;
+            try { parsed = JSON.parse(gameLaunchProc._buf); } catch (e) {}
+            gameLaunchProc._buf = "";
+            gameLaunchProc._game = null;
+            if (code === 0 && parsed && parsed.ok) {
+                if (g && g.id)
+                    store.patchGame(g.id, { last: Date.now() });
+                store.showToast(Translation.tr("Launching %1…").arg(String(g?.title || "game")), "sports_esports", "", null);
+            } else {
+                const reason = String(parsed?.error || Translation.tr("Failed to launch game"));
+                store.showToast(reason, "error", "", null);
+            }
+        }
     }
 
     // ── Internal children ───────────────────────────────────────────────
