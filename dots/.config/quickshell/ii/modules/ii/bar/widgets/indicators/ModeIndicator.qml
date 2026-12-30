@@ -245,12 +245,12 @@ MouseArea {
                 }
             }
 
-            MaterialSymbol {
+            CrescentSymbol {
                 anchors.centerIn: parent
                 text: indicator.mode?.icon ?? "tune"
                 iconSize: 16
                 fill: 1
-                color: indicator.colText
+                symbolColor: indicator.colText
             }
         }
 
@@ -290,12 +290,12 @@ MouseArea {
             shape: MaterialShape.Shape.Cookie9Sided
             color: indicator.colFill
 
-            MaterialSymbol {
+            CrescentSymbol {
                 anchors.centerIn: parent
                 text: indicator.mode?.icon ?? "tune"
                 iconSize: 16
                 fill: 1
-                color: indicator.colText
+                symbolColor: indicator.colText
             }
         }
     }

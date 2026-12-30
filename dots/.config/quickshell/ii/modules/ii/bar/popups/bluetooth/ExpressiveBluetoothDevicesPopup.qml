@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 import qs.services
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.VectorImage
 import Qt5Compat.GraphicalEffects
 import Quickshell
 
@@ -426,18 +427,24 @@ StyledPopup {
                             Image {
                                 anchors.fill: parent
                                 source: root.iconFrameBody
-                                sourceSize: Qt.size(width, height)
+                                // Preserve detail through the animated ColorOverlay surface.
+                                sourceSize: Qt.size(width * 2, height * 2)
+                                smooth: true
                                 layer.enabled: true
+                                layer.smooth: true
+                                layer.textureSize: Qt.size(Math.ceil(width * 2 * Math.max(1, Screen.devicePixelRatio)),
+                                                           Math.ceil(height * 2 * Math.max(1, Screen.devicePixelRatio)))
                                 layer.effect: ColorOverlay {
                                     color: root.colPhoneBody
                                 }
                             }
 
                             // 2. Frame Details (Logo G, Antennas, Buttons - original detail preserved)
-                            Image {
+                            VectorImage {
                                 anchors.fill: parent
+                                preferredRendererType: VectorImage.CurveRenderer
+                                clip: true
                                 source: root.iconFrameDetails
-                                sourceSize: Qt.size(width, height)
                                 opacity: 0.8
                             }
 
@@ -453,18 +460,23 @@ StyledPopup {
                                 Image {
                                     anchors.fill: parent
                                     source: root.iconCameraBase
-                                    sourceSize: Qt.size(width, height)
+                                    // Preserve detail through the animated ColorOverlay surface.
+                                    sourceSize: Qt.size(width * 2, height * 2)
+                                    smooth: true
                                     layer.enabled: true
+                                    layer.smooth: true
+                                    layer.textureSize: Qt.size(Math.ceil(width * 2 * Math.max(1, Screen.devicePixelRatio)),
+                                                               Math.ceil(height * 2 * Math.max(1, Screen.devicePixelRatio)))
                                     layer.effect: ColorOverlay {
                                         color: root.colPhoneCameraFrame
                                     }
                                 }
 
                                 // Camera Details (Original)
-                                Image {
+                                VectorImage {
                                     anchors.fill: parent
+                                    preferredRendererType: VectorImage.CurveRenderer
                                     source: root.iconCameraDetails
-                                    sourceSize: Qt.size(width, height)
                                 }
                             }
                         }

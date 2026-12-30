@@ -50,7 +50,11 @@ MouseArea {
         RowLayout {
             Image {
                 source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                sourceSize: Qt.size(Appearance.font.pixelSize.large, Appearance.font.pixelSize.large)
+                Layout.preferredWidth: Appearance.font.pixelSize.large
+                Layout.preferredHeight: Appearance.font.pixelSize.large
+                sourceSize: Qt.size(Math.ceil(Appearance.font.pixelSize.large * 2), Math.ceil(Appearance.font.pixelSize.large * 2))
+                smooth: true
+                mipmap: true
                 Layout.alignment: Qt.AlignVCenter
             }
             StyledText {
@@ -67,7 +71,11 @@ MouseArea {
         ColumnLayout {
             Image {
                 source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                sourceSize: Qt.size(Appearance.font.pixelSize.large, Appearance.font.pixelSize.large)
+                Layout.preferredWidth: Appearance.font.pixelSize.large
+                Layout.preferredHeight: Appearance.font.pixelSize.large
+                sourceSize: Qt.size(Math.ceil(Appearance.font.pixelSize.large * 2), Math.ceil(Appearance.font.pixelSize.large * 2))
+                smooth: true
+                mipmap: true
                 Layout.alignment: Qt.AlignHCenter
             }
             StyledText {
@@ -114,7 +122,11 @@ MouseArea {
                 Image {
                     anchors.centerIn: parent
                     source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                    sourceSize: Qt.size(Appearance.font.pixelSize.normal, Appearance.font.pixelSize.normal)
+                    width: Appearance.font.pixelSize.normal
+                    height: width
+                    sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                    smooth: true
+                    mipmap: true
                 }
             }
         }
@@ -154,7 +166,11 @@ MouseArea {
                 Image {
                     anchors.centerIn: parent
                     source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                    sourceSize: Qt.size(Appearance.font.pixelSize.normal, Appearance.font.pixelSize.normal)
+                    width: Appearance.font.pixelSize.normal
+                    height: width
+                    sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                    smooth: true
+                    mipmap: true
                 }
             }
         }

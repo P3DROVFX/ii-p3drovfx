@@ -19,7 +19,11 @@ Row {
     Image {
         anchors.verticalCenter: parent.verticalCenter
         source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-        sourceSize: Qt.size(weatherGlance.iconSize, weatherGlance.iconSize)
+        width: weatherGlance.iconSize
+        height: weatherGlance.iconSize
+        sourceSize: Qt.size(Math.ceil(weatherGlance.iconSize * 2), Math.ceil(weatherGlance.iconSize * 2))
+        smooth: true
+        mipmap: true
         fillMode: Image.PreserveAspectFit
     }
 

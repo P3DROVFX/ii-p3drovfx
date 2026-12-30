@@ -80,10 +80,12 @@ MouseArea {
             Image {
                 anchors.centerIn: parent
                 source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                sourceSize: Qt.size(
-                    root.bare ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large,
-                    root.bare ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large
-                )
+                // Keep the same logical footprint while rasterizing the small SVG at 2x.
+                width: root.bare ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large
+                height: width
+                sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                smooth: true
+                mipmap: true
             }
         }
 

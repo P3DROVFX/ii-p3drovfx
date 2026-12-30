@@ -84,10 +84,11 @@ MouseArea {
             Image {
                 anchors.centerIn: parent
                 source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-                sourceSize: Qt.size(
-                    root.minimal ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large,
-                    root.minimal ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large
-                )
+                width: root.minimal ? Appearance.font.pixelSize.normal : Appearance.font.pixelSize.large
+                height: width
+                sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                smooth: true
+                mipmap: true
             }
         }
 

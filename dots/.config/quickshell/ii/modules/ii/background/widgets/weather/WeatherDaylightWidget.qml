@@ -232,12 +232,12 @@ ExpressiveCardWidget {
                 shapeString: root.night ? "Circle" : "VerySunny"
                 color: root.night ? WidgetColorScheme.innerShapeColor : WidgetColorScheme.accentColor
             }
-            MaterialSymbol {
+            CrescentSymbol {
                 anchors.centerIn: parent
                 text: root.night ? "bedtime" : WeatherIcons.getMaterialSymbol(root.current?.wCode ?? 113)
                 iconSize: 22
                 fill: 1
-                color: root.night ? WidgetColorScheme.textColorOnBg : WidgetColorScheme.onAccentColor
+                symbolColor: root.night ? WidgetColorScheme.textColorOnBg : WidgetColorScheme.onAccentColor
             }
         }
     }

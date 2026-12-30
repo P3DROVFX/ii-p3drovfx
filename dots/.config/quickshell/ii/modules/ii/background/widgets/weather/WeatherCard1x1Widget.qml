@@ -66,7 +66,11 @@ AbstractBackgroundWidget {
                     Image {
                         Layout.alignment: Qt.AlignRight
                         source: WeatherIcons.getWeatherIcon(root.currentData?.wCode ?? 113, false)
-                        sourceSize: Qt.size(34, 34)
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        sourceSize: Qt.size(34 * 2, 34 * 2)
+                        smooth: true
+                        mipmap: true
                     }
 
                     ColumnLayout {
@@ -138,7 +142,11 @@ AbstractBackgroundWidget {
 
                         Image {
                             source: WeatherIcons.getWeatherIcon(dayRow.dayFc?.code ?? 113, false)
-                            sourceSize: Qt.size(20, 20)
+                            Layout.preferredWidth: 20
+                            Layout.preferredHeight: 20
+                            sourceSize: Qt.size(20 * 2, 20 * 2)
+                            smooth: true
+                            mipmap: true
                         }
 
                         Item { Layout.fillWidth: true }
