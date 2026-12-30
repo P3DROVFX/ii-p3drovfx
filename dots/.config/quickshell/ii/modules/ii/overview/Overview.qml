@@ -48,13 +48,35 @@ Scope {
                         || (screenName !== "" && focusedMonitorName !== "" && screenName === focusedMonitorName)
                     property bool contentKeepAlive: false
                     // Prepare only the focused monitor after startup. Debounce monitor
-                    // changes so crossing a screen doesn't construct a window in passing.
+                    // changes so crossing a screen doesn't construct a window in passing,
+                    // and hold a recently focused monitor's hidden window briefly so
+                    // moving focus back and forth between monitors does not tear down
+                    // and recreate its PanelWindow + GL context every time.
                     property bool warm: false
+                    property bool retained: false
                     property Timer warmTimer: Timer {
                         interval: 350
                         running: PanelSchedule.bootSettled && realOverviewLoader.monitorIsFocused
                             && !GlobalStates.screenLocked && !realOverviewLoader.warm
                         onTriggered: realOverviewLoader.warm = true
+                    }
+                    property Timer coolTimer: Timer {
+                        interval: 45000
+                        repeat: false
+                        onTriggered: {
+                            realOverviewLoader.retained = false;
+                            realOverviewLoader.warm = false;
+                        }
+                    }
+                    property Connections lockReleaseConn: Connections {
+                        target: GlobalStates
+                        function onScreenLockedChanged() {
+                            if (GlobalStates.screenLocked) {
+                                realOverviewLoader.coolTimer.stop();
+                                realOverviewLoader.retained = false;
+                                realOverviewLoader.warm = false;
+                            }
+                        }
                     }
                     property bool visualActive: false
 
@@ -73,14 +95,25 @@ Scope {
                     }
 
                     onMonitorIsFocusedChanged: {
-                        if (!monitorIsFocused) {
+                        if (monitorIsFocused) {
+                            coolTimer.stop();
+                            retained = false;
+                        } else {
                             visualActive = false;
-                            warm = false;
+                            if (warm && !GlobalStates.screenLocked) {
+                                retained = true;
+                                coolTimer.restart();
+                            } else {
+                                coolTimer.stop();
+                                retained = false;
+                                warm = false;
+                            }
                         }
                     }
 
-                    active: monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen
-                        || visualActive || (warm && !GlobalStates.screenLocked))
+                    active: (monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen
+                        || visualActive || (warm && !GlobalStates.screenLocked)))
+                        || (retained && !GlobalStates.screenLocked)
 
                     onItemChanged: {
                         // Close-time cleanup runs before the exit animation ends.
@@ -523,7 +556,7 @@ Scope {
                             interval: Config.options.hacks.arbitraryRaceConditionDelay
                             repeat: false
                             onTriggered: {
-                                if (!grab.canBeActive)
+                                if (!root.monitorIsFocused || !grab.canBeActive)
                                     return;
                                 grab.active = GlobalStates.overviewOpen;
                                 if (grab.active) {
@@ -729,10 +762,17 @@ Scope {
                                 Connections {
                                     target: GlobalStates
                                     function onGestureDragProgressChanged() {
-                                        if (GlobalStates.overviewDragging)
+                                        if (root.monitorIsFocused && GlobalStates.overviewDragging)
                                             searchWidgetWrapper.applyGestureDrag();
                                     }
                                     function onOverviewOpenChanged() {
+                                        if (!root.monitorIsFocused) {
+                                            slideInParallel.stop();
+                                            slideOutParallel.stop();
+                                            slideInStartTimer.stop();
+                                            searchWidgetWrapper.slideOpacity = 0.0;
+                                            return;
+                                        }
                                         if (GlobalStates.overviewDragging) {
                                             searchWidgetWrapper.applyGestureDrag();
                                             return;

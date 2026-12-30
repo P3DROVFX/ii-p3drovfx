@@ -347,14 +347,22 @@ PanelWindow {
         Loader {
             id: contentLoader
             anchors.fill: parent
-            active: root.visible
+            // Unmap the window for the lock, but never dismantle a live
+            // GridView (including incubating delegates) on a visibility edge.
+            // A removed output still owns and tears down its complete subtree.
+            active: false
+            readonly property bool canLoad: root.visible && (PanelSchedule.afterFirstPaint
+                || root.wantOpen || root.openProgress > 0
+                || (root.isTargetScreen && TabletAppDrawerGestureController.tracking))
+            onCanLoadChanged: if (canLoad && !active) active = true
+            Component.onCompleted: if (canLoad && !active) active = true
             sourceComponent: root.contentComponent
             // Opacity, never `visible`, for the drag: the tile carrying it lives in here, and
             // an invisible item loses its grab — the drag would be cancelled as it started.
             // Hidden only when nothing of it can be on screen, so the resident grid stops
             // being walked by the scene graph while the drawer is closed.
-            visible: root.openProgress > 0.001 || dragLaunch.active
-                || TabletAppDrawerGestureController.tracking
+            visible: root.visible && (root.openProgress > 0.001 || dragLaunch.active
+                || TabletAppDrawerGestureController.tracking)
             opacity: 1 - dragLaunch.fade
             transform: Translate {
                 y: (1 - root.openProgress) * root.height
@@ -363,15 +371,17 @@ PanelWindow {
             onLoaded: {
                 if (!contentLoader.item)
                     return;
-                contentLoader.item.revealProgress = Qt.binding(() => root.openProgress);
+                contentLoader.item.revealProgress = Qt.binding(() => root.visible ? root.openProgress : 0);
                 contentLoader.item.dismissRequested.connect(root.dismiss);
                 contentLoader.item.deferredRequested.connect(root.runAfterClose);
                 contentLoader.item.appHeld.connect(root.appHeld);
                 contentLoader.item.appDragStarted.connect(dragLaunch.begin);
                 contentLoader.item.appDragMoved.connect(dragLaunch.move);
                 contentLoader.item.appDragEnded.connect(dragLaunch.end);
-                if (root.wantOpen)
+                if (root.wantOpen) {
                     contentLoader.item.reset();
+                    root.applyRequestedIntent();
+                }
             }
         }
     }

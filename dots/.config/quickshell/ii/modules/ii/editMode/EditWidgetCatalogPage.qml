@@ -26,6 +26,7 @@ Item {
     property bool searching: false
     property bool lockTab: false
     property int staggerStep: 0
+    property var countsById: null
     property var countOf: widgetId => 0
     property var captionOf: widget => ""
 
@@ -87,7 +88,9 @@ Item {
 
             width: list.width
             widget: card.modelData
-            count: root.countOf(card.modelData.widgetId)
+            count: root.countsById !== null
+                ? (root.countsById[card.modelData.widgetId] ?? 0)
+                : root.countOf(card.modelData.widgetId)
             caption: root.searching ? root.captionOf(card.modelData) : ""
             draggable: true
             dragOwner: list

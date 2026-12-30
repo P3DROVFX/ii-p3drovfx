@@ -19,14 +19,16 @@ Item {
     readonly property var geniusApiKey: KeyringStorage.keyringData?.apiKeys?.genius
 
     property string _lastQueryKey: ""
+    property bool _fetchedForKey: false
 
-    function fetchLyrics(artist, title) {
+    function fetchLyrics(artist, title, force = false) {
         if (!title && !artist) return;
         const queryArtist = artist ?? ""
         const queryTitle = title ?? ""
         const key = queryArtist + "::" + queryTitle
-        if (key === _lastQueryKey && fetchLyricsProcess.running) return;
+        if (!force && key === _lastQueryKey && (_fetchedForKey || fetchLyricsProcess.running)) return;
         _lastQueryKey = key
+        _fetchedForKey = true
         console.log("[Genius Lyrics] Fetching lyrics for", queryArtist, "-", queryTitle)
         fetchLyricsProcess.running = false
         fetchLyricsProcess.command = ["node", Directories.geniusLyricsScriptPath, root.geniusApiKey, queryArtist, queryTitle]

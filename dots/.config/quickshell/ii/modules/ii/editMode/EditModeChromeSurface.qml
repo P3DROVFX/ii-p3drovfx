@@ -855,7 +855,7 @@ PanelWindow {
                 y: Math.min(Math.max(GlobalStates.editWidgetMenuY, 8), root.height - height * ContextMenus.scale - 8)
                 canvas: GlobalStates.editWidgetMenuCanvas
                 instanceId: GlobalStates.editWidgetMenuInstanceId
-                onDismissRequested: GlobalStates.closeEditWidgetMenu()
+                onDismissRequested: Qt.callLater(GlobalStates.closeEditWidgetMenu)
             }
         }
     }

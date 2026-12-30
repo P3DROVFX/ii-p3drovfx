@@ -235,7 +235,7 @@ Singleton {
         lrclib.retryFetch();
         lrcmux.retryFetch();
         netease.retryFetch();
-        root.initiliazeLyrics();
+        root.initiliazeLyrics(true);
     }
 
     readonly property alias geniusHasLyrics: genius.hasString
@@ -286,15 +286,15 @@ Singleton {
 
     // Function to initialize the lyrics service, to prevent unnecessary API calls when no lyrics UI is being use
     // Its being called in LyricsStatic, LyricsScroller and LyricsFlickable files
-    function initiliazeLyrics() {
+    function initiliazeLyrics(force = false) {
         if (!root.isInitialized)
             root.beginSearchGrace();
         root.isInitialized = true
         if (root.activePlayer) {
             if (effectiveGeniusEnabled)
-                genius.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "")
+                genius.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "", force)
             if (effectiveYtmusicEnabled)
-                ytmusic.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "")
+                ytmusic.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "", force)
         }
     }
 
@@ -346,7 +346,8 @@ Singleton {
         const next = provider.currentIndex + 1;
         if (next >= lines.length)
             return 1000;
-        const rate = (root.activePlayer?.rate ?? 1) > 0 ? root.activePlayer.rate : 1;
+        const rawRate = root.activePlayer?.rate ?? 1;
+        const rate = rawRate > 0 ? rawRate : 1;
         const ms = (lines[next].time - root.syncPosition) * 1000 / rate;
         if (!isFinite(ms))
             return 1000;
