@@ -1,0 +1,1565 @@
+#!/usr/bin/env python3
+"""Build Linux XCursor and Hyprcursor themes from images or Windows cursors.
+
+Supports:
+  - Static images (PNG, JPG, WebP, BMP, TIFF, SVG via ImageMagick/rsvg-convert)
+  - Animated images (GIF, animated WebP)
+  - Windows cursors (.cur, .ani) with embedded hotspots & animation delays
+  - Windows cursor packs (.zip archives or folders, with Install.inf parsing)
+
+All .cur/.ani decoding and XCursor binary encoding use the Python standard
+library so Windows conversion works even without win2xcur installed. Image
+resizing, background removal, outlines, and shadows use Pillow (already in the
+shell's Python environment), and Hyprcursor .hlc compilation uses
+hyprcursor-util when available.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from dataclasses import dataclass
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+try:
+    from PIL import Image, ImageChops, ImageColor, ImageFilter, ImageSequence
+    HAVE_PILLOW = True
+except ImportError:
+    Image = None  # type: ignore[assignment]
+    HAVE_PILLOW = False
+
+try:
+    import numpy as np
+    HAVE_NUMPY = True
+except ImportError:
+    np = None  # type: ignore[assignment]
+    HAVE_NUMPY = False
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+ALIASES_FILE = SCRIPT_DIR / "cursor_aliases.json"
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".svg"}
+WIN_EXTS = {".cur", ".ani"}
+SUPPORTED_EXTS = IMAGE_EXTS | WIN_EXTS
+
+XCUR_MAGIC = b"Xcur"
+XCUR_HEADER_SIZE = 16
+XCUR_VERSION = 0x10000
+XCUR_CHUNK_IMAGE = 0xFFFD0002
+XCUR_IMAGE_HEADER_SIZE = 36
+
+DEFAULT_SIZES = [16, 24, 32, 48, 64]
+MAX_ZIP_FILES = 256
+MAX_ZIP_BYTES = 128 * 1024 * 1024
+MAX_CURSOR_SIDE = 1024
+THEME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,63}$")
+PREVIEW_TTL_SECONDS = 24 * 3600
+
+
+@dataclass
+class CursorFrame:
+    image: "Image.Image"  # RGBA
+    hotspot_x: int
+    hotspot_y: int
+    delay_ms: int = 50
+
+
+def load_aliases() -> dict:
+    return json.loads(ALIASES_FILE.read_text(encoding="utf-8"))
+
+
+def require_pillow() -> None:
+    if not HAVE_PILLOW:
+        raise RuntimeError("Pillow is required to process cursor images. Install pillow or run via the shell venv.")
+
+
+def icons_dir() -> Path:
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    return data_home / "icons"
+
+
+def user_icon_roots() -> list[Path]:
+    return [icons_dir().resolve(), (Path.home() / ".icons").resolve()]
+
+
+def sanitize_theme_name(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._\-]+", "-", str(raw or "").strip()).strip("-._")
+    if not cleaned:
+        return "CustomCursor"
+    return cleaned[:48]
+
+
+def validate_theme_name(raw: str) -> str:
+    name = str(raw or "").strip()
+    if not name or "/" in name or "\\" in name or name in {".", ".."} or name.startswith("."):
+        raise ValueError(f"Invalid theme name: {raw!r}")
+    if not THEME_NAME_RE.match(name):
+        raise ValueError(f"Theme name may only contain letters, digits, spaces, '.', '_', and '-': {raw!r}")
+    return name
+
+
+def preview_cache_dir() -> Path:
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    out = cache_home / "quickshell" / "cursor-studio-previews"
+    out.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - PREVIEW_TTL_SECONDS
+    for child in out.iterdir():
+        try:
+            if child.name.startswith("session-") and child.is_dir() and child.stat().st_mtime < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+            elif child.name.startswith("live-") and child.is_file() and child.stat().st_mtime < cutoff:
+                child.unlink(missing_ok=True)
+        except OSError:
+            continue
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python Windows .cur / .ani decoder
+# ---------------------------------------------------------------------------
+
+def _decode_dib_to_rgba(blob: bytes) -> "Image.Image":
+    """Decode a Windows BITMAPINFOHEADER DIB (as embedded in .ico/.cur) to RGBA."""
+    require_pillow()
+    if len(blob) < 40:
+        raise ValueError("Truncated DIB header")
+    header_size, width, height_raw, planes, bpp, compression = struct.unpack_from("<IiiHHI", blob, 0)
+    if header_size < 40 or planes != 1:
+        raise ValueError(f"Unsupported DIB header (size={header_size}, planes={planes})")
+    if compression != 0 and compression != 3:
+        raise ValueError(f"Unsupported DIB compression: {compression}")
+
+    # ICO/CUR DIB height is doubled to include the 1-bit AND mask.
+    top_down = height_raw < 0
+    full_h = abs(height_raw)
+    height = full_h // 2 if full_h >= 2 else full_h
+    if width <= 0 or height <= 0 or width > MAX_CURSOR_SIDE or height > MAX_CURSOR_SIDE:
+        raise ValueError(f"Invalid DIB dimensions: {width}x{height}")
+
+    colors_used = struct.unpack_from("<I", blob, 32)[0]
+    if bpp <= 8 and colors_used == 0:
+        colors_used = 1 << bpp
+    palette_off = header_size
+    if compression == 3 and bpp in (16, 32):
+        # Skip bitfield masks if present outside header.
+        palette_bytes = 12 if header_size == 40 else 0
+    else:
+        palette_bytes = colors_used * 4 if bpp <= 8 else 0
+
+    palette: list[tuple[int, int, int]] = []
+    if bpp <= 8:
+        for i in range(colors_used):
+            off = palette_off + i * 4
+            if off + 4 > len(blob):
+                raise ValueError("Truncated DIB palette")
+            b, g, r, _ = blob[off:off + 4]
+            palette.append((r, g, b))
+
+    xor_off = palette_off + palette_bytes
+    xor_stride = ((width * bpp + 31) // 32) * 4
+    and_off = xor_off + xor_stride * height
+    and_stride = ((width + 31) // 32) * 4
+    has_and = (and_off + and_stride * height) <= len(blob)
+
+    rgba = bytearray(width * height * 4)
+    any_nonzero_alpha = False
+
+    for row in range(height):
+        src_y = row if top_down else (height - 1 - row)
+        row_off = xor_off + src_y * xor_stride
+        and_row_off = and_off + src_y * and_stride
+        for x in range(width):
+            if bpp == 32:
+                px = row_off + x * 4
+                if px + 4 > len(blob):
+                    raise ValueError("Truncated 32-bit DIB pixel data")
+                b, g, r, a = blob[px:px + 4]
+                if a:
+                    any_nonzero_alpha = True
+            elif bpp == 24:
+                px = row_off + x * 3
+                if px + 3 > len(blob):
+                    raise ValueError("Truncated 24-bit DIB pixel data")
+                b, g, r = blob[px:px + 3]
+                a = 255
+            elif bpp == 8:
+                px = row_off + x
+                if px >= len(blob):
+                    raise ValueError("Truncated 8-bit DIB pixel data")
+                r, g, b = palette[blob[px]]
+                a = 255
+            elif bpp == 4:
+                px = row_off + (x // 2)
+                if px >= len(blob):
+                    raise ValueError("Truncated 4-bit DIB pixel data")
+                idx = (blob[px] >> 4) if (x % 2 == 0) else (blob[px] & 0x0F)
+                r, g, b = palette[idx]
+                a = 255
+            elif bpp == 1:
+                px = row_off + (x // 8)
+                if px >= len(blob):
+                    raise ValueError("Truncated 1-bit DIB pixel data")
+                bit = (blob[px] >> (7 - (x % 8))) & 1
+                r, g, b = palette[bit] if bit < len(palette) else (bit * 255, bit * 255, bit * 255)
+                a = 255
+            else:
+                raise ValueError(f"Unsupported DIB bit depth: {bpp}")
+
+            dst = (row * width + x) * 4
+            rgba[dst:dst + 4] = bytes((r, g, b, a))
+
+    # Apply the 1-bit AND mask for legacy cursors (and 32-bit cursors with all-zero alpha).
+    if has_and and (bpp < 32 or not any_nonzero_alpha):
+        for row in range(height):
+            src_y = row if top_down else (height - 1 - row)
+            and_row_off = and_off + src_y * and_stride
+            for x in range(width):
+                mask_bit = (blob[and_row_off + (x // 8)] >> (7 - (x % 8))) & 1
+                dst = (row * width + x) * 4
+                if bpp == 32 and not any_nonzero_alpha:
+                    rgba[dst + 3] = 0 if mask_bit else 255
+                elif mask_bit:
+                    rgba[dst + 3] = 0
+
+    return Image.frombytes("RGBA", (width, height), bytes(rgba))
+
+
+def parse_cur_bytes(blob: bytes, pick_largest: bool = True) -> list[CursorFrame]:
+    """Parse a Windows .cur or .ico binary and return decoded frame(s) with hotspot."""
+    require_pillow()
+    if len(blob) < 6:
+        raise ValueError("File too small to be a .cur/.ico cursor")
+    reserved, kind, count = struct.unpack_from("<HHH", blob, 0)
+    if reserved != 0 or kind not in (1, 2) or count == 0:
+        raise ValueError("Invalid .cur/.ico header")
+
+    entries = []
+    for i in range(count):
+        off = 6 + i * 16
+        if off + 16 > len(blob):
+            raise ValueError("Truncated .cur directory entry")
+        w_byte, h_byte, _colors, _res, hx, hy, size, data_off = struct.unpack_from("<BBBBHHII", blob, off)
+        if data_off + size > len(blob):
+            raise ValueError("Truncated .cur image payload")
+        payload = blob[data_off:data_off + size]
+        if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            img = Image.open(io.BytesIO(payload)).convert("RGBA")
+        else:
+            img = _decode_dib_to_rgba(payload)
+        # Keep hotspot only when kind == 2 (.cur); .ico stores plane/bpp there.
+        hot_x = min(max(0, hx), max(0, img.width - 1)) if kind == 2 else 0
+        hot_y = min(max(0, hy), max(0, img.height - 1)) if kind == 2 else 0
+        entries.append(CursorFrame(image=img, hotspot_x=hot_x, hotspot_y=hot_y, delay_ms=50))
+
+    if pick_largest:
+        entries.sort(key=lambda f: f.image.width * f.image.height, reverse=True)
+        return [entries[0]]
+    return entries
+
+
+def parse_cur_variants(blob: bytes) -> list[CursorFrame]:
+    """Return all size variants embedded in a .cur file, sorted largest first."""
+    variants = parse_cur_bytes(blob, pick_largest=False)
+    variants.sort(key=lambda f: f.image.width * f.image.height, reverse=True)
+    return variants
+
+
+def parse_ani_bytes(blob: bytes) -> list[CursorFrame]:
+    """Parse a Windows RIFF/ACON animated cursor (.ani)."""
+    require_pillow()
+    if len(blob) < 12 or blob[:4] != b"RIFF" or blob[8:12] != b"ACON":
+        raise ValueError("Not a valid RIFF/ACON .ani file")
+
+    pos = 12
+    riff_end = min(len(blob), 8 + struct.unpack_from("<I", blob, 4)[0])
+    default_jiffies = 6  # ~100ms
+    rates: list[int] = []
+    seq: list[int] = []
+    raw_frames: list[CursorFrame] = []
+
+    while pos + 8 <= riff_end:
+        chunk_id = blob[pos:pos + 4]
+        chunk_size = struct.unpack_from("<I", blob, pos + 4)[0]
+        data_start = pos + 8
+        data_end = min(riff_end, data_start + chunk_size)
+        data = blob[data_start:data_end]
+
+        if chunk_id == b"anih" and len(data) >= 36:
+            # cbSize, nFrames, nSteps, cx, cy, cBitCount, cPlanes, iDispRate, bfAttributes
+            fields = struct.unpack_from("<9I", data, 0)
+            if fields[7] > 0:
+                default_jiffies = fields[7]
+        elif chunk_id == b"rate" and len(data) >= 4:
+            count = len(data) // 4
+            rates = list(struct.unpack_from(f"<{count}I", data, 0))
+        elif chunk_id == b"seq " and len(data) >= 4:
+            count = len(data) // 4
+            seq = list(struct.unpack_from(f"<{count}I", data, 0))
+        elif chunk_id == b"LIST" and len(data) >= 4 and data[:4] == b"fram":
+            sub = 4
+            while sub + 8 <= len(data):
+                sid = data[sub:sub + 4]
+                ssize = struct.unpack_from("<I", data, sub + 4)[0]
+                sstart = sub + 8
+                send = min(len(data), sstart + ssize)
+                if sid == b"icon":
+                    cur_frames = parse_cur_bytes(data[sstart:send], pick_largest=True)
+                    raw_frames.append(cur_frames[0])
+                sub = sstart + ssize + (ssize & 1)
+
+        pos = data_start + chunk_size + (chunk_size & 1)
+
+    if not raw_frames:
+        raise ValueError("ANI file contains no cursor frames")
+
+    indices = seq if seq else list(range(len(raw_frames)))
+    out: list[CursorFrame] = []
+    for step_i, frame_idx in enumerate(indices):
+        if not (0 <= frame_idx < len(raw_frames)):
+            continue
+        base = raw_frames[frame_idx]
+        jiffies = rates[step_i] if step_i < len(rates) and rates[step_i] > 0 else default_jiffies
+        delay_ms = max(16, int(round(jiffies * 1000.0 / 60.0)))
+        out.append(CursorFrame(image=base.image.copy(), hotspot_x=base.hotspot_x, hotspot_y=base.hotspot_y, delay_ms=delay_ms))
+
+    if not out:
+        raise ValueError("ANI sequence resolved to zero frames")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Image decoding & transforms
+# ---------------------------------------------------------------------------
+
+def _rasterize_svg(path: Path, size: int) -> "Image.Image":
+    require_pillow()
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+        tmp_png = Path(tmp.name)
+    try:
+        if shutil.which("rsvg-convert"):
+            cmd = ["rsvg-convert", "-w", str(size), "-h", str(size), "--keep-aspect-ratio", "-o", str(tmp_png), str(path)]
+        elif shutil.which("magick"):
+            cmd = ["magick", "-background", "none", "-density", "384", str(path), "-resize", f"{size}x{size}", str(tmp_png)]
+        elif shutil.which("convert"):
+            cmd = ["convert", "-background", "none", "-density", "384", str(path), "-resize", f"{size}x{size}", str(tmp_png)]
+        else:
+            raise RuntimeError("SVG input requires ImageMagick (magick) or librsvg (rsvg-convert).")
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return Image.open(tmp_png).convert("RGBA")
+    finally:
+        tmp_png.unlink(missing_ok=True)
+
+
+def load_source_frames(path: Path, max_target_size: int = 128) -> tuple[list[CursorFrame], str]:
+    """Load any supported image, GIF, SVG, .cur, or .ani file into CursorFrames."""
+    require_pillow()
+    ext = path.suffix.lower()
+    if ext == ".cur":
+        frames = parse_cur_bytes(path.read_bytes(), pick_largest=True)
+        return frames, "cur"
+    if ext == ".ani":
+        frames = parse_ani_bytes(path.read_bytes())
+        return frames, "ani"
+    if ext == ".svg":
+        img = _rasterize_svg(path, max(256, max_target_size * 2))
+        return [CursorFrame(image=img, hotspot_x=0, hotspot_y=0, delay_ms=50)], "svg"
+    if ext in IMAGE_EXTS:
+        with Image.open(path) as pil_img:
+            frames: list[CursorFrame] = []
+            is_animated = getattr(pil_img, "is_animated", False) and getattr(pil_img, "n_frames", 1) > 1
+            if is_animated:
+                for frame in ImageSequence.Iterator(pil_img):
+                    duration = int(frame.info.get("duration") or pil_img.info.get("duration") or 80)
+                    frames.append(CursorFrame(image=frame.convert("RGBA").copy(), hotspot_x=0, hotspot_y=0, delay_ms=max(16, duration)))
+                return frames, ext.lstrip(".")
+            return [CursorFrame(image=pil_img.convert("RGBA").copy(), hotspot_x=0, hotspot_y=0, delay_ms=50)], ext.lstrip(".")
+    raise ValueError(f"Unsupported file type: {path.name}")
+
+
+def _color_distance(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    dr = a[0] - b[0]
+    dg = a[1] - b[1]
+    db = a[2] - b[2]
+    return (dr * dr + dg * dg + db * db) ** 0.5
+
+
+def _detect_border_color(img: "Image.Image") -> tuple[int, int, int] | None:
+    """Pick the dominant opaque color along the image border."""
+    w, h = img.size
+    px = img.load()
+    counts: dict[tuple[int, int, int], int] = {}
+    step = max(1, (w + h) // 64)
+    samples = []
+    for x in range(0, w, step):
+        samples.append((x, 0))
+        samples.append((x, h - 1))
+    for y in range(0, h, step):
+        samples.append((0, y))
+        samples.append((w - 1, y))
+    for x, y in samples:
+        r, g, b, a = px[x, y]
+        if a < 128:
+            continue
+        bucket = ((r // 8) * 8, (g // 8) * 8, (b // 8) * 8)
+        counts[bucket] = counts.get(bucket, 0) + 1
+    if not counts:
+        return None
+    best = max(counts, key=counts.get)
+    # Average actual corner/border pixels close to the winning bucket.
+    rs = gs = bs = n = 0
+    for x, y in samples:
+        r, g, b, a = px[x, y]
+        if a >= 128 and _color_distance((r, g, b), best) <= 24:
+            rs += r
+            gs += g
+            bs += b
+            n += 1
+    if n == 0:
+        return best
+    return (rs // n, gs // n, bs // n)
+
+
+def remove_background(
+    img: "Image.Image",
+    mode: str,
+    tolerance: float = 28.0,
+    key_color: str | None = None,
+) -> "Image.Image":
+    """Remove solid/near-solid background using edge flood-fill or global color key."""
+    if mode in ("", "none"):
+        return img
+    rgba = img.convert("RGBA").copy()
+    w, h = rgba.size
+    if w == 0 or h == 0:
+        return rgba
+
+    if key_color:
+        rgb = ImageColor.getrgb(key_color)[:3]
+    else:
+        rgb = _detect_border_color(rgba)
+    if rgb is None:
+        return rgba
+
+    # Map tolerance [0..100] -> Euclidean RGB distance [0..220].
+    max_dist = max(4.0, float(tolerance) * 2.2)
+    feather = max(6.0, max_dist * 0.25)
+
+    if mode == "color-key":
+        if HAVE_NUMPY:
+            arr = np.array(rgba, dtype=np.float32)
+            ref = np.array(rgb, dtype=np.float32)
+            dist = np.linalg.norm(arr[:, :, :3] - ref, axis=2)
+            alpha = arr[:, :, 3]
+            kill = dist <= max_dist
+            soft = (~kill) & (dist <= max_dist + feather)
+            alpha[kill] = 0
+            alpha[soft] = alpha[soft] * ((dist[soft] - max_dist) / feather)
+            arr[:, :, 3] = np.clip(alpha, 0, 255)
+            return Image.fromarray(arr.astype(np.uint8), "RGBA")
+        px = rgba.load()
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a == 0:
+                    continue
+                d = _color_distance((r, g, b), rgb)
+                if d <= max_dist:
+                    px[x, y] = (r, g, b, 0)
+                elif d <= max_dist + feather:
+                    px[x, y] = (r, g, b, int(a * (d - max_dist) / feather))
+        return rgba
+
+    if mode == "edge-flood":
+        px = rgba.load()
+        visited = bytearray(w * h)
+        queue: deque[tuple[int, int]] = deque()
+
+        def enqueue_if_bg(cx: int, cy: int) -> None:
+            idx = cy * w + cx
+            if visited[idx]:
+                return
+            r, g, b, a = px[cx, cy]
+            if a == 0 or _color_distance((r, g, b), rgb) <= max_dist:
+                visited[idx] = 1
+                queue.append((cx, cy))
+
+        for x in range(w):
+            enqueue_if_bg(x, 0)
+            enqueue_if_bg(x, h - 1)
+        for y in range(h):
+            enqueue_if_bg(0, y)
+            enqueue_if_bg(w - 1, y)
+
+        while queue:
+            cx, cy = queue.popleft()
+            r, g, b, a = px[cx, cy]
+            if a > 0:
+                px[cx, cy] = (r, g, b, 0)
+            if cx > 0:
+                enqueue_if_bg(cx - 1, cy)
+            if cx + 1 < w:
+                enqueue_if_bg(cx + 1, cy)
+            if cy > 0:
+                enqueue_if_bg(cx, cy - 1)
+            if cy + 1 < h:
+                enqueue_if_bg(cx, cy + 1)
+
+        # Gently feather opaque edge pixels adjacent to removed background.
+        for y in range(h):
+            for x in range(w):
+                if visited[y * w + x]:
+                    continue
+                r, g, b, a = px[x, y]
+                if a == 0:
+                    continue
+                touches_bg = (
+                    (x > 0 and visited[y * w + (x - 1)])
+                    or (x + 1 < w and visited[y * w + (x + 1)])
+                    or (y > 0 and visited[(y - 1) * w + x])
+                    or (y + 1 < h and visited[(y + 1) * w + x])
+                )
+                if touches_bg:
+                    d = _color_distance((r, g, b), rgb)
+                    if d <= max_dist + feather:
+                        px[x, y] = (r, g, b, int(a * (d - max_dist) / feather))
+        return rgba
+
+    raise ValueError(f"Unknown bgRemove mode: {mode}")
+
+
+def _apply_outline(img: "Image.Image", width_px: int, color_str: str) -> "Image.Image":
+    if width_px <= 0:
+        return img
+    color = ImageColor.getrgb(color_str)[:3]
+    pad = width_px + 2
+    canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
+    canvas.paste(img, (pad, pad), img)
+    alpha = canvas.split()[3]
+    # MaxFilter needs an odd kernel size >= 3.
+    kernel = max(3, width_px * 2 + 1)
+    dilated = alpha.filter(ImageFilter.MaxFilter(kernel))
+    outline_layer = Image.new("RGBA", canvas.size, (*color, 255))
+    outline_layer.putalpha(dilated)
+    outline_layer.alpha_composite(canvas)
+    return outline_layer
+
+
+def _apply_shadow(img: "Image.Image", opacity: float = 0.45, offset_x: int = 2, offset_y: int = 3, blur: float = 2.0) -> "Image.Image":
+    pad = max(4, int(round(blur * 3)) + max(abs(offset_x), abs(offset_y)))
+    canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
+    alpha = img.split()[3].point(lambda v: int(v * max(0.0, min(1.0, opacity))))
+    shadow_src = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    shadow_src.putalpha(alpha)
+    canvas.paste(shadow_src, (pad + offset_x, pad + offset_y), shadow_src)
+    blurred = canvas.filter(ImageFilter.GaussianBlur(radius=blur))
+    fg = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    fg.paste(img, (pad, pad), img)
+    blurred.alpha_composite(fg)
+    return blurred
+
+
+def prepare_canvas_frames(
+    frames: list[CursorFrame],
+    hotspot_norm: tuple[float, float] | None,
+    *,
+    bg_remove: str = "none",
+    bg_tolerance: float = 28.0,
+    bg_color: str | None = None,
+    trim_alpha: bool = False,
+    padding_pct: float = 0.0,
+    rotate_deg: float = 0.0,
+    flip_x: bool = False,
+    outline_width: int = 0,
+    outline_color: str = "#FFFFFF",
+    shadow: bool = False,
+    delay_override_ms: int = 0,
+    scaling: str = "bilinear",
+) -> tuple[list["Image.Image"], float, float, list[int]]:
+    """Transform source frames consistently and return (rgba_frames, hx_norm, hy_norm, delays_ms)."""
+    require_pillow()
+    processed: list["Image.Image"] = []
+    delays: list[int] = []
+    resample = Image.Resampling.NEAREST if scaling == "nearest" else Image.Resampling.BICUBIC
+
+    # Initial hotspot in normalized coordinates from frame 0 when keeping embedded coords.
+    f0 = frames[0]
+    if hotspot_norm is None:
+        hx = f0.hotspot_x / max(1, f0.image.width - 1) if f0.image.width > 1 else 0.0
+        hy = f0.hotspot_y / max(1, f0.image.height - 1) if f0.image.height > 1 else 0.0
+    else:
+        hx, hy = float(hotspot_norm[0]), float(hotspot_norm[1])
+    hx = max(0.0, min(1.0, hx))
+    hy = max(0.0, min(1.0, hy))
+
+    # First pass: background removal, flip, rotate (keep identical frame sizes).
+    orig_w, orig_h = f0.image.size
+    for frame in frames:
+        img = remove_background(frame.image, bg_remove, bg_tolerance, bg_color)
+        if flip_x:
+            img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if abs(rotate_deg) > 0.01:
+            img = img.rotate(-rotate_deg, resample=resample, expand=True)
+        processed.append(img)
+        delays.append(max(16, int(delay_override_ms)) if delay_override_ms > 0 else max(16, int(frame.delay_ms)))
+
+    if flip_x:
+        hx = 1.0 - hx
+
+    if abs(rotate_deg) > 0.01 and processed:
+        # Match PIL.Image.rotate(-rotate_deg, expand=True) clockwise rotation in screen coords.
+        rad = math.radians(rotate_deg)
+        cos_a, sin_a = math.cos(rad), math.sin(rad)
+        px_x = hx * max(1, orig_w - 1) - (orig_w - 1) / 2.0
+        px_y = hy * max(1, orig_h - 1) - (orig_h - 1) / 2.0
+        rx = px_x * cos_a - px_y * sin_a
+        ry = px_x * sin_a + px_y * cos_a
+        rw, rh = processed[0].size
+        hx = max(0.0, min(1.0, (rx + (rw - 1) / 2.0) / max(1, rw - 1)))
+        hy = max(0.0, min(1.0, (ry + (rh - 1) / 2.0) / max(1, rh - 1)))
+
+    # Compute a unified trim bbox across all animation frames so animations never jitter.
+    if trim_alpha:
+        union_bbox = None
+        for img in processed:
+            bbox = img.split()[3].getbbox()
+            if bbox is None:
+                continue
+            if union_bbox is None:
+                union_bbox = list(bbox)
+            else:
+                union_bbox[0] = min(union_bbox[0], bbox[0])
+                union_bbox[1] = min(union_bbox[1], bbox[1])
+                union_bbox[2] = max(union_bbox[2], bbox[2])
+                union_bbox[3] = max(union_bbox[3], bbox[3])
+        if union_bbox is not None:
+            src_w, src_h = processed[0].size
+            l, t, r, b = union_bbox
+            if r > l and b > t:
+                px_x = hx * max(1, src_w - 1)
+                px_y = hy * max(1, src_h - 1)
+                hx = max(0.0, min(1.0, (px_x - l) / max(1, (r - l) - 1)))
+                hy = max(0.0, min(1.0, (px_y - t) / max(1, (b - t) - 1)))
+                processed = [img.crop((l, t, r, b)) for img in processed]
+
+    # Square-letterbox + padding so cursor aspect ratio never distorts.
+    def letterbox(img: "Image.Image", pad_frac: float) -> tuple["Image.Image", float, float]:
+        side = max(img.width, img.height, 1)
+        pad_px = int(round(side * max(0.0, min(0.4, pad_frac))))
+        canvas_side = side + pad_px * 2
+        off_x = (canvas_side - img.width) // 2
+        off_y = (canvas_side - img.height) // 2
+        canvas = Image.new("RGBA", (canvas_side, canvas_side), (0, 0, 0, 0))
+        canvas.paste(img, (off_x, off_y), img)
+        new_hx = (off_x + hx * max(1, img.width - 1)) / max(1, canvas_side - 1)
+        new_hy = (off_y + hy * max(1, img.height - 1)) / max(1, canvas_side - 1)
+        return canvas, new_hx, new_hy
+
+    pad_frac = max(0.0, float(padding_pct) / 100.0)
+    out_frames: list["Image.Image"] = []
+    final_hx, final_hy = hx, hy
+    for idx, img in enumerate(processed):
+        canvas, chx, chy = letterbox(img, pad_frac)
+        if idx == 0:
+            final_hx, final_hy = chx, chy
+        if outline_width > 0:
+            before_side = canvas.width
+            canvas = _apply_outline(canvas, outline_width, outline_color)
+            if idx == 0 and canvas.width > before_side:
+                delta = (canvas.width - before_side) / 2.0
+                final_hx = (delta + final_hx * max(1, before_side - 1)) / max(1, canvas.width - 1)
+                final_hy = (delta + final_hy * max(1, before_side - 1)) / max(1, canvas.height - 1)
+        if shadow:
+            before_side = canvas.width
+            canvas = _apply_shadow(canvas, opacity=0.45, offset_x=max(1, before_side // 28), offset_y=max(2, before_side // 22), blur=max(1.2, before_side / 36.0))
+            if idx == 0 and canvas.width > before_side:
+                delta = (canvas.width - before_side) / 2.0
+                final_hx = (delta + final_hx * max(1, before_side - 1)) / max(1, canvas.width - 1)
+                final_hy = (delta + final_hy * max(1, before_side - 1)) / max(1, canvas.height - 1)
+        out_frames.append(canvas)
+
+    return out_frames, max(0.0, min(1.0, final_hx)), max(0.0, min(1.0, final_hy)), delays
+
+
+def render_size(img: "Image.Image", size: int, scaling: str = "bilinear") -> "Image.Image":
+    if img.size == (size, size):
+        return img
+    resample = Image.Resampling.NEAREST if scaling == "nearest" else Image.Resampling.LANCZOS
+    return img.resize((size, size), resample)
+
+
+# ---------------------------------------------------------------------------
+# XCursor binary writer (matches win2xcur.writer.to_x11)
+# ---------------------------------------------------------------------------
+
+def _premultiply_bgra(img: "Image.Image") -> bytes:
+    rgba = img.convert("RGBA").tobytes()
+    if HAVE_NUMPY:
+        arr = np.frombuffer(rgba, dtype=np.uint8).reshape((-1, 4)).astype(np.uint16)
+        a = arr[:, 3:4]
+        out = np.empty_like(arr)
+        out[:, 0] = (arr[:, 2] * a[:, 0] + 127) // 255  # B
+        out[:, 1] = (arr[:, 1] * a[:, 0] + 127) // 255  # G
+        out[:, 2] = (arr[:, 0] * a[:, 0] + 127) // 255  # R
+        out[:, 3] = arr[:, 3]                           # A
+        return out.astype(np.uint8).tobytes()
+    out = bytearray(len(rgba))
+    for i in range(0, len(rgba), 4):
+        r, g, b, a = rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]
+        if a == 0:
+            out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0
+        elif a == 255:
+            out[i], out[i + 1], out[i + 2], out[i + 3] = b, g, r, 255
+        else:
+            out[i] = (b * a + 127) // 255
+            out[i + 1] = (g * a + 127) // 255
+            out[i + 2] = (r * a + 127) // 255
+            out[i + 3] = a
+    return bytes(out)
+
+
+def encode_xcursor(
+    frames: list["Image.Image"],
+    hx_norm: float,
+    hy_norm: float,
+    delays_ms: list[int],
+    sizes: list[int],
+    scaling: str = "bilinear",
+) -> bytes:
+    """Encode multi-size (and optionally animated) frames into an XCursor binary."""
+    chunks: list[tuple[int, int, bytes]] = []
+    unique_sizes = sorted({max(8, min(MAX_CURSOR_SIDE, int(s))) for s in sizes})
+    for size in unique_sizes:
+        hx = min(size - 1, max(0, int(round(hx_norm * (size - 1)))))
+        hy = min(size - 1, max(0, int(round(hy_norm * (size - 1)))))
+        for idx, frame in enumerate(frames):
+            resized = render_size(frame, size, scaling)
+            delay = max(1, int(delays_ms[idx])) if idx < len(delays_ms) else 50
+            hdr = struct.pack(
+                "<IIIIIIIII",
+                XCUR_IMAGE_HEADER_SIZE,
+                XCUR_CHUNK_IMAGE,
+                size,
+                1,
+                resized.width,
+                resized.height,
+                hx,
+                hy,
+                delay,
+            )
+            chunks.append((XCUR_CHUNK_IMAGE, size, hdr + _premultiply_bgra(resized)))
+
+    file_hdr = struct.pack("<4sIII", XCUR_MAGIC, XCUR_HEADER_SIZE, XCUR_VERSION, len(chunks))
+    offset = XCUR_HEADER_SIZE + len(chunks) * 12
+    toc = []
+    for kind, subtype, payload in chunks:
+        toc.append(struct.pack("<III", kind, subtype, offset))
+        offset += len(payload)
+    return b"".join([file_hdr, *toc, *(c[2] for c in chunks)])
+
+
+# ---------------------------------------------------------------------------
+# Windows Install.inf parsing & safe zip extraction
+# ---------------------------------------------------------------------------
+
+def _read_text_auto(path: Path) -> str:
+    raw = path.read_bytes()
+    for enc in ("utf-8-sig", "utf-16", "utf-16-le", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            if "\x00" not in text:
+                return text
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
+def parse_windows_inf(inf_path: Path, aliases_data: dict) -> dict[str, Path]:
+    """Parse Install.inf and map Linux role IDs -> resolved cursor file paths."""
+    text = _read_text_auto(inf_path)
+    base_dir = inf_path.parent
+    sections: dict[str, list[str]] = {}
+    current = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(";"):
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            current = stripped[1:-1].strip().lower()
+            sections.setdefault(current, [])
+            continue
+        if not stripped and current != "scheme.cur":
+            continue
+        sections.setdefault(current, []).append(stripped)
+
+    strings: dict[str, str] = {}
+    for line in sections.get("strings", []):
+        if "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        strings[k.strip().lower()] = v.strip().strip('"').strip("'")
+
+    def expand(value: str) -> str:
+        return re.sub(r"%([^%]+)%", lambda m: strings.get(m.group(1).lower(), m.group(0)), value).strip().strip('"')
+
+    # Build case-insensitive file lookup inside base_dir.
+    files_by_name: dict[str, Path] = {}
+    for p in base_dir.rglob("*"):
+        if p.is_file() and p.suffix.lower() in WIN_EXTS:
+            files_by_name[p.name.lower()] = p
+            files_by_name[str(p.relative_to(base_dir)).replace("\\", "/").lower()] = p
+
+    slots = aliases_data.get("infSlots", [])
+    mapping: dict[str, Path] = {}
+
+    def resolve_entry(entry: str) -> Path | None:
+        cleaned = entry.replace("\\", "/").strip("/")
+        if not cleaned:
+            return None
+        return files_by_name.get(cleaned.lower()) or files_by_name.get(Path(cleaned).name.lower())
+
+    # 1. Prefer AddReg Control Panel\Cursors\Schemes comma-separated slot list.
+    ordered_files: list[str] = []
+    for lines in sections.values():
+        for line in lines:
+            if "control panel\\cursors\\schemes" not in line.lower():
+                continue
+            quoted = re.findall(r'"([^"]*)"', line)
+            if quoted:
+                expanded = expand(quoted[-1])
+                if "," in expanded:
+                    ordered_files = [expand(part) for part in expanded.split(",")]
+                    break
+        if ordered_files:
+            break
+
+    # 2. Fall back to [Scheme.Cur] keeping blank slots aligned.
+    if not ordered_files and "scheme.cur" in sections:
+        raw_lines = list(sections["scheme.cur"])
+        while raw_lines and not raw_lines[-1]:
+            raw_lines.pop()
+        ordered_files = [expand(line.split(";", 1)[0]) if line else "" for line in raw_lines]
+
+    for idx, entry in enumerate(ordered_files):
+        if idx >= len(slots):
+            break
+        candidate = resolve_entry(entry)
+        if candidate is not None:
+            mapping[slots[idx]] = candidate
+
+    # 3. Supplement any unmapped roles using standard [Strings] keys (e.g. pointer = "Normal.cur").
+    role_by_key = {
+        "pointer": "default", "arrow": "default", "normal": "default",
+        "help": "help", "work": "progress", "working": "progress", "appstarting": "progress",
+        "busy": "wait", "wait": "wait", "cross": "crosshair", "crosshair": "crosshair",
+        "text": "text", "ibeam": "text", "handwriting": "pencil", "nwpen": "pencil",
+        "unavailiable": "not-allowed", "unavailable": "not-allowed", "no": "not-allowed",
+        "vert": "ns-resize", "sizens": "ns-resize", "horz": "ew-resize", "sizewe": "ew-resize",
+        "dgn1": "nwse-resize", "sizenwse": "nwse-resize", "dgn2": "nesw-resize", "sizenesw": "nesw-resize",
+        "move": "move", "sizeall": "move", "alternate": "up-arrow", "uparrow": "up-arrow",
+        "link": "pointer", "hand": "pointer", "pin": "pin", "person": "person",
+    }
+    for k, v in strings.items():
+        role = role_by_key.get(k)
+        if not role or role in mapping:
+            continue
+        candidate = resolve_entry(Path(v.replace("\\", "/")).name)
+        if candidate is not None:
+            mapping[role] = candidate
+
+    return mapping
+
+
+def guess_role_from_name(name: str, aliases_data: dict) -> tuple[str, str]:
+    stem = Path(name).stem.lower()
+    for rule in aliases_data.get("filenamePatterns", []):
+        if re.search(rule["pattern"], stem):
+            return rule["role"], "filename"
+    return "skip", "unknown"
+
+
+def safe_extract_zip(zip_path: Path, dest: Path) -> Path:
+    dest_resolved = dest.resolve()
+    total_bytes = 0
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_ZIP_FILES:
+            raise ValueError(f"Zip archive has too many files ({len(infos)} > {MAX_ZIP_FILES})")
+        for info in infos:
+            target = (dest_resolved / info.filename).resolve()
+            if dest_resolved not in target.parents and target != dest_resolved:
+                raise ValueError(f"Unsafe zip entry path blocked: {info.filename}")
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            total_bytes += info.file_size
+            if total_bytes > MAX_ZIP_BYTES:
+                raise ValueError("Zip archive exceeds maximum allowed extracted size")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src, open(target, "wb") as out:
+                shutil.copyfileobj(src, out)
+    return dest_resolved
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+def cmd_capabilities(_args: argparse.Namespace) -> dict:
+    return {
+        "pillow": HAVE_PILLOW,
+        "numpy": HAVE_NUMPY,
+        "hyprcursorUtil": shutil.which("hyprcursor-util") is not None,
+        "xcursorgen": shutil.which("xcursorgen") is not None,
+        "magick": shutil.which("magick") is not None or shutil.which("convert") is not None,
+        "rsvgConvert": shutil.which("rsvg-convert") is not None,
+        "win2xcur": shutil.which("win2xcur") is not None,
+        "iconsDir": str(icons_dir()),
+    }
+
+
+def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], list[Path], str]:
+    files: list[Path] = []
+    infs: list[Path] = []
+    suggested_name = "CustomCursor"
+
+    for raw in paths:
+        p = Path(raw).expanduser().resolve()
+        if not p.exists():
+            raise FileNotFoundError(f"Path not found: {p}")
+        if p.is_dir():
+            suggested_name = sanitize_theme_name(p.name)
+            for child in sorted(p.rglob("*")):
+                if not child.is_file():
+                    continue
+                if child.suffix.lower() == ".inf":
+                    infs.append(child)
+                elif child.suffix.lower() in SUPPORTED_EXTS:
+                    files.append(child)
+        elif p.suffix.lower() == ".zip":
+            suggested_name = sanitize_theme_name(p.stem)
+            sub = tmp_extract / sanitize_theme_name(p.stem)
+            sub.mkdir(parents=True, exist_ok=True)
+            safe_extract_zip(p, sub)
+            for child in sorted(sub.rglob("*")):
+                if not child.is_file():
+                    continue
+                if child.suffix.lower() == ".inf":
+                    infs.append(child)
+                elif child.suffix.lower() in SUPPORTED_EXTS:
+                    files.append(child)
+        elif p.suffix.lower() == ".inf":
+            suggested_name = sanitize_theme_name(p.parent.name)
+            infs.append(p)
+            for child in sorted(p.parent.rglob("*")):
+                if child.is_file() and child.suffix.lower() in WIN_EXTS:
+                    files.append(child)
+        elif p.suffix.lower() in SUPPORTED_EXTS:
+            if len(paths) == 1:
+                suggested_name = sanitize_theme_name(p.stem)
+            files.append(p)
+        else:
+            raise ValueError(f"Unsupported file format: {p.name}")
+
+    # Deduplicate while preserving order.
+    seen: set[Path] = set()
+    unique_files = []
+    for f in files:
+        if f not in seen:
+            seen.add(f)
+            unique_files.append(f)
+    return unique_files, infs, suggested_name
+
+
+def cmd_inspect(args: argparse.Namespace) -> dict:
+    require_pillow()
+    aliases_data = load_aliases()
+    # Keep extracted files under cache so preview paths and subsequent build() can read them.
+    session_dir = preview_cache_dir() / f"session-{os.getpid()}-{int.from_bytes(os.urandom(3), 'big'):06x}"
+    session_dir.mkdir(parents=True, exist_ok=True)
+
+    files, infs, suggested_name = _collect_inputs(args.paths, session_dir)
+    if not files:
+        raise ValueError("No supported cursor or image files found.")
+
+    inf_map: dict[str, Path] = {}
+    for inf in infs:
+        parsed = parse_windows_inf(inf, aliases_data)
+        if parsed:
+            inf_map = parsed
+            break
+    role_by_path = {path.resolve(): role for role, path in inf_map.items()}
+
+    items = []
+    used_roles: set[str] = set()
+    for idx, f in enumerate(files):
+        frames, fmt = load_source_frames(f, max_target_size=128)
+        f0 = frames[0]
+        hx_norm = f0.hotspot_x / max(1, f0.image.width - 1) if f0.image.width > 1 else 0.0
+        hy_norm = f0.hotspot_y / max(1, f0.image.height - 1) if f0.image.height > 1 else 0.0
+
+        preview_path = session_dir / f"preview-{idx}.png"
+        f0.image.save(preview_path, "PNG")
+
+        if f.resolve() in role_by_path:
+            role, confidence = role_by_path[f.resolve()], "inf"
+        else:
+            role, confidence = guess_role_from_name(f.name, aliases_data)
+            if role in used_roles:
+                role, confidence = "skip", "duplicate"
+        if role != "skip":
+            used_roles.add(role)
+
+        items.append({
+            "id": f"item-{idx}",
+            "name": f.name,
+            "path": str(f),
+            "format": fmt,
+            "role": role,
+            "confidence": confidence,
+            "width": f0.image.width,
+            "height": f0.image.height,
+            "frames": len(frames),
+            "delayMs": f0.delay_ms,
+            "hotspotX": round(hx_norm, 4),
+            "hotspotY": round(hy_norm, 4),
+            "previewPng": str(preview_path),
+        })
+
+    has_win = any(it["format"] in ("cur", "ani") for it in items)
+    return {
+        "ok": True,
+        "suggestedName": suggested_name,
+        "sourceKind": "winpack" if (has_win or len(items) > 2) else ("winfile" if has_win else "image"),
+        "sessionDir": str(session_dir),
+        "infFound": bool(inf_map),
+        "items": items,
+    }
+
+
+def _write_hyprcursor_theme(
+    stage_dir: Path,
+    theme_name: str,
+    comment: str,
+    hypr_entries: list[dict],
+) -> bool:
+    """Compile Hyprcursor .hlc archives via hyprcursor-util if available."""
+    util = shutil.which("hyprcursor-util")
+    if not util or not hypr_entries:
+        return False
+
+    with tempfile.TemporaryDirectory(prefix="ii-hyprcur-") as tmp:
+        tmp_path = Path(tmp)
+        work = tmp_path / "work"
+        work_cursors = work / "hyprcursors"
+        work_cursors.mkdir(parents=True)
+        (work / "manifest.hl").write_text(
+            f"name = {theme_name}\n"
+            f"description = {comment or 'Custom cursor theme'}\n"
+            f"version = 0.1\n"
+            f"cursors_directory = hyprcursors\n",
+            encoding="utf-8",
+        )
+
+        for entry in hypr_entries:
+            shape_dir = work_cursors / entry["canonical"]
+            shape_dir.mkdir(parents=True, exist_ok=True)
+            lines = [
+                f"resize_algorithm = {'nearest' if entry['scaling'] == 'nearest' else 'bilinear'}",
+                f"hotspot_x = {entry['hx_norm']:.4f}",
+                f"hotspot_y = {entry['hy_norm']:.4f}",
+            ]
+            for ov in entry["overrides"]:
+                lines.append(f"define_override = {ov}")
+
+            svg_path: Path | None = entry.get("svg_path")
+            if svg_path is not None:
+                dest_svg = shape_dir / "shape.svg"
+                shutil.copy2(svg_path, dest_svg)
+                lines.append(f"define_size = {max(entry['sizes'])}, shape.svg")
+            else:
+                frames: list["Image.Image"] = entry["frames"]
+                delays: list[int] = entry["delays"]
+                for size in entry["sizes"]:
+                    for fi, frame in enumerate(frames):
+                        fname = f"{size}-{fi}.png"
+                        render_size(frame, size, entry["scaling"]).save(shape_dir / fname, "PNG")
+                        if len(frames) > 1:
+                            lines.append(f"define_size = {size}, {fname}, {delays[fi]}")
+                        else:
+                            lines.append(f"define_size = {size}, {fname}")
+            (shape_dir / "meta.hl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        out_dir = tmp_path / "compiled"
+        out_dir.mkdir(parents=True)
+        res = subprocess.run(
+            [util, "--create", str(work), "-o", str(out_dir)],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"hyprcursor-util failed: {(res.stderr or res.stdout).strip()}")
+
+        # hyprcursor-util creates compiled/theme_<name>/ containing manifest.hl and hyprcursors/.
+        compiled_root = out_dir
+        for candidate in out_dir.iterdir():
+            if candidate.is_dir() and (candidate / "hyprcursors").is_dir():
+                compiled_root = candidate
+                break
+        if not (compiled_root / "hyprcursors").is_dir():
+            raise RuntimeError("hyprcursor-util produced no hyprcursors directory")
+
+        shutil.copy2(compiled_root / "manifest.hl", stage_dir / "manifest.hl")
+        shutil.copytree(compiled_root / "hyprcursors", stage_dir / "hyprcursors")
+    return True
+
+
+def build_from_spec(spec: dict, target_root: Path | None = None) -> dict:
+    """Build and atomically install a cursor theme from a JSON spec dict."""
+    require_pillow()
+    aliases_data = load_aliases()
+    roles_by_id = {r["id"]: r for r in aliases_data["roles"]}
+
+    theme_name = validate_theme_name(spec.get("name", ""))
+    display_name = str(spec.get("title") or theme_name).strip()
+    comment = str(spec.get("comment") or "Custom cursor theme created with Cursor Studio").strip()
+    inherits = str(spec.get("inherits") or "Bibata-Modern-Classic").strip()
+    if inherits == theme_name or "/" in inherits or inherits.startswith("."):
+        inherits = "core"
+    sizes = sorted({max(8, min(MAX_CURSOR_SIDE, int(s))) for s in (spec.get("sizes") or DEFAULT_SIZES)})
+    scaling = "nearest" if spec.get("scaling") == "nearest" else "bilinear"
+    formats = set(spec.get("formats") or ["xcursor", "hyprcursor"])
+    overwrite = bool(spec.get("overwrite", True))
+    two_image_extra = bool(spec.get("twoImageExtraPointerAliases", False))
+    global_shadow = bool(spec.get("shadow", False))
+    global_outline = int(spec.get("outlineWidth", 0) or 0)
+    global_outline_color = str(spec.get("outlineColor") or "#FFFFFF")
+    global_bg_remove = str(spec.get("bgRemove") or "none")
+    global_bg_tolerance = float(spec.get("bgTolerance", 28.0))
+    global_bg_color = spec.get("bgColor") or None
+    global_trim = bool(spec.get("trimAlpha", False))
+    global_padding = float(spec.get("paddingPct", 0.0))
+
+    raw_items = spec.get("items") or []
+    active_items = [it for it in raw_items if it.get("role") and it.get("role") != "skip" and it.get("path")]
+    if not active_items:
+        raise ValueError("Add at least one image or cursor file before building.")
+
+    dest_root = (target_root or icons_dir()).expanduser().resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    final_dir = dest_root / theme_name
+    if final_dir.exists() and not overwrite:
+        raise FileExistsError(f"Theme {theme_name!r} already exists. Enable overwrite or pick another name.")
+
+    stage_dir = Path(tempfile.mkdtemp(prefix=f".{sanitize_theme_name(theme_name)}-", dir=str(dest_root)))
+    cursors_dir = stage_dir / "cursors"
+    aliases_created = 0
+    shapes_built = 0
+    hypr_entries: list[dict] = []
+    hypr_built = False
+
+    try:
+        if "xcursor" in formats:
+            cursors_dir.mkdir(parents=True, exist_ok=True)
+
+        written_names: set[str] = set()
+        for item in active_items:
+            role_id = str(item["role"])
+            role_info = roles_by_id.get(role_id)
+            if role_info is None:
+                raise ValueError(f"Unknown cursor role: {role_id}")
+
+            src_path = Path(str(item["path"])).expanduser().resolve()
+            if not src_path.is_file():
+                raise FileNotFoundError(f"Source file not found: {src_path}")
+
+            frames, fmt = load_source_frames(src_path, max_target_size=max(sizes))
+            keep_embedded = bool(item.get("keepHotspot", fmt in ("cur", "ani")))
+            hotspot_norm = None
+            if not keep_embedded:
+                hx = float(item.get("hotspotX", role_info["defaultHotspot"][0]))
+                hy = float(item.get("hotspotY", role_info["defaultHotspot"][1]))
+                hotspot_norm = (hx, hy)
+
+            bg_mode = str(item.get("bgRemove", global_bg_remove))
+            if fmt in ("cur", "ani") and "bgRemove" not in item:
+                bg_mode = "none"
+
+            rgba_frames, final_hx, final_hy, delays = prepare_canvas_frames(
+                frames,
+                hotspot_norm,
+                bg_remove=bg_mode,
+                bg_tolerance=float(item.get("bgTolerance", global_bg_tolerance)),
+                bg_color=item.get("bgColor", global_bg_color),
+                trim_alpha=bool(item.get("trimAlpha", global_trim if fmt not in ("cur", "ani") else False)),
+                padding_pct=float(item.get("paddingPct", global_padding if fmt not in ("cur", "ani") else 0.0)),
+                rotate_deg=float(item.get("rotateDeg", 0.0)),
+                flip_x=bool(item.get("flipX", False)),
+                outline_width=int(item.get("outlineWidth", global_outline if fmt not in ("cur", "ani") else 0) or 0),
+                outline_color=str(item.get("outlineColor", global_outline_color)),
+                shadow=bool(item.get("shadow", global_shadow)),
+                delay_override_ms=int(item.get("delayMs", 0) or 0),
+                scaling=scaling,
+            )
+
+            canonical = role_info["canonical"]
+            overrides = list(role_info.get("aliases", []))
+            if role_id == "pointer" and two_image_extra:
+                for extra in aliases_data.get("twoImageExtraPointerAliases", []):
+                    if extra not in overrides:
+                        overrides.append(extra)
+
+            if "xcursor" in formats:
+                binary = encode_xcursor(rgba_frames, final_hx, final_hy, delays, sizes, scaling)
+                out_file = cursors_dir / canonical
+                if out_file.is_symlink() or out_file.exists():
+                    out_file.unlink()
+                out_file.write_bytes(binary)
+                written_names.add(canonical)
+                shapes_built += 1
+
+                for alias in overrides:
+                    if alias == canonical or alias in written_names:
+                        continue
+                    link_path = cursors_dir / alias
+                    if link_path.is_symlink() or link_path.exists():
+                        link_path.unlink()
+                    os.symlink(canonical, link_path)
+                    written_names.add(alias)
+                    aliases_created += 1
+
+            # Preserve raw SVG only when no raster edits were requested.
+            can_preserve_svg = (
+                fmt == "svg"
+                and not item.get("shadow", global_shadow)
+                and int(item.get("outlineWidth", global_outline) or 0) == 0
+                and bg_mode == "none"
+                and not bool(item.get("trimAlpha", global_trim))
+                and abs(float(item.get("rotateDeg", 0.0))) < 0.01
+                and not bool(item.get("flipX", False))
+            )
+            hypr_entries.append({
+                "canonical": canonical,
+                "overrides": overrides,
+                "hx_norm": final_hx,
+                "hy_norm": final_hy,
+                "frames": rgba_frames,
+                "delays": delays,
+                "sizes": sizes,
+                "scaling": scaling,
+                "svg_path": src_path if can_preserve_svg else None,
+            })
+
+        theme_ini = (
+            f"[Icon Theme]\n"
+            f"Name={display_name}\n"
+            f"Comment={comment}\n"
+            f"Inherits={inherits}\n"
+        )
+        (stage_dir / "index.theme").write_text(theme_ini, encoding="utf-8")
+        (stage_dir / "cursor.theme").write_text(theme_ini, encoding="utf-8")
+
+        if "hyprcursor" in formats and shutil.which("hyprcursor-util"):
+            hypr_built = _write_hyprcursor_theme(stage_dir, display_name, comment, hypr_entries)
+
+        # Atomic swap via backup directory on same filesystem.
+        backup_dir = None
+        if final_dir.exists():
+            backup_dir = dest_root / f".{sanitize_theme_name(theme_name)}-bak-{os.getpid()}"
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir)
+            final_dir.rename(backup_dir)
+        try:
+            stage_dir.rename(final_dir)
+        except Exception:
+            if backup_dir and backup_dir.exists():
+                backup_dir.rename(final_dir)
+            raise
+        if backup_dir and backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    except Exception:
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        raise
+
+    return {
+        "ok": True,
+        "theme": theme_name,
+        "title": display_name,
+        "dir": str(final_dir),
+        "xcursor": "xcursor" in formats,
+        "hyprcursor": hypr_built,
+        "shapesBuilt": shapes_built,
+        "aliasesCreated": aliases_created,
+        "sizes": sizes,
+    }
+
+
+def _parse_hotspot(raw: str | None) -> tuple[float, float] | None:
+    if not raw:
+        return None
+    parts = [p.strip() for p in raw.split(",")]
+    if len(parts) != 2:
+        raise ValueError("Hotspot must be 'x,y' normalized between 0.0 and 1.0")
+    return (float(parts[0]), float(parts[1]))
+
+
+def cmd_build(args: argparse.Namespace) -> dict:
+    raw = sys.stdin.read() if args.spec == "-" else Path(args.spec).read_text(encoding="utf-8")
+    spec = json.loads(raw)
+    target = Path(args.out_dir) if args.out_dir else None
+    return build_from_spec(spec, target_root=target)
+
+
+def cmd_two_images(args: argparse.Namespace) -> dict:
+    sizes = [int(s.strip()) for s in args.sizes.split(",") if s.strip()]
+    items = []
+    nh = _parse_hotspot(args.normal_hotspot) or (0.0, 0.0)
+    items.append({
+        "role": "default",
+        "path": args.normal,
+        "keepHotspot": False,
+        "hotspotX": nh[0],
+        "hotspotY": nh[1],
+    })
+    if args.pointer:
+        ph = _parse_hotspot(args.pointer_hotspot) or (0.25, 0.05)
+        items.append({
+            "role": "pointer",
+            "path": args.pointer,
+            "keepHotspot": False,
+            "hotspotX": ph[0],
+            "hotspotY": ph[1],
+        })
+    spec = {
+        "name": args.name,
+        "inherits": args.inherits,
+        "sizes": sizes,
+        "scaling": args.scaling,
+        "formats": ["xcursor"] if args.no_hyprcursor else ["xcursor", "hyprcursor"],
+        "bgRemove": args.bg_remove,
+        "bgTolerance": args.bg_tolerance,
+        "trimAlpha": args.trim,
+        "paddingPct": args.padding,
+        "shadow": args.shadow,
+        "outlineWidth": args.outline,
+        "outlineColor": args.outline_color,
+        "twoImageExtraPointerAliases": not args.no_extra_links,
+        "items": items,
+    }
+    target = Path(args.out_dir) if args.out_dir else None
+    return build_from_spec(spec, target_root=target)
+
+
+def cmd_convert(args: argparse.Namespace) -> dict:
+    require_pillow()
+    aliases_data = load_aliases()
+    with tempfile.TemporaryDirectory(prefix="ii-curconv-") as tmp:
+        files, infs, suggested = _collect_inputs([args.path], Path(tmp))
+        if not files:
+            raise ValueError("No supported cursor files found.")
+        inf_map: dict[str, Path] = {}
+        for inf in infs:
+            parsed = parse_windows_inf(inf, aliases_data)
+            if parsed:
+                inf_map = parsed
+                break
+        role_by_path = {path.resolve(): role for role, path in inf_map.items()}
+        used: set[str] = set()
+        items = []
+        for f in files:
+            if f.resolve() in role_by_path:
+                role = role_by_path[f.resolve()]
+            else:
+                role, _ = guess_role_from_name(f.name, aliases_data)
+            if role == "skip" or role in used:
+                continue
+            used.add(role)
+            items.append({
+                "role": role,
+                "path": str(f),
+                "keepHotspot": f.suffix.lower() in WIN_EXTS,
+                "shadow": args.shadow,
+            })
+        if not items:
+            raise ValueError("Could not map any cursor files to Linux roles.")
+        sizes = [int(s.strip()) for s in args.sizes.split(",") if s.strip()]
+        spec = {
+            "name": args.name or suggested,
+            "inherits": args.inherits,
+            "sizes": sizes,
+            "scaling": args.scaling,
+            "formats": ["xcursor"] if args.no_hyprcursor else ["xcursor", "hyprcursor"],
+            "shadow": args.shadow,
+            "items": items,
+        }
+        target = Path(args.out_dir) if args.out_dir else None
+        return build_from_spec(spec, target_root=target)
+
+
+def cmd_preview(args: argparse.Namespace) -> dict:
+    """Render a processed preview PNG for one cursor slot without installing a theme."""
+    require_pillow()
+    src_path = Path(args.path).expanduser().resolve()
+    if not src_path.is_file():
+        raise FileNotFoundError(f"Source file not found: {src_path}")
+    frames, fmt = load_source_frames(src_path, max_target_size=128)
+    keep_embedded = args.keep_hotspot and fmt in ("cur", "ani")
+    hotspot_norm = None if keep_embedded else (args.hotspot_x, args.hotspot_y)
+    rgba_frames, final_hx, final_hy, _delays = prepare_canvas_frames(
+        frames[:1],
+        hotspot_norm,
+        bg_remove=args.bg_remove if fmt not in ("cur", "ani") or args.force_bg_remove else "none",
+        bg_tolerance=args.bg_tolerance,
+        bg_color=args.bg_color or None,
+        trim_alpha=args.trim,
+        padding_pct=args.padding,
+        rotate_deg=args.rotate,
+        flip_x=args.flip_x,
+        outline_width=args.outline,
+        outline_color=args.outline_color,
+        shadow=args.shadow,
+        scaling=args.scaling,
+    )
+    out_img = render_size(rgba_frames[0], min(256, max(64, int(args.size))), args.scaling)
+    out_path = Path(args.out) if args.out else (preview_cache_dir() / f"live-{os.getpid()}-{int.from_bytes(os.urandom(3), 'big'):06x}.png")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_img.save(out_path, "PNG")
+    return {
+        "ok": True,
+        "previewPng": str(out_path),
+        "hotspotX": round(final_hx, 4),
+        "hotspotY": round(final_hy, 4),
+        "width": out_img.width,
+        "height": out_img.height,
+        "frames": len(frames),
+        "format": fmt,
+    }
+
+
+def cmd_remove(args: argparse.Namespace) -> dict:
+    name = validate_theme_name(args.name)
+    roots = [Path(args.icons_dir).resolve()] if args.icons_dir else user_icon_roots()
+    system_prefixes = [Path("/usr/share/icons").resolve(), Path("/usr/local/share/icons").resolve()]
+    removed: list[str] = []
+    for root in roots:
+        if any(root == sp or sp in root.parents for sp in system_prefixes):
+            raise ValueError(f"Refusing to remove themes from system directory: {root}")
+        candidate = (root / name).resolve()
+        if candidate.parent != root:
+            raise ValueError(f"Refusing to remove path outside {root}")
+        if not candidate.is_dir():
+            continue
+        if not ((candidate / "cursors").is_dir() or (candidate / "hyprcursors").is_dir()):
+            raise ValueError(f"{candidate} does not look like a cursor theme directory")
+        shutil.rmtree(candidate)
+        removed.append(str(candidate))
+    if not removed:
+        raise FileNotFoundError(f"User cursor theme not found: {name}")
+    return {"ok": True, "removed": removed}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Create Linux cursor themes from images or Windows cursors.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("capabilities", help="Report available image and cursor tools as JSON.")
+
+    p_inspect = sub.add_parser("inspect", help="Inspect image(s), .cur/.ani, .zip, Install.inf, or a folder.")
+    p_inspect.add_argument("paths", nargs="+")
+
+    p_prev = sub.add_parser("preview", help="Render a single processed preview PNG with transforms.")
+    p_prev.add_argument("path")
+    p_prev.add_argument("--out", default="")
+    p_prev.add_argument("--size", type=int, default=192)
+    p_prev.add_argument("--scaling", choices=["bilinear", "nearest"], default="bilinear")
+    p_prev.add_argument("--keep-hotspot", action="store_true")
+    p_prev.add_argument("--hotspot-x", type=float, default=0.0)
+    p_prev.add_argument("--hotspot-y", type=float, default=0.0)
+    p_prev.add_argument("--bg-remove", choices=["none", "edge-flood", "color-key"], default="none")
+    p_prev.add_argument("--bg-tolerance", type=float, default=28.0)
+    p_prev.add_argument("--bg-color", default="")
+    p_prev.add_argument("--force-bg-remove", action="store_true")
+    p_prev.add_argument("--trim", action="store_true")
+    p_prev.add_argument("--padding", type=float, default=0.0)
+    p_prev.add_argument("--rotate", type=float, default=0.0)
+    p_prev.add_argument("--flip-x", action="store_true")
+    p_prev.add_argument("--shadow", action="store_true")
+    p_prev.add_argument("--outline", type=int, default=0)
+    p_prev.add_argument("--outline-color", default="#FFFFFF")
+
+    p_build = sub.add_parser("build", help="Build a cursor theme from a JSON spec file (or '-' for stdin).")
+    p_build.add_argument("--spec", required=True)
+    p_build.add_argument("--out-dir", default="")
+
+    p_two = sub.add_parser("two-images", help="Quickly build a cursor theme from 1 normal + 1 hover/link image.")
+    p_two.add_argument("--normal", required=True)
+    p_two.add_argument("--pointer", default="")
+    p_two.add_argument("--name", required=True)
+    p_two.add_argument("--inherits", default="Bibata-Modern-Classic")
+    p_two.add_argument("--sizes", default="16,24,32,48,64")
+    p_two.add_argument("--scaling", choices=["bilinear", "nearest"], default="bilinear")
+    p_two.add_argument("--normal-hotspot", default="0,0")
+    p_two.add_argument("--pointer-hotspot", default="0.25,0.05")
+    p_two.add_argument("--bg-remove", choices=["none", "edge-flood", "color-key"], default="none")
+    p_two.add_argument("--bg-tolerance", type=float, default=28.0)
+    p_two.add_argument("--trim", action="store_true")
+    p_two.add_argument("--padding", type=float, default=0.0)
+    p_two.add_argument("--shadow", action="store_true")
+    p_two.add_argument("--outline", type=int, default=0)
+    p_two.add_argument("--outline-color", default="#FFFFFF")
+    p_two.add_argument("--no-hyprcursor", action="store_true")
+    p_two.add_argument("--no-extra-links", action="store_true")
+    p_two.add_argument("--out-dir", default="")
+
+    p_conv = sub.add_parser("convert", help="Convert a Windows .cur/.ani/.zip/folder into a Linux cursor theme.")
+    p_conv.add_argument("path")
+    p_conv.add_argument("--name", default="")
+    p_conv.add_argument("--inherits", default="Bibata-Modern-Classic")
+    p_conv.add_argument("--sizes", default="16,24,32,48,64")
+    p_conv.add_argument("--scaling", choices=["bilinear", "nearest"], default="bilinear")
+    p_conv.add_argument("--shadow", action="store_true")
+    p_conv.add_argument("--no-hyprcursor", action="store_true")
+    p_conv.add_argument("--out-dir", default="")
+
+    p_rm = sub.add_parser("remove", help="Delete a user-installed cursor theme from ~/.local/share/icons or ~/.icons.")
+    p_rm.add_argument("name")
+    p_rm.add_argument("--icons-dir", default="")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    dispatch = {
+        "capabilities": cmd_capabilities,
+        "inspect": cmd_inspect,
+        "preview": cmd_preview,
+        "build": cmd_build,
+        "two-images": cmd_two_images,
+        "convert": cmd_convert,
+        "remove": cmd_remove,
+    }
+    try:
+        result = dispatch[args.cmd](args)
+        print(json.dumps(result))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

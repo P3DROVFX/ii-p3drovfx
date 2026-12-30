@@ -55,3 +55,4 @@ HyprCursorIconsPage 1.0 HyprCursorIconsPage.qml
 HyprAllOptionsPage 1.0 HyprAllOptionsPage.qml
 HyprExtensionsPage 1.0 HyprExtensionsPage.qml
 HyprExtensionSettingsPage 1.0 HyprExtensionSettingsPage.qml
+HyprCursorMakerPane 1.0 HyprCursorMakerPane.qml

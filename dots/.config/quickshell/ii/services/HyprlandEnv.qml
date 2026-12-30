@@ -161,6 +161,22 @@ Singleton {
         Qt.callLater(root._drawWanted);
     }
 
+    function invalidateCursorPictures(theme: string) {
+        if (theme === "") return;
+        const next = Object.assign({}, root.cursorPictures);
+        delete next[theme];
+        root.cursorPictures = next;
+        root._wantedPictures = root._wantedPictures.filter(item => item !== theme);
+        root.drawCursor(theme);
+    }
+
+    function refreshAfterCursorInstall(theme: string, applyNow: bool) {
+        root.refreshThemes();
+        root.invalidateCursorPictures(theme);
+        if (applyNow && theme !== "")
+            root.applyCursor(theme, root.cursorSize);
+    }
+
     function _drawWanted() {
         if (pictureProc.running || root._wantedPictures.length === 0) return;
         pictureProc.command = [Quickshell.shellPath("scripts/hyprland/cursor_pictures.py"),

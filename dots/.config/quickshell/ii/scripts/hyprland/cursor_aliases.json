@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "infSlots": [
+    "default",
+    "help",
+    "progress",
+    "wait",
+    "crosshair",
+    "text",
+    "pencil",
+    "not-allowed",
+    "ns-resize",
+    "ew-resize",
+    "nwse-resize",
+    "nesw-resize",
+    "move",
+    "up-arrow",
+    "pointer",
+    "pin",
+    "person"
+  ],
+  "twoImageExtraPointerAliases": [
+    "hand1",
+    "openhand",
+    "grab",
+    "link",
+    "dnd-link"
+  ],
+  "roles": [
+    {
+      "id": "default",
+      "label": "Normal pointer",
+      "description": "Everyday arrow",
+      "canonical": "left_ptr",
+      "defaultHotspot": [0.0, 0.0],
+      "infName": "Arrow",
+      "aliases": [
+        "arrow",
+        "default",
+        "top_left_arrow"
+      ]
+    },
+    {
+      "id": "pointer",
+      "label": "Hover / link pointer",
+      "description": "Links, buttons & clickable items",
+      "canonical": "hand2",
+      "defaultHotspot": [0.25, 0.05],
+      "infName": "Hand",
+      "aliases": [
+        "hand",
+        "pointer",
+        "pointing_hand",
+        "9d800788f1b08800ae810202380a0822",
+        "e29285e634086352946a0e7090d73106"
+      ]
+    },
+    {
+      "id": "help",
+      "label": "Help select",
+      "description": "Question mark pointer",
+      "canonical": "question_arrow",
+      "defaultHotspot": [0.0, 0.0],
+      "infName": "Help",
+      "aliases": [
+        "help",
+        "left_ptr_help",
+        "whats_this",
+        "5c6cd98b3f3ebcb1f9c7f1c204630408",
+        "d9ce0ab605698f320427677b458ad60b"
+      ]
+    },
+    {
+      "id": "progress",
+      "label": "Working in background",
+      "description": "Arrow with spinner",
+      "canonical": "left_ptr_watch",
+      "defaultHotspot": [0.0, 0.0],
+      "infName": "AppStarting",
+      "aliases": [
+        "progress",
+        "half-busy",
+        "00000000000000020006000e7e9ffc3f",
+        "08e8e1c95fe2fc01f976f1e063a24ccd",
+        "3ecb610c1bf2410f44200f48c40d3599"
+      ]
+    },
+    {
+      "id": "wait",
+      "label": "Busy / wait",
+      "description": "Loading spinner",
+      "canonical": "watch",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "Wait",
+      "aliases": [
+        "wait"
+      ]
+    },
+    {
+      "id": "crosshair",
+      "label": "Precision select",
+      "description": "Crosshair target",
+      "canonical": "crosshair",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "Cross",
+      "aliases": [
+        "cross",
+        "cross_reverse",
+        "diamond_cross",
+        "tcross"
+      ]
+    },
+    {
+      "id": "text",
+      "label": "Text select",
+      "description": "I-beam cursor",
+      "canonical": "xterm",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "IBeam",
+      "aliases": [
+        "ibeam",
+        "text"
+      ]
+    },
+    {
+      "id": "pencil",
+      "label": "Handwriting / draw",
+      "description": "Pen or stylus cursor",
+      "canonical": "pencil",
+      "defaultHotspot": [0.0, 1.0],
+      "infName": "NWPen",
+      "aliases": [
+        "draft"
+      ]
+    },
+    {
+      "id": "not-allowed",
+      "label": "Unavailable",
+      "description": "No / forbidden symbol",
+      "canonical": "not-allowed",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "No",
+      "aliases": [
+        "circle",
+        "crossed_circle",
+        "forbidden",
+        "no-drop",
+        "dnd_no_drop",
+        "03b6e0fcb3499374a867c041f52298f0"
+      ]
+    },
+    {
+      "id": "ns-resize",
+      "label": "Vertical resize",
+      "description": "Up-down arrows",
+      "canonical": "sb_v_double_arrow",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "SizeNS",
+      "aliases": [
+        "double_arrow",
+        "ns-resize",
+        "row-resize",
+        "size-ver",
+        "size_ver",
+        "split_v",
+        "v_double_arrow",
+        "00008160000006810000408080010102",
+        "2870a09082c103050810ffdffffe0204"
+      ]
+    },
+    {
+      "id": "ew-resize",
+      "label": "Horizontal resize",
+      "description": "Left-right arrows",
+      "canonical": "sb_h_double_arrow",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "SizeWE",
+      "aliases": [
+        "col-resize",
+        "ew-resize",
+        "h_double_arrow",
+        "size-hor",
+        "size_hor",
+        "split_h",
+        "028006030e0e7ebffc7f7070c0600140",
+        "14fef782d02440884392942c1120523"
+      ]
+    },
+    {
+      "id": "nwse-resize",
+      "label": "Diagonal resize 1",
+      "description": "Top-left to bottom-right",
+      "canonical": "bd_double_arrow",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "SizeNWSE",
+      "aliases": [
+        "nwse-resize",
+        "size_fdiag",
+        "c7088f0f3e6c8088236ef8e1e3e70000"
+      ]
+    },
+    {
+      "id": "nesw-resize",
+      "label": "Diagonal resize 2",
+      "description": "Top-right to bottom-left",
+      "canonical": "fd_double_arrow",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "SizeNESW",
+      "aliases": [
+        "nesw-resize",
+        "size_bdiag",
+        "fcf1c3c7cd4491d801f1e1c78f100000"
+      ]
+    },
+    {
+      "id": "move",
+      "label": "Move",
+      "description": "Four-way arrows",
+      "canonical": "fleur",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "SizeAll",
+      "aliases": [
+        "all-scroll",
+        "move",
+        "size_all",
+        "4498f0e0c1937ffe01fd06f973665830",
+        "9081237383d90e509aa00f00170e968f"
+      ]
+    },
+    {
+      "id": "up-arrow",
+      "label": "Alternate select",
+      "description": "Upward arrow",
+      "canonical": "sb_up_arrow",
+      "defaultHotspot": [0.5, 0.0],
+      "infName": "UpArrow",
+      "aliases": [
+        "up-arrow",
+        "center_ptr"
+      ]
+    },
+    {
+      "id": "pin",
+      "label": "Location select",
+      "description": "Map pin pointer",
+      "canonical": "pirate",
+      "defaultHotspot": [0.0, 0.0],
+      "infName": "Pin",
+      "aliases": []
+    },
+    {
+      "id": "person",
+      "label": "Person select",
+      "description": "Contact pointer",
+      "canonical": "right_ptr",
+      "defaultHotspot": [0.0, 0.0],
+      "infName": "Person",
+      "aliases": [
+        "draft_large",
+        "draft_small"
+      ]
+    },
+    {
+      "id": "grab",
+      "label": "Grab (open hand)",
+      "description": "Draggable surface hover",
+      "canonical": "hand1",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "",
+      "aliases": [
+        "grab",
+        "openhand"
+      ]
+    },
+    {
+      "id": "grabbing",
+      "label": "Grabbing (closed hand)",
+      "description": "Actively dragging",
+      "canonical": "grabbing",
+      "defaultHotspot": [0.5, 0.5],
+      "infName": "",
+      "aliases": [
+        "closedhand",
+        "dnd-move",
+        "dnd-none",
+        "fcf21c00b30f7e3f83fe0dfd12e71cff"
+      ]
+    },
+    {
+      "id": "zoom-in",
+      "label": "Zoom in",
+      "description": "Magnifier plus",
+      "canonical": "zoom-in",
+      "defaultHotspot": [0.4, 0.4],
+      "infName": "",
+      "aliases": []
+    },
+    {
+      "id": "zoom-out",
+      "label": "Zoom out",
+      "description": "Magnifier minus",
+      "canonical": "zoom-out",
+      "defaultHotspot": [0.4, 0.4],
+      "infName": "",
+      "aliases": []
+    }
+  ],
+  "filenamePatterns": [
+    { "pattern": "(^|[_\\-\\s])(appstart|app_?starting|working|work|half.?busy|background)", "role": "progress" },
+    { "pattern": "(^|[_\\-\\s])(wait|busy|loading|hourglass|spinner|watch)", "role": "wait" },
+    { "pattern": "(^|[_\\-\\s])(help|question|what)", "role": "help" },
+    { "pattern": "(^|[_\\-\\s])(link|hand2?|pointing|pointer.?hand|select.?link)", "role": "pointer" },
+    { "pattern": "(^|[_\\-\\s])(text|ibeam|beam|caret)", "role": "text" },
+    { "pattern": "(^|[_\\-\\s])(cross|precision|target)", "role": "crosshair" },
+    { "pattern": "(^|[_\\-\\s])(pen|pencil|handwrit|nwpen|draw)", "role": "pencil" },
+    { "pattern": "(^|[_\\-\\s])(unavail|no|not.?allow|forbidden|block|stop|disable|nodrop)", "role": "not-allowed" },
+    { "pattern": "(^|[_\\-\\s])(nwse|diag1|dgn1|fdiag)", "role": "nwse-resize" },
+    { "pattern": "(^|[_\\-\\s])(nesw|diag2|dgn2|bdiag)", "role": "nesw-resize" },
+    { "pattern": "(^|[_\\-\\s])(ns|vert|vertical|size.?ns|up.?down|sizens)", "role": "ns-resize" },
+    { "pattern": "(^|[_\\-\\s])(we|ew|horiz|horizontal|size.?we|left.?right|sizewe)", "role": "ew-resize" },
+    { "pattern": "(^|[_\\-\\s])(move|all|size.?all|fleur|four.?way|sizeall)", "role": "move" },
+    { "pattern": "(^|[_\\-\\s])(alt|up.?arrow|uparrow|alternate)", "role": "up-arrow" },
+    { "pattern": "(^|[_\\-\\s])(pin|loc|location)", "role": "pin" },
+    { "pattern": "(^|[_\\-\\s])(person|user|people)", "role": "person" },
+    { "pattern": "(^|[_\\-\\s])(grabbing|closed.?hand)", "role": "grabbing" },
+    { "pattern": "(^|[_\\-\\s])(grab|open.?hand)", "role": "grab" },
+    { "pattern": "(^|[_\\-\\s])(normal|arrow|default|left.?ptr|pointer|select|main)", "role": "default" }
+  ]
+}

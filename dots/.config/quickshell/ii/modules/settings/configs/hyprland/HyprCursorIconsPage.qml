@@ -126,6 +126,10 @@ HyprSubPage {
         }
     }
 
+    HyprCursorMakerPane {
+        wide: page.wide
+    }
+
     HyprPane {
         symbol: "category"
         shape: MaterialShape.Shape.Flower

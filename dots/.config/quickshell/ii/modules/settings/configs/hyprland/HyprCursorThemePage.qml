@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -21,6 +22,10 @@ HyprSubPage {
     title: Translation.tr("Cursor theme")
     subtitle: Translation.tr("Changes as soon as you pick one.")
 
+    property string confirmDeleteName: ""
+
+    readonly property string homeDir: FileUtils.trimFileProtocol(String(Directories.home ?? ""))
+    readonly property string scriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland/cursor_studio.py`)
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var shown: Array.from(HyprlandEnv.themes)
         .filter(theme => page.query === ""
@@ -33,8 +38,28 @@ HyprSubPage {
     Component.onCompleted: HyprlandEnv.refreshThemes()
 
     function shortDir(dir: string): string {
-        const home = FileUtils.trimFileProtocol(String(Directories.home ?? ""));
-        return home !== "" && dir.startsWith(home) ? "~" + dir.slice(home.length) : dir;
+        return page.homeDir !== "" && dir.startsWith(page.homeDir) ? "~" + dir.slice(page.homeDir.length) : dir;
+    }
+
+    function isUserOwned(dir: string): bool {
+        if (page.homeDir === "") return false;
+        return dir.startsWith(page.homeDir + "/.local/share/icons")
+            || dir.startsWith(page.homeDir + "/.icons");
+    }
+
+    function removeTheme(name: string) {
+        if (removeProc.running) return;
+        page.confirmDeleteName = "";
+        removeProc.command = ["python3", page.scriptPath, "remove", name];
+        removeProc.running = true;
+    }
+
+    Process {
+        id: removeProc
+        onExited: code => {
+            if (code === 0)
+                HyprlandEnv.refreshThemes();
+        }
     }
 
     HyprSearchField {
@@ -98,6 +123,8 @@ HyprSubPage {
         required property var theme
 
         readonly property bool current: tile.theme.name === HyprlandEnv.cursorTheme
+        readonly property bool removable: !tile.current && page.isUserOwned(String(tile.theme.dir ?? ""))
+        readonly property bool confirming: page.confirmDeleteName === tile.theme.name
         readonly property color ink: tile.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
 
         buttonRadius: Appearance.rounding.large
@@ -110,14 +137,48 @@ HyprSubPage {
         contentItem: ColumnLayout {
             spacing: 2
 
-            HyprCursorShapes {
+            RowLayout {
                 Layout.topMargin: 8
                 Layout.leftMargin: 6
+                Layout.rightMargin: 6
                 Layout.fillHeight: true
-                theme: tile.theme.name
-                shapes: ["left_ptr", "hand2", "xterm", "watch"]
-                size: 36
-                spacing: 8
+
+                HyprCursorShapes {
+                    Layout.fillHeight: true
+                    theme: tile.theme.name
+                    shapes: ["left_ptr", "hand2", "xterm", "watch"]
+                    size: 36
+                    spacing: 8
+                }
+
+                Item { Layout.fillWidth: true }
+
+                RippleButton {
+                    visible: tile.removable
+                    implicitHeight: 28
+                    horizontalPadding: tile.confirming ? 8 : 6
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: tile.confirming ? Appearance.m3colors.m3error : "transparent"
+                    colBackgroundHover: tile.confirming ? Appearance.m3colors.m3error : Appearance.colors.colLayer3Hover
+                    onClicked: {
+                        if (tile.confirming) page.removeTheme(tile.theme.name);
+                        else page.confirmDeleteName = tile.theme.name;
+                    }
+                    contentItem: RowLayout {
+                        spacing: 4
+                        MaterialSymbol {
+                            text: tile.confirming ? "delete_forever" : "delete"
+                            iconSize: 16
+                            color: tile.confirming ? Appearance.m3colors.m3onError : Appearance.colors.colSubtext
+                        }
+                        StyledText {
+                            visible: tile.confirming
+                            text: Translation.tr("Delete?")
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.m3colors.m3onError
+                        }
+                    }
+                }
             }
 
             RowLayout {

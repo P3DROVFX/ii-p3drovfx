@@ -1,0 +1,294 @@
+"""Unit tests for scripts/hyprland/cursor_studio.py."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+from PIL import Image, ImageDraw
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "hyprland"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import cursor_studio as cs  # noqa: E402
+import cursor_pictures as cp  # noqa: E402
+
+
+def make_cur_bytes(img: Image.Image, hotspot_x: int, hotspot_y: int, as_png: bool = False) -> bytes:
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    if as_png:
+        buf = io.BytesIO()
+        rgba.save(buf, "PNG")
+        payload = buf.getvalue()
+    else:
+        hdr = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+        xor_rows = bytearray()
+        for y in range(h - 1, -1, -1):
+            for x in range(w):
+                r, g, b, a = rgba.getpixel((x, y))
+                xor_rows += bytes((b, g, r, a))
+        and_stride = ((w + 31) // 32) * 4
+        and_mask = bytes(and_stride * h)
+        payload = hdr + bytes(xor_rows) + and_mask
+
+    file_hdr = struct.pack("<HHH", 0, 2, 1)
+    entry = struct.pack("<BBBBHHII", w if w < 256 else 0, h if h < 256 else 0, 0, 0, hotspot_x, hotspot_y, len(payload), 22)
+    return file_hdr + entry + payload
+
+
+def make_ani_bytes(frames: list[tuple[Image.Image, int, int]], rates_jiffies: list[int]) -> bytes:
+    icon_chunks = bytearray()
+    for img, hx, hy in frames:
+        cur = make_cur_bytes(img, hx, hy, as_png=False)
+        icon_chunks += b"icon" + struct.pack("<I", len(cur)) + cur
+        if len(cur) & 1:
+            icon_chunks += b"\x00"
+
+    list_payload = b"fram" + bytes(icon_chunks)
+    list_chunk = b"LIST" + struct.pack("<I", len(list_payload)) + list_payload
+
+    anih_payload = struct.pack("<9I", 36, len(frames), len(rates_jiffies), frames[0][0].width, frames[0][0].height, 32, 1, 6, 1)
+    anih_chunk = b"anih" + struct.pack("<I", len(anih_payload)) + anih_payload
+
+    rate_payload = struct.pack(f"<{len(rates_jiffies)}I", *rates_jiffies)
+    rate_chunk = b"rate" + struct.pack("<I", len(rate_payload)) + rate_payload
+
+    acon_body = b"ACON" + anih_chunk + rate_chunk + list_chunk
+    return b"RIFF" + struct.pack("<I", len(acon_body)) + acon_body
+
+
+def parse_xcursor_chunks(data: bytes) -> list[dict]:
+    magic, hdr_size, version, ntoc = struct.unpack_from("<4sIII", data, 0)
+    assert magic == b"Xcur", f"bad magic {magic!r}"
+    assert hdr_size == 16 and version == 0x10000
+    chunks = []
+    for i in range(ntoc):
+        kind, subtype, offset = struct.unpack_from("<III", data, 16 + i * 12)
+        if kind != 0xFFFD0002:
+            continue
+        _ihdr, _ck, nominal, _ver, w, h, hx, hy, delay = struct.unpack_from("<IIIIIIIII", data, offset)
+        chunks.append({
+            "size": nominal,
+            "w": w,
+            "h": h,
+            "hx": hx,
+            "hy": hy,
+            "delay": delay,
+            "pixels": data[offset + 36:offset + 36 + w * h * 4],
+        })
+    return chunks
+
+
+class CursorStudioTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="ii-cursor-test-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_arrow_png(self, path: Path, bg: tuple[int, int, int, int] = (255, 255, 255, 255)) -> Path:
+        img = Image.new("RGBA", (64, 64), bg)
+        draw = ImageDraw.Draw(img)
+        draw.polygon([(8, 6), (8, 50), (22, 38), (38, 54), (44, 48), (28, 32), (46, 30)], fill=(20, 20, 24, 255))
+        img.save(path, "PNG")
+        return path
+
+    def test_two_image_build_with_bg_remove_and_aliases(self) -> None:
+        normal = self._make_arrow_png(self.tmp / "normal.png")
+        pointer = Image.new("RGBA", (64, 96), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(pointer)
+        draw.rectangle([20, 6, 44, 88], fill=(220, 50, 40, 255))
+        pointer_path = self.tmp / "pointer.png"
+        pointer.save(pointer_path, "PNG")
+
+        out_root = self.tmp / "icons"
+        res = cs.build_from_spec({
+            "name": "TestTwoImg",
+            "inherits": "Adwaita",
+            "sizes": [16, 32, 64],
+            "bgRemove": "edge-flood",
+            "bgTolerance": 25,
+            "trimAlpha": True,
+            "twoImageExtraPointerAliases": True,
+            "formats": ["xcursor", "hyprcursor"],
+            "items": [
+                {"role": "default", "path": str(normal), "keepHotspot": False, "hotspotX": 0.12, "hotspotY": 0.1},
+                {"role": "pointer", "path": str(pointer_path), "keepHotspot": False, "hotspotX": 0.5, "hotspotY": 0.05},
+            ],
+        }, target_root=out_root)
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["shapesBuilt"], 2)
+        theme_dir = out_root / "TestTwoImg"
+        self.assertTrue((theme_dir / "index.theme").is_file())
+        self.assertTrue((theme_dir / "cursor.theme").is_file())
+
+        cursors_dir = theme_dir / "cursors"
+        self.assertTrue((cursors_dir / "left_ptr").is_file())
+        self.assertTrue((cursors_dir / "hand2").is_file())
+        for alias in ("default", "arrow", "top_left_arrow"):
+            self.assertEqual(os.readlink(cursors_dir / alias), "left_ptr")
+        for alias in ("pointer", "hand", "pointing_hand", "grab", "openhand", "link", "dnd-link"):
+            self.assertEqual(os.readlink(cursors_dir / alias), "hand2")
+        # Ensure zero dangling symlinks.
+        for child in cursors_dir.iterdir():
+            if child.is_symlink():
+                self.assertTrue(child.exists(), f"dangling symlink: {child}")
+
+        # Verify background removal cleared top-left white corner & hotspot is in range.
+        chunks = parse_xcursor_chunks((cursors_dir / "left_ptr").read_bytes())
+        self.assertEqual([c["size"] for c in chunks], [16, 32, 64])
+        c32 = chunks[1]
+        self.assertEqual(c32["pixels"][3], 0)  # corner alpha == 0
+        self.assertTrue(0 <= c32["hx"] < 32 and 0 <= c32["hy"] < 32)
+
+        # Verify cursor_pictures.py renders previews for the generated theme.
+        old_xdg = os.environ.get("XDG_DATA_HOME")
+        os.environ["XDG_DATA_HOME"] = str(self.tmp)
+        try:
+            pics = cp.draw("TestTwoImg", self.tmp / "pic_cache")
+        finally:
+            if old_xdg is None:
+                os.environ.pop("XDG_DATA_HOME", None)
+            else:
+                os.environ["XDG_DATA_HOME"] = old_xdg
+        self.assertIn("left_ptr", pics)
+        self.assertIn("hand2", pics)
+
+        # Verify hyprcursor compilation and extraction when hyprcursor-util is installed.
+        if shutil.which("hyprcursor-util"):
+            self.assertTrue(res["hyprcursor"])
+            self.assertTrue((theme_dir / "manifest.hl").is_file())
+            self.assertTrue((theme_dir / "hyprcursors" / "left_ptr.hlc").is_file())
+            extract_dir = self.tmp / "extracted"
+            extract_dir.mkdir()
+            proc = subprocess.run(
+                ["hyprcursor-util", "--extract", str(theme_dir), "-o", str(extract_dir)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_animated_gif_preserves_frames_and_delays(self) -> None:
+        frames = [
+            Image.new("RGBA", (32, 32), (255, 0, 0, 255)),
+            Image.new("RGBA", (32, 32), (0, 255, 0, 255)),
+            Image.new("RGBA", (32, 32), (0, 0, 255, 255)),
+        ]
+        gif_path = self.tmp / "spin.gif"
+        frames[0].save(gif_path, save_all=True, append_images=frames[1:], duration=[40, 80, 120], loop=0)
+
+        out_root = self.tmp / "icons"
+        cs.build_from_spec({
+            "name": "TestAnim",
+            "sizes": [32],
+            "formats": ["xcursor"],
+            "items": [{"role": "wait", "path": str(gif_path), "keepHotspot": False, "hotspotX": 0.5, "hotspotY": 0.5}],
+        }, target_root=out_root)
+
+        chunks = parse_xcursor_chunks((out_root / "TestAnim" / "cursors" / "watch").read_bytes())
+        self.assertEqual(len(chunks), 3)
+        self.assertEqual([c["delay"] for c in chunks], [40, 80, 120])
+
+    def test_cur_and_ani_conversion_preserves_hotspots_and_delays(self) -> None:
+        im1 = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        ImageDraw.Draw(im1).ellipse([4, 4, 28, 28], fill=(30, 140, 220, 255))
+        im2 = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        ImageDraw.Draw(im2).ellipse([8, 8, 24, 24], fill=(220, 90, 40, 255))
+
+        cur_dib = self.tmp / "arrow.cur"
+        cur_dib.write_bytes(make_cur_bytes(im1, hotspot_x=6, hotspot_y=9, as_png=False))
+        cur_png = self.tmp / "link.cur"
+        cur_png.write_bytes(make_cur_bytes(im2, hotspot_x=15, hotspot_y=2, as_png=True))
+        ani = self.tmp / "busy.ani"
+        ani.write_bytes(make_ani_bytes([(im1, 16, 16), (im2, 16, 16)], rates_jiffies=[3, 6]))
+
+        f_dib = cs.parse_cur_bytes(cur_dib.read_bytes())[0]
+        self.assertEqual((f_dib.hotspot_x, f_dib.hotspot_y), (6, 9))
+        f_png = cs.parse_cur_bytes(cur_png.read_bytes())[0]
+        self.assertEqual((f_png.hotspot_x, f_png.hotspot_y), (15, 2))
+        f_ani = cs.parse_ani_bytes(ani.read_bytes())
+        self.assertEqual(len(f_ani), 2)
+        self.assertEqual([f.delay_ms for f in f_ani], [50, 100])
+
+        out_root = self.tmp / "icons"
+        cs.build_from_spec({
+            "name": "TestWin",
+            "sizes": [32],
+            "formats": ["xcursor"],
+            "items": [
+                {"role": "default", "path": str(cur_dib), "keepHotspot": True},
+                {"role": "pointer", "path": str(cur_png), "keepHotspot": True},
+                {"role": "wait", "path": str(ani), "keepHotspot": True},
+            ],
+        }, target_root=out_root)
+
+        c_def = parse_xcursor_chunks((out_root / "TestWin" / "cursors" / "left_ptr").read_bytes())[0]
+        self.assertEqual((c_def["hx"], c_def["hy"]), (6, 9))
+        c_ptr = parse_xcursor_chunks((out_root / "TestWin" / "cursors" / "hand2").read_bytes())[0]
+        self.assertEqual((c_ptr["hx"], c_ptr["hy"]), (15, 2))
+        c_wait = parse_xcursor_chunks((out_root / "TestWin" / "cursors" / "watch").read_bytes())
+        self.assertEqual([c["delay"] for c in c_wait], [50, 100])
+
+    def test_inf_parser_utf16_and_zip_traversal_blocked(self) -> None:
+        pack = self.tmp / "pack"
+        pack.mkdir()
+        normal_cur = pack / "Alpha.cur"
+        link_cur = pack / "Beta.cur"
+        im = Image.new("RGBA", (32, 32), (20, 20, 20, 255))
+        normal_cur.write_bytes(make_cur_bytes(im, 1, 2))
+        link_cur.write_bytes(make_cur_bytes(im, 4, 5))
+
+        inf_text = (
+            "[Version]\r\nsignature=\"$CHICAGO$\"\r\n"
+            "[Strings]\r\n"
+            "normal = \"Alpha.cur\"\r\n"
+            "link = \"Beta.cur\"\r\n"
+            "[Scheme.Cur]\r\n"
+            "%normal%\r\n"
+            + "\r\n" * 13
+            + "%link%\r\n"
+        )
+        # Write UTF-16LE with BOM, common on Windows packs.
+        inf_path = pack / "Install.inf"
+        inf_path.write_bytes(inf_text.encode("utf-16"))
+        aliases = cs.load_aliases()
+        parsed = cs.parse_windows_inf(inf_path, aliases)
+        self.assertEqual(parsed["default"].name, "Alpha.cur")
+        self.assertEqual(parsed["pointer"].name, "Beta.cur")
+
+        # Zip traversal must be blocked.
+        evil_zip = self.tmp / "evil.zip"
+        with zipfile.ZipFile(evil_zip, "w") as zf:
+            zf.writestr("../escape.cur", b"bad")
+        with self.assertRaises(ValueError):
+            cs.safe_extract_zip(evil_zip, self.tmp / "extract")
+
+    def test_flip_and_rotate_transform_hotspot(self) -> None:
+        im = Image.new("RGBA", (40, 40), (200, 0, 0, 255))
+        frames = [cs.CursorFrame(image=im, hotspot_x=0, hotspot_y=0, delay_ms=50)]
+        _out, hx, hy, _delays = cs.prepare_canvas_frames(frames, (0.0, 0.0), flip_x=True)
+        self.assertAlmostEqual(hx, 1.0, places=2)
+        self.assertAlmostEqual(hy, 0.0, places=2)
+
+        _out2, hx2, hy2, _delays2 = cs.prepare_canvas_frames(frames, (0.0, 0.0), rotate_deg=90.0)
+        self.assertAlmostEqual(hx2, 1.0, places=2)
+        self.assertAlmostEqual(hy2, 0.0, places=2)
+
+    def test_remove_blocks_system_directory(self) -> None:
+        rc = cs.main(["remove", "Adwaita", "--icons-dir", "/usr/share/icons"])
+        self.assertEqual(rc, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
