@@ -682,21 +682,21 @@ HyprPane {
                 ToggleChip {
                     visible: maker.mode === "two"
                     label: Translation.tr("Also use hover image for grab & link")
-                    checked: maker.extraPointerAliases
-                    onToggled: maker.extraPointerAliases = !maker.extraPointerAliases
+                    chipSelected: maker.extraPointerAliases
+                    onChipToggled: maker.extraPointerAliases = !maker.extraPointerAliases
                 }
 
                 ToggleChip {
                     label: Translation.tr("Apply right after creating")
-                    checked: maker.applyAfterBuild
-                    onToggled: maker.applyAfterBuild = !maker.applyAfterBuild
+                    chipSelected: maker.applyAfterBuild
+                    onChipToggled: maker.applyAfterBuild = !maker.applyAfterBuild
                 }
 
                 ToggleChip {
                     visible: maker.mode === "win"
                     label: Translation.tr("Emulate Windows shadow")
-                    checked: maker.dropShadow
-                    onToggled: maker.dropShadow = !maker.dropShadow
+                    chipSelected: maker.dropShadow
+                    onChipToggled: maker.dropShadow = !maker.dropShadow
                 }
 
                 Item { Layout.fillWidth: true }
@@ -789,26 +789,26 @@ HyprPane {
 
                     ToggleChip {
                         label: Translation.tr("Trim transparent margins")
-                        checked: maker.trimAlpha
-                        onToggled: maker.trimAlpha = !maker.trimAlpha
+                        chipSelected: maker.trimAlpha
+                        onChipToggled: maker.trimAlpha = !maker.trimAlpha
                     }
 
                     ToggleChip {
                         label: Translation.tr("Flip horizontally")
-                        checked: maker.flipX
-                        onToggled: maker.flipX = !maker.flipX
+                        chipSelected: maker.flipX
+                        onChipToggled: maker.flipX = !maker.flipX
                     }
 
                     ToggleChip {
                         label: Translation.tr("Drop shadow")
-                        checked: maker.dropShadow
-                        onToggled: maker.dropShadow = !maker.dropShadow
+                        chipSelected: maker.dropShadow
+                        onChipToggled: maker.dropShadow = !maker.dropShadow
                     }
 
                     ToggleChip {
                         label: Translation.tr("Outline halo")
-                        checked: maker.outlineEnabled
-                        onToggled: maker.outlineEnabled = !maker.outlineEnabled
+                        chipSelected: maker.outlineEnabled
+                        onChipToggled: maker.outlineEnabled = !maker.outlineEnabled
                     }
 
                     HyprPill {
@@ -850,8 +850,8 @@ HyprPane {
                         label: maker.caps.hyprcursorUtil === true
                             ? Translation.tr("Also compile Hyprcursor (.hlc)")
                             : Translation.tr("Hyprcursor unavailable (install hyprcursor-util)")
-                        checked: maker.buildHyprcursor && maker.caps.hyprcursorUtil === true
-                        onToggled: maker.buildHyprcursor = !maker.buildHyprcursor
+                        chipSelected: maker.buildHyprcursor && maker.caps.hyprcursorUtil === true
+                        onChipToggled: maker.buildHyprcursor = !maker.buildHyprcursor
                     }
 
                     Item { Layout.fillWidth: true }
@@ -1081,27 +1081,27 @@ HyprPane {
     component ToggleChip: RippleButton {
         id: chip
         property string label: ""
-        property bool checked: false
-        signal toggled
+        property bool chipSelected: false
+        signal chipToggled
 
         implicitHeight: 34
         horizontalPadding: 12
         buttonRadius: Appearance.rounding.full
-        colBackground: chip.checked ? Appearance.colors.colSecondaryContainer : "transparent"
-        colBackgroundHover: chip.checked ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover
-        onClicked: chip.toggled()
+        colBackground: chip.chipSelected ? Appearance.colors.colSecondaryContainer : "transparent"
+        colBackgroundHover: chip.chipSelected ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover
+        onClicked: chip.chipToggled()
 
         contentItem: RowLayout {
             spacing: 6
             MaterialSymbol {
-                text: chip.checked ? "check_circle" : "radio_button_unchecked"
+                text: chip.chipSelected ? "check_circle" : "radio_button_unchecked"
                 iconSize: 16
-                color: chip.checked ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
+                color: chip.chipSelected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
             }
             StyledText {
                 text: chip.label
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: chip.checked ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                color: chip.chipSelected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
             }
         }
     }
