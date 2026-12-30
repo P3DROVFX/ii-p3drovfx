@@ -594,6 +594,15 @@ Singleton {
         root._flush();
     }
 
+    /// Write a single staged target (e.g. "keybinds") immediately without committing unrelated
+    /// staged edits in other custom/*.lua files.
+    function saveTarget(target: string) {
+        if (!target || root.targetFiles[target] === undefined) return;
+        if (target === "general")
+            root.clearShadowing(root._shadowingAfterSave());
+        root._flush([target]);
+    }
+
     /// What would be shadowed once the staged edits are on disk - the keys already managed plus
     /// the ones this save is about to add.
     function _shadowingAfterSave(): var {
@@ -905,13 +914,15 @@ Singleton {
         return { same: same, changed: changed };
     }
 
-    function _flush() {
+    function _flush(onlyTargets: var) {
         const queued = {};
         for (const job of root._writeQueue) queued[job.target] = true;
+        const filter = Array.isArray(onlyTargets) ? onlyTargets : null;
         // A staged file that matches the disk again is not written; it is simply forgotten.
         const staged = Object.assign({}, root._desired);
         let dropped = false;
         for (const target of Object.keys(staged)) {
+            if (filter !== null && !filter.includes(target)) continue;
             if (root.pending.targets.includes(target)) continue;
             delete staged[target];
             dropped = true;
@@ -920,7 +931,8 @@ Singleton {
             root._desired = staged;
             root._reindex();
         }
-        const targets = root.pending.targets.filter(target => queued[target] !== true);
+        const targets = root.pending.targets.filter(target =>
+            queued[target] !== true && (filter === null || filter.includes(target)));
         if (targets.length === 0) return;
         root._writeQueue = root._writeQueue.concat(
             targets.map(target => ({ target: target, strip: false, sent: null, reloadTick: 0 })));
