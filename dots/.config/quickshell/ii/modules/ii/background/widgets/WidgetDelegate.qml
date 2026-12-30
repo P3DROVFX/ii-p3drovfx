@@ -77,6 +77,8 @@ Item {
         ? delegateRoot._liveOnThisMonitor
         : (delegateRoot.exiting && delegateRoot._wasOnThisMonitor)
     visible: delegateRoot.onThisMonitor
+    // The lock draws a fixed card here instead of the widgets: a lock-only one has no turn.
+    property bool lockOnlyHidden: false
     required property real wallpaperScale
     required property bool wallpaperSafetyTriggered
     required property bool lockAnimationActive
@@ -230,7 +232,7 @@ Item {
         active: delegateRoot.onThisMonitor && (widgetLoader.keepAlive || widgetLoader.shown)
         shown: !widgetLoader.lockLayout ? (delegateRoot.lockBehavior !== "lockOnly")
             : (delegateRoot.lockBehavior === "center" || delegateRoot.lockBehavior === "keep" || delegateRoot.lockBehavior === "custom"
-                || delegateRoot.lockBehavior === "lockOnly")
+                || (delegateRoot.lockBehavior === "lockOnly" && !delegateRoot.lockOnlyHidden))
         // source is set by delegateRoot.syncWidgetLoader(); a URL that fails to
         // load leaves the loader empty, like an unknown id did before.
         Component.onCompleted: {

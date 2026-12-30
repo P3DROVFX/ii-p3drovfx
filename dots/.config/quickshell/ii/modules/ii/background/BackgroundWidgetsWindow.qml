@@ -629,6 +629,10 @@ PanelWindow {
     readonly property real fixedLockProgress: !Config.neuralLockLayout ? 0
         : Math.max(GlobalStates.lockEdgeProgress * (GlobalStates.aodUsesClockFace ? 1 : 1 - bgWidgetsWindow.lockAodProgress),
             bgWidgetsWindow.isEditMonitor ? GlobalStates.editTabProgress : 0)
+    // A lock-only widget fades in while that card fades the canvas out, and showed half-way
+    // through. With the fixed card its one place left is the widget AOD.
+    readonly property bool lockOnlyWidgetsHidden: Config.neuralLockLayout
+        && (GlobalStates.aodUsesClockFace || bgWidgetsWindow.aodProgress <= 0)
     // Same gate as WindowBlur: the widgets live in their own layer surface, so the wallpaper's
     // capture never reaches them and they are blurred here instead. The edit card stays sharp.
     readonly property bool windowBlurActive: !videoEffectsDisabled && Config.options.background.blurWhenWindowsOpen && hasWindowsInActiveWorkspace && !GlobalStates.screenLocked && !GlobalStates.editMode
@@ -1127,6 +1131,7 @@ PanelWindow {
                     wallpaperScale: lockAnim.effectiveWallpaperScale
                     wallpaperSafetyTriggered: bgWidgetsWindow.wallpaperSafetyTriggered
                     lockAnimationActive: lockAnim.lockAnimationActive
+                    lockOnlyHidden: bgWidgetsWindow.lockOnlyWidgetsHidden
                     widgetsPaused: bgWidgetsWindow.widgetsPaused || bgWidgetsWindow.fixedLockProgress === 1
                 }
             }
