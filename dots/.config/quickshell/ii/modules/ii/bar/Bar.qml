@@ -30,15 +30,15 @@ Scope {
             required property ShellScreen modelData
             property int monitorIndex: barVariant.variantModel.indexOf(modelData)
 
-            // Keep an already-open bar mapped while the lock surface is entering.
-            // Destroying the PanelWindow here makes Wayland recompute the layer
-            // geometry in the same frame as the lock animation, which produces a
-            // visible slide when wrapped frame is enabled.
+            // Keep an already-open bar mapped while the lock surface is entering
+            // or while MediaMode covers this monitor: destroying and recreating the
+            // PanelWindow + GL context on Super+Z races MediaMode's own teardown and
+            // reflows tiled windows behind it. BarWindow slides off-screen and clears
+            // its input mask via GlobalStates.mediaEdgeHideFor().
             // Edit Mode holds the bar mapped and revealed: its viewport reserves the bar's edge
             // whatever the bar is doing, and stage 6 edits the bar in place.
             active: (GlobalStates.barOpen || GlobalStates.editMode) &&
-                    !GlobalStates.connectModeActive &&
-                    GlobalStates.mediaEdgeHideFor(barLoader.modelData?.name ?? "") < 1
+                    !GlobalStates.connectModeActive
             component: BarWindow {
                 screen: barLoader.modelData
                 monitorIndex: barLoader.monitorIndex

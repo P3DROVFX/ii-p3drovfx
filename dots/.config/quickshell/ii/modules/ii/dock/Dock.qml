@@ -137,6 +137,8 @@ Scope {
             screen: modelData
             
             readonly property real mediaHide: GlobalStates.mediaEdgeHideFor(dockRoot.screen?.name ?? "")
+            // Keep the Wayland backer and GL context stable while MediaMode covers this screen.
+            readonly property bool mediaCovered: dockRoot.mediaHide >= 1
             LockEdgeMotion {
                 id: dockMotion
                 session: GlobalStates
@@ -144,15 +146,16 @@ Scope {
                 bottom: true
                 aligned: dock.dockEffectivePosition === "bottom"
                 available: !dockRoot.positionChanging && !GlobalStates.oledSaverMonitors.includes(screenName)
-                    && dockRoot.mediaHide < 1
-                shown: dockRoot.visible && !dockRoot.pushCopyCovering && trayInputArea.onScreen
+                    && !dockRoot.mediaCovered
+                shown: dockRoot.visible && !dockRoot.mediaCovered && !dockRoot.pushCopyCovering && trayInputArea.onScreen
                 span: dockVisualBackground.width
                 thickness: dockVisualBackground.height
                 inset: dockVisualBackground.anchors.bottomMargin
             }
-            // Stay mapped behind the lock (dockMotion.alpha hides the content): mapping again on
-            // unlock builds a new GL context, which froze every window for ~70 ms mid-animation.
-            visible: dockMotion.available
+            // Stay mapped behind the lock and MediaMode (dockMotion.alpha and dockMouseArea.visible
+            // hide the content): mapping again on unlock or MediaMode close builds a new GL context
+            // mid-animation and races the short-lived MediaMode window teardown.
+            visible: !dockRoot.positionChanging && !GlobalStates.oledSaverMonitors.includes(dockMotion.screenName)
                 && (GlobalStates.screenLocked || !GlobalStates.lockLookFor(dockMotion.screenName))
             // using a flag for positionChanging is not really necessary, but it prevents some graphical issues caused by qml when the dock is moving
 
@@ -427,7 +430,10 @@ Scope {
             // of computeSizes() — which also takes the radius. Thickness never depends
             // on the radius (it only pads the main axis), so the cap reads a
             // radius-free pass instead of `sizing`, breaking the binding loop.
-            readonly property real radiusFreeThickness: dock.computeSizes(dockRoot.sizingInputs(0)).dockThickness
+            // The tray budget feeds baseMetrics. Compute it and the cross-axis
+            // thickness without reading main-axis metrics or animated geometry.
+            readonly property var crossSizes: dock.computeSizes(dockRoot.sizingInputs(0, true))
+            readonly property real radiusFreeThickness: dockRoot.crossSizes.dockThickness
             readonly property real concaveCornerRadius: {
                 // Full width · rounded: the two concave corners round the screen above the
                 // tray, so they take the windows' radius - the same one as the wrapped
@@ -441,7 +447,7 @@ Scope {
                 return Math.min(Appearance.rounding.large, dockRoot.radiusFreeThickness * 0.8)
             }
             readonly property var sizing: dock.computeSizes(dockRoot.sizingInputs(dockRoot.concaveCornerRadius))
-            function sizingInputs(concaveCornerRadius) {
+            function sizingInputs(concaveCornerRadius, crossOnly) {
                 return {
                     gapsOut: Appearance.sizes.hyprlandGapsOut,
                     isDynamicIsland: dockRoot.isDynamicIsland,
@@ -457,12 +463,12 @@ Scope {
                     barThickness: dockRoot.barThickness,
                     availableW: dockRoot.availableW,
                     availableH: dockRoot.availableH,
-                    contentVisualWidth: dockContent.visualWidth,
-                    contentVisualHeight: dockContent.visualHeight,
-                    baseVisualWidth: dockContent.baseVisualWidth,
-                    baseVisualHeight: dockContent.baseVisualHeight,
+                    contentVisualWidth: crossOnly ? 0 : dockContent.visualWidth,
+                    contentVisualHeight: crossOnly ? 0 : dockContent.visualHeight,
+                    baseVisualWidth: crossOnly && !dock.isVertical ? 0 : dockContent.baseVisualWidth,
+                    baseVisualHeight: crossOnly && dock.isVertical ? 0 : dockContent.baseVisualHeight,
                     dockPadding: dockContent.dockPadding,
-                    maxMainExtra: dockRoot.magExtra,
+                    maxMainExtra: crossOnly ? 0 : dockRoot.magExtra,
                     maxCrossExtra: dockRoot.magCrossExtra
                 }
             }
@@ -535,7 +541,7 @@ Scope {
             readonly property real actualWindowWidth: width
             readonly property real actualWindowHeight: height
 
-            exclusiveZone: (pinnedShown && reveal) ? unmagnifiedThickness : 0
+            exclusiveZone: (!dockRoot.mediaCovered && pinnedShown && reveal) ? unmagnifiedThickness : 0
             WlrLayershell.namespace: "quickshell:dock"
             WlrLayershell.layer: WlrLayer.Overlay
             color: "transparent"
@@ -565,7 +571,7 @@ Scope {
                 || (dockRoot.enableMagnification && !dockRoot.pinnedShown)
                 || (dockMouseArea.containsMouse && (dockRoot.enableMagnification || !dockRoot.pinnedShown))
             mask: Region {
-                item: dockMotion.progress > 0 ? null : dockRoot.fullInputMask ? dockMouseArea : trayInputArea
+                item: (dockMotion.progress > 0 || dockRoot.mediaCovered) ? null : dockRoot.fullInputMask ? dockMouseArea : trayInputArea
             }
 
             // The tray in window coordinates (dockMouseArea › dockSurfaceHost,
@@ -605,6 +611,7 @@ Scope {
 
             MouseArea {
                 id: dockMouseArea
+                visible: !dockRoot.mediaCovered
                 hoverEnabled: dockRoot.reveal || dockRoot.effectiveHoverToReveal
                 // The top layer's snapshot stands in for it while a sidebar slides it.
                 opacity: dockRoot.pushCopyCovering ? 0 : dockMotion.alpha
@@ -997,12 +1004,12 @@ Scope {
                         isPinned: dock.pinned
                         currentScreen: dockRoot.screen
                         // The dynamic island insets the content by its concave corners.
-                        availableMainExtent: Math.max(0, dockRoot.sizing.trayMainCap
+                        availableMainExtent: Math.max(0, dockRoot.crossSizes.trayMainCap
                             - (dockRoot.isDynamicIsland ? dockRoot.concaveCornerRadius * 2 : 0))
                         dockRevealed: dockRoot.reveal
                         revealPointer: () => dockMouseArea.containsMouse
                             ? dockMouseArea.mapToItem(dockContent, dockMouseArea.mouseX, dockMouseArea.mouseY) : null
-                        dockWindowVisible: dockRoot.visible
+                        dockWindowVisible: dockRoot.visible && !dockRoot.mediaCovered
                         onTogglePinRequested: {
                             Config.options.dock.pinnedOnStartup = !dock.pinned
                         }

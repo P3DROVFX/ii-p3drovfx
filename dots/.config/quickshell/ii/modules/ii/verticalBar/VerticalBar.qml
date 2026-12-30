@@ -31,10 +31,12 @@ Scope {
             required property ShellScreen modelData
             property var monitorIndex: barVariant.variantModel.indexOf(barLoader.modelData)
 
-            // Preserve the mapped PanelWindow through lock entry so the
-            // compositor does not reflow the screen while WlSessionLock appears.
+            // Preserve the mapped PanelWindow through lock entry and MediaMode so
+            // the compositor does not reflow the screen or race MediaMode's teardown
+            // with GL context recreation. shellHide slides the bar off-screen and
+            // clears its input mask via GlobalStates.mediaEdgeHideFor().
             // Edit Mode holds the bar mapped and revealed, as Bar.qml does.
-            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive && GlobalStates.mediaEdgeHideFor(barLoader.modelData?.name ?? "") < 1
+            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive
             component: Scope {
                 id: barScope
 
@@ -168,6 +170,7 @@ Scope {
                     readonly property real shellSlideX: (Config.options.bar.bottom ? 1 : -1)
                         * shellHide * (Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding)
                     readonly property bool shellSeated: shellHide < 0.999
+                    readonly property bool shellFullySeated: shellHide < 0.001
 
                     // ── Hover delay trigger ───────────────────────────────────────
                     property bool hoverTriggered: false
@@ -206,6 +209,7 @@ Scope {
                         previewFade: bar.lockUsesFade
                         bottom: false
                         aligned: false
+                        available: GlobalStates.mediaEdgeHideFor(barRoot.screen?.name ?? "") < 1
                         shown: barRoot.shellSeated && barRoot.hiddenAmount < Appearance.sizes.verticalBarWindowWidth - 1
                         span: barRoot.height
                         thickness: Appearance.sizes.verticalBarWindowWidth
@@ -225,7 +229,7 @@ Scope {
                     // WlrLayershell.layer: WlrLayer.Overlay // TODO: enable this when bar can reliably hide when fullscreen without crashing
 
                     mask: Region {
-                        item: barRoot.lockTransitionActive ? null : hoverMaskRegion
+                        item: barRoot.lockTransitionActive || !barRoot.shellFullySeated ? null : hoverMaskRegion
                     }
                     color: "transparent"
 

@@ -149,6 +149,7 @@ Scope {
             previewFade: root.lockUsesFade
             bottom: false
             aligned: !root.isBottom
+            available: GlobalStates.mediaEdgeHideFor(root.screen?.name ?? "") < 1
             shown: barRoot.shellSeated && barRoot.hiddenAmount < Appearance.sizes.barHeight - 1
             span: barContent.islandExtent || barContent.width
             thickness: barContent.height
