@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 from collections import deque
 from dataclasses import dataclass
+from html.parser import HTMLParser
 import io
 import ipaddress
 import json
@@ -34,7 +35,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse, urlunparse
 import urllib.request
 import zipfile
 
@@ -72,11 +73,14 @@ DEFAULT_SIZES = [16, 24, 32, 48, 64]
 MAX_ZIP_FILES = 512
 MAX_ZIP_BYTES = 128 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+MAX_HTML_BYTES = 2 * 1024 * 1024
+MAX_PAGE_ASSETS = 32
 MAX_REDIRECTS = 5
 FETCH_TIMEOUT_SECONDS = 25
 MAX_CURSOR_SIDE = 1024
 THEME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,63}$")
 PREVIEW_TTL_SECONDS = 24 * 3600
+BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) ii-cursor-studio/1.0"
 
 
 @dataclass
@@ -1019,23 +1023,284 @@ def _validate_public_url(url: str) -> str:
     return url.strip()
 
 
+PLING_HOSTS = {
+    "pling.com", "www.pling.com",
+    "gnome-look.org", "www.gnome-look.org",
+    "store.kde.org", "www.store.kde.org",
+    "opendesktop.org", "www.opendesktop.org",
+    "xfce-look.org", "www.xfce-look.org",
+    "cinnamon-look.org", "www.cinnamon-look.org",
+    "mate-look.org", "www.mate-look.org",
+}
+
+_ARCHIVE_URL_RE = re.compile(r"\.(?:zip|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2|tar)(?:$|[?#])", re.IGNORECASE)
+_CURSOR_FILE_URL_RE = re.compile(r"\.(?:cur|ani)(?:$|[?#])", re.IGNORECASE)
+_IMAGE_URL_RE = re.compile(r"\.(?:png|webp|svg|gif|jpe?g|bmp)(?:$|[?#])", re.IGNORECASE)
+_CSS_CURSOR_URL_RE = re.compile(r"cursor\s*:[^;{}\"']*url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", re.IGNORECASE)
+_INLINE_CURSOR_RE = re.compile(r"(?:https?://|/)[^\s'\"<>\\]+?\.(?:cur|ani)(?:\?[^\s'\"<>\\]*)?", re.IGNORECASE)
+_CURSOR_HINT_RE = re.compile(
+    r"(?:cursor|pointer|arrow|hand|normal|link|busy|wait|hourglass|cross|ibeam|text|resize|move|fleur|select|preview)",
+    re.IGNORECASE,
+)
+_CHROME_IMAGE_RE = re.compile(
+    r"(?:favicon|logo|avatar|profile|sprite|banner|sponsor|advert|ads?[/_.\-]|social|share|badge|flag|emoji|pixel|tracking|analytics|gravatar|placeholder)",
+    re.IGNORECASE,
+)
+
+
 def normalize_cursor_url(raw_url: str) -> str:
-    """Convert common GitHub web URLs to direct downloadable URLs."""
+    """Convert common hosting/cursor web URLs to direct downloadable URLs."""
     url = str(raw_url or "").strip()
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
+    parts = [p for p in parsed.path.split("/") if p]
+
+    # GitHub blob -> raw, repo root -> zipball.
     if host == "github.com":
-        parts = [p for p in parsed.path.split("/") if p]
-        # github.com/<owner>/<repo>/blob/<ref>/<path> -> raw.githubusercontent.com
         if len(parts) >= 5 and parts[2] == "blob":
             owner, repo, _blob, ref = parts[:4]
             rest = "/".join(parts[4:])
             return f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{rest}"
-        # github.com/<owner>/<repo> -> zipball of default branch
         if len(parts) == 2:
             owner, repo = parts[0], parts[1].removesuffix(".git")
             return f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
+
+    # GitLab blob -> raw, repo root -> zip archive.
+    if host == "gitlab.com":
+        if "/-/blob/" in parsed.path:
+            raw_path = parsed.path.replace("/-/blob/", "/-/raw/", 1)
+            return urlunparse(parsed._replace(path=raw_path))
+        if len(parts) >= 2 and "/-/" not in parsed.path and not parsed.path.endswith((".zip", ".tar.gz", ".tar.xz")):
+            repo = parts[-1].removesuffix(".git")
+            return f"https://gitlab.com/{'/'.join(parts)}/-/archive/HEAD/{repo}-HEAD.zip"
+
+    # Codeberg / Gitea blob -> raw, repo root -> zip archive.
+    if host == "codeberg.org":
+        if "/src/branch/" in parsed.path:
+            raw_path = parsed.path.replace("/src/branch/", "/raw/branch/", 1)
+            return urlunparse(parsed._replace(path=raw_path))
+        if len(parts) == 2:
+            owner, repo = parts[0], parts[1].removesuffix(".git")
+            return f"https://codeberg.org/{owner}/{repo}/archive/HEAD.zip"
+
+    # Google Drive share link -> direct download.
+    if host in {"drive.google.com", "docs.google.com"}:
+        m = re.search(r"/file/d/([A-Za-z0-9_\-]+)", parsed.path)
+        file_id = m.group(1) if m else (parse_qs(parsed.query).get("id") or [""])[0]
+        if file_id and re.match(r"^[A-Za-z0-9_\-]+$", file_id):
+            return f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+
+    # Dropbox share link -> force dl=1.
+    if host in {"dropbox.com", "www.dropbox.com"}:
+        qs = parse_qs(parsed.query, keep_blank_values=True)
+        qs["dl"] = ["1"]
+        return urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
+
+    # rw-designer.com single cursor detail page -> direct download endpoint.
+    if host in {"rw-designer.com", "www.rw-designer.com"}:
+        m = re.match(r"^/cursor-detail/(\d+)$", parsed.path)
+        if m:
+            return f"https://www.rw-designer.com/cursor-download.php?id={m.group(1)}"
+
     return url
+
+
+def _resolve_pling_urls(raw_url: str) -> tuple[list[str], str]:
+    """Query Pling/GNOME-Look/KDE Store public OCS API for direct archive links."""
+    parsed = urlparse(raw_url.strip())
+    host = (parsed.hostname or "").lower()
+    if host not in PLING_HOSTS:
+        return [], ""
+    m = re.search(r"/p/(\d+)", parsed.path)
+    if not m:
+        return [], ""
+    content_id = m.group(1)
+    api_url = f"https://api.pling.com/ocs/v1/content/data/{content_id}?format=json"
+    _validate_public_url(api_url)
+    req = urllib.request.Request(api_url, headers={"User-Agent": BROWSER_UA, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return [], ""
+
+    items = ((payload.get("ocs") or {}).get("data") or {}).get("content")
+    if isinstance(items, dict):
+        items = [items]
+    if not isinstance(items, list) or not items:
+        return [], ""
+    item = items[0] if isinstance(items[0], dict) else {}
+    title = str(item.get("name") or "")
+    links: list[str] = []
+    for k in sorted(item.keys()):
+        if not k.startswith("downloadlink"):
+            continue
+        link = str(item.get(k) or "").strip()
+        if link.startswith(("http://", "https://")):
+            links.append(link)
+    # Prefer archive links first.
+    links.sort(key=lambda u: 0 if _ARCHIVE_URL_RE.search(u) else 1)
+    return links, title
+
+
+class _CursorPageParser(HTMLParser):
+    """Collect candidate cursor archives, .cur/.ani files, CSS cursor URLs, and images from HTML."""
+
+    def __init__(self, base_url: str) -> None:
+        super().__init__()
+        self.base_url = base_url
+        self.archives: list[str] = []
+        self.cursor_files: list[str] = []
+        self.css_cursors: list[str] = []
+        self.images: list[tuple[int, str]] = []  # (priority score, url)
+        self.title = ""
+        self._in_title = False
+        self._in_style = False
+        self._in_script = False
+
+    def _abs(self, raw: str) -> str:
+        val = (raw or "").strip()
+        if not val or val.startswith(("data:", "javascript:", "mailto:", "blob:", "#")):
+            return ""
+        full = urljoin(self.base_url, val)
+        if not full.startswith(("http://", "https://")):
+            return ""
+        return full
+
+    def _add_unique(self, bucket: list[str], url: str) -> None:
+        if url and url not in bucket:
+            bucket.append(url)
+
+    def _classify_link(self, raw_url: str, hint: str = "", explicit_download: bool = False) -> None:
+        full = self._abs(raw_url)
+        if not full:
+            return
+        low = full.lower()
+        if _ARCHIVE_URL_RE.search(low):
+            self._add_unique(self.archives, full)
+            return
+        if "cursor-download.php" in low or ("download" in low and ("cursor" in low or explicit_download)):
+            if re.search(r"[?&](?:id|file|dl|download)=", low) or explicit_download:
+                self._add_unique(self.archives, full)
+                return
+        if _CURSOR_FILE_URL_RE.search(low) or "cursor-extern.php" in low:
+            self._add_unique(self.cursor_files, full)
+            return
+        if _IMAGE_URL_RE.search(low):
+            self._add_image(full, hint)
+
+    def _add_image(self, full: str, hint: str = "") -> None:
+        if _CHROME_IMAGE_RE.search(full):
+            return
+        if any(u == full for _, u in self.images):
+            return
+        score = 0
+        if _CURSOR_HINT_RE.search(full):
+            score += 4
+        if _CURSOR_HINT_RE.search(hint):
+            score += 3
+        if full.lower().endswith((".png", ".svg", ".webp", ".gif")):
+            score += 2
+        if "cursor-view/" in full.lower() or "/cursors/" in full.lower():
+            score += 5
+        self.images.append((score, full))
+
+    def _extract_css(self, css_text: str) -> None:
+        for match in _CSS_CURSOR_URL_RE.findall(css_text):
+            full = self._abs(match)
+            if not full:
+                continue
+            if _CURSOR_FILE_URL_RE.search(full) or "cursor-extern.php" in full.lower():
+                self._add_unique(self.cursor_files, full)
+            else:
+                self._add_unique(self.css_cursors, full)
+
+    def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
+        attrs = {k.lower(): (v or "") for k, v in attrs_list}
+        t = tag.lower()
+        if t == "title":
+            self._in_title = True
+        elif t == "style":
+            self._in_style = True
+        elif t == "script":
+            self._in_script = True
+
+        if "style" in attrs:
+            self._extract_css(attrs["style"])
+
+        if t == "a":
+            href = attrs.get("href", "")
+            hint = f"{attrs.get('title', '')} {attrs.get('aria-label', '')} {attrs.get('id', '')} {attrs.get('class', '')}"
+            is_dl = "download" in attrs or attrs.get("id", "").lower() == "downloadbutton"
+            self._classify_link(href, hint=hint, explicit_download=is_dl)
+            for data_key in ("data-download-url", "data-download", "data-href", "data-url"):
+                if attrs.get(data_key):
+                    self._classify_link(attrs[data_key], hint=hint, explicit_download=True)
+        elif t in ("link", "source"):
+            self._classify_link(attrs.get("href") or attrs.get("src", ""))
+        elif t == "img":
+            hint = f"{attrs.get('alt', '')} {attrs.get('title', '')} {attrs.get('class', '')}"
+            for src_key in ("src", "data-src", "data-original"):
+                if attrs.get(src_key):
+                    self._classify_link(attrs[src_key], hint=hint)
+            srcset = attrs.get("srcset", "")
+            if srcset:
+                first = srcset.split(",")[0].strip().split()[0]
+                self._classify_link(first, hint=hint)
+        elif t == "meta":
+            prop = (attrs.get("property") or attrs.get("name") or "").lower()
+            if prop in {"og:image", "twitter:image"} and attrs.get("content"):
+                self._classify_link(attrs["content"], hint="preview")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t == "title":
+            self._in_title = False
+        elif t == "style":
+            self._in_style = False
+        elif t == "script":
+            self._in_script = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title and not self.title:
+            self.title = re.sub(r"\s+", " ", data).strip()
+        elif self._in_style:
+            self._extract_css(data)
+        elif self._in_script:
+            for m in _INLINE_CURSOR_RE.findall(data):
+                full = self._abs(m)
+                if full:
+                    self._add_unique(self.cursor_files, full)
+
+
+def extract_cursor_candidates(html: str, base_url: str) -> tuple[str, list[str], str]:
+    """Extract highest-priority cursor download candidates from an HTML page.
+
+    Returns (tier, urls, page_title) where tier is one of:
+    'archive' | 'cursor-files' | 'css-cursors' | 'images' | 'none'.
+    """
+    parser = _CursorPageParser(base_url)
+    parser.feed(html)
+    parser.close()
+
+    if parser.cursor_files:
+        # On rw-designer set pages individual cursor-download.php links may appear
+        # alongside /cursor-set/<slug> download links; prefer direct .zip/.tar archives first.
+        zip_archives = [u for u in parser.archives if _ARCHIVE_URL_RE.search(u)]
+        if zip_archives:
+            return "archive", zip_archives[:8], parser.title
+        return "cursor-files", parser.cursor_files[:MAX_PAGE_ASSETS], parser.title
+    if parser.archives:
+        return "archive", parser.archives[:8], parser.title
+    if parser.css_cursors:
+        return "css-cursors", parser.css_cursors[:MAX_PAGE_ASSETS], parser.title
+    if parser.images:
+        ranked = sorted(parser.images, key=lambda pair: pair[0], reverse=True)
+        # Keep only cursor-hinted images if any exist; otherwise take top non-chrome images.
+        hinted = [u for score, u in ranked if score >= 4]
+        picked = hinted if hinted else [u for _score, u in ranked]
+        return "images", picked[:MAX_PAGE_ASSETS], parser.title
+    return "none", [], parser.title
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -1079,6 +1344,8 @@ def _guess_extension_from_magic(head: bytes, content_type: str, fallback_name: s
     if snippet.startswith(b"<svg") or (snippet.startswith(b"<?xml") and b"<svg" in snippet):
         return ".svg"
     ct = (content_type or "").lower()
+    if "html" in ct:
+        return ""
     if "zip" in ct:
         return ".zip"
     if "gzip" in ct:
@@ -1103,55 +1370,157 @@ def _guess_extension_from_magic(head: bytes, content_type: str, fallback_name: s
     return ""
 
 
-def fetch_url_to_file(raw_url: str, dest_dir: Path) -> Path:
+def _looks_like_html(head: bytes, content_type: str) -> bool:
+    if "text/html" in (content_type or "").lower() or "application/xhtml" in (content_type or "").lower():
+        return True
+    snippet = head[:256].lstrip().lower()
+    return snippet.startswith((b"<!doctype html", b"<html", b"<head", b"<body"))
+
+
+def _unique_dest(dest_dir: Path, stem: str, ext: str) -> Path:
+    base = sanitize_theme_name(stem)
+    candidate = dest_dir / f"{base}{ext}"
+    idx = 2
+    while candidate.exists():
+        candidate = dest_dir / f"{base}-{idx}{ext}"
+        idx += 1
+    return candidate
+
+
+def _open_url_response(url: str, referer: str = ""):
+    _validate_public_url(url)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    headers = {"User-Agent": BROWSER_UA, "Accept": "*/*"}
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(url, headers=headers)
+    return opener.open(req, timeout=FETCH_TIMEOUT_SECONDS)
+
+
+def _save_stream_to_file(resp, head: bytes, final_url: str, dest_dir: Path, content_type: str) -> Path:
+    cd = resp.headers.get("Content-Disposition") or ""
+    cd_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd, re.IGNORECASE)
+    url_name = Path(unquote(urlparse(final_url).path)).name
+    raw_name = unquote(cd_match.group(1)).strip() if cd_match else (url_name or "download")
+    raw_name = Path(raw_name.replace("\\", "/")).name or "download"
+
+    ext = _guess_extension_from_magic(head, content_type, raw_name)
+    if not ext:
+        raise ValueError(f"Unsupported downloaded file type for {raw_name!r}.")
+
+    stem = raw_name
+    for known in (".tar.gz", ".tar.xz", ".tar.bz2", ".zip", ".tgz", ".txz", ".tbz2", ".cur", ".ani", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"):
+        if stem.lower().endswith(known):
+            stem = stem[: -len(known)]
+            break
+    out_path = _unique_dest(dest_dir, stem, ext)
+
+    total = len(head)
+    with open(out_path, "wb") as out:
+        out.write(head)
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_DOWNLOAD_BYTES:
+                out.close()
+                out_path.unlink(missing_ok=True)
+                raise ValueError(f"Download exceeded {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB limit.")
+            out.write(chunk)
+    return out_path
+
+
+def fetch_url_to_file(raw_url: str, dest_dir: Path, referer: str = "") -> Path:
     url = _validate_public_url(normalize_cursor_url(raw_url))
     dest_dir.mkdir(parents=True, exist_ok=True)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
-    req = urllib.request.Request(url, headers={"User-Agent": "ii-cursor-studio/1.0"})
-
-    with opener.open(req, timeout=FETCH_TIMEOUT_SECONDS) as resp:
+    with _open_url_response(url, referer=referer) as resp:
         final_url = resp.geturl() or url
         _validate_public_url(final_url)
         content_len = resp.headers.get("Content-Length")
         if content_len and content_len.isdigit() and int(content_len) > MAX_DOWNLOAD_BYTES:
             raise ValueError(f"File is too large ({int(content_len) // (1024 * 1024)} MB > {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB limit).")
-
-        cd = resp.headers.get("Content-Disposition") or ""
-        cd_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd, re.IGNORECASE)
-        url_name = Path(unquote(urlparse(final_url).path)).name
-        raw_name = unquote(cd_match.group(1)).strip() if cd_match else (url_name or "download")
-        # Strip path separators from server-supplied filenames.
-        raw_name = Path(raw_name.replace("\\", "/")).name or "download"
-
         head = resp.read(512)
         if not head:
             raise ValueError("Downloaded file is empty.")
-        ext = _guess_extension_from_magic(head, resp.headers.get("Content-Type") or "", raw_name)
-        if not ext:
-            raise ValueError(f"Unsupported downloaded file type for {raw_name!r}.")
+        return _save_stream_to_file(resp, head, final_url, dest_dir, resp.headers.get("Content-Type") or "")
 
-        stem = raw_name
-        for known in (".tar.gz", ".tar.xz", ".tar.bz2", ".zip", ".tgz", ".txz", ".tbz2", ".cur", ".ani", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"):
-            if stem.lower().endswith(known):
-                stem = stem[: -len(known)]
-                break
-        safe_name = f"{sanitize_theme_name(stem)}{ext}"
-        out_path = dest_dir / safe_name
 
+def fetch_cursor_sources(raw_url: str, dest_dir: Path) -> tuple[list[Path], str, str]:
+    """Fetch a direct cursor/archive URL OR resolve any HTML cursor webpage into local files.
+
+    Returns (downloaded_paths, label_hint, source_note).
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    original_url = str(raw_url or "").strip()
+    host = (urlparse(original_url).hostname or "").lower()
+
+    # 1. Pling / GNOME-Look / KDE Store OCS API resolution.
+    pling_links, pling_title = _resolve_pling_urls(original_url)
+    for link in pling_links:
+        try:
+            saved = fetch_url_to_file(link, dest_dir, referer=original_url)
+            return [saved], pling_title or saved.stem, f"Resolved archive from {host}"
+        except Exception:
+            continue
+
+    # 2. Fetch normalized URL directly (with original page as Referer for detail endpoints).
+    target_url = _validate_public_url(normalize_cursor_url(original_url))
+    referer = original_url if target_url != original_url else ""
+    with _open_url_response(target_url, referer=referer) as resp:
+        final_url = resp.geturl() or target_url
+        _validate_public_url(final_url)
+        content_type = resp.headers.get("Content-Type") or ""
+        head = resp.read(512)
+        if not head:
+            raise ValueError("Response from link was empty.")
+
+        if not _looks_like_html(head, content_type):
+            saved = _save_stream_to_file(resp, head, final_url, dest_dir, content_type)
+            return [saved], saved.stem, f"Downloaded directly from {urlparse(final_url).hostname or 'link'}"
+
+        # 3. HTML webpage: parse for archives, .cur/.ani links, CSS cursor URLs, or cursor images.
+        chunks = [head]
         total = len(head)
-        with open(out_path, "wb") as out:
-            out.write(head)
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_DOWNLOAD_BYTES:
-                    out.close()
-                    out_path.unlink(missing_ok=True)
-                    raise ValueError(f"Download exceeded {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB limit.")
-                out.write(chunk)
-    return out_path
+        while total < MAX_HTML_BYTES:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        html_text = b"".join(chunks).decode("utf-8", errors="replace")
+
+    tier, candidates, page_title = extract_cursor_candidates(html_text, final_url)
+    page_host = urlparse(final_url).hostname or host or "page"
+    clean_title = re.sub(r"\s*[-|–—]\s*(?:RealWorld|Cursors-4U|Sweezy|Custom Cursor|GNOME-Look|KDE Store).*$", "", page_title, flags=re.IGNORECASE).strip()
+
+    if tier == "none" or not candidates:
+        raise ValueError(
+            f"No downloadable cursor files found on {page_host}. "
+            "The site may require logging in or a browser download button — download the file manually and use Import pack."
+        )
+
+    if tier == "archive":
+        last_err: Exception | None = None
+        for url in candidates:
+            try:
+                saved = fetch_url_to_file(url, dest_dir, referer=final_url)
+                return [saved], clean_title or saved.stem, f"Resolved archive from {page_host}"
+            except Exception as exc:
+                last_err = exc
+        raise ValueError(f"Found download link(s) on {page_host}, but none could be fetched: {last_err}")
+
+    downloaded: list[Path] = []
+    for url in candidates[:MAX_PAGE_ASSETS]:
+        try:
+            saved = fetch_url_to_file(url, dest_dir, referer=final_url)
+            downloaded.append(saved)
+        except Exception:
+            continue
+    if not downloaded:
+        raise ValueError(f"Found {len(candidates)} cursor link(s) on {page_host}, but none could be downloaded.")
+    label = f"Resolved {len(downloaded)} {tier.replace('-', ' ')} from {page_host}"
+    return downloaded, clean_title or downloaded[0].stem, label
 
 
 def _find_linux_theme_dir(root: Path) -> Path | None:
@@ -1488,8 +1857,10 @@ def cmd_fetch(args: argparse.Namespace) -> dict:
     session_dir = preview_cache_dir() / f"session-dl-{os.getpid()}-{int.from_bytes(os.urandom(3), 'big'):06x}"
     session_dir.mkdir(parents=True, exist_ok=True)
     try:
-        downloaded = fetch_url_to_file(args.url, session_dir)
-        return _inspect_resolved_paths([str(downloaded)], source_url=args.url, label_hint=downloaded.stem)
+        downloaded, label_hint, source_note = fetch_cursor_sources(args.url, session_dir)
+        result = _inspect_resolved_paths([str(p) for p in downloaded], source_url=args.url, label_hint=label_hint)
+        result["sourceNote"] = source_note
+        return result
     except Exception:
         shutil.rmtree(session_dir, ignore_errors=True)
         raise

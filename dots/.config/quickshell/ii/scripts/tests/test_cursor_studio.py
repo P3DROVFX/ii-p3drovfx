@@ -390,6 +390,30 @@ class CursorStudioTests(unittest.TestCase):
             cs.normalize_cursor_url("https://github.com/user/repo"),
             "https://github.com/user/repo/archive/HEAD.zip",
         )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://gitlab.com/org/my-cursors/-/blob/main/arrow.cur"),
+            "https://gitlab.com/org/my-cursors/-/raw/main/arrow.cur",
+        )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://gitlab.com/org/my-cursors"),
+            "https://gitlab.com/org/my-cursors/-/archive/HEAD/my-cursors-HEAD.zip",
+        )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://codeberg.org/dev/cur/src/branch/main/pack.zip"),
+            "https://codeberg.org/dev/cur/raw/branch/main/pack.zip",
+        )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://drive.google.com/file/d/abc123_XYZ/view?usp=sharing"),
+            "https://drive.usercontent.google.com/download?id=abc123_XYZ&export=download&confirm=t",
+        )
+        self.assertIn(
+            "dl=1",
+            cs.normalize_cursor_url("https://www.dropbox.com/s/xyz/cursors.zip?dl=0"),
+        )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://www.rw-designer.com/cursor-detail/157594"),
+            "https://www.rw-designer.com/cursor-download.php?id=157594",
+        )
         for bad in (
             "file:///etc/passwd",
             "ftp://example.com/a.zip",
@@ -400,6 +424,84 @@ class CursorStudioTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError, msg=f"should block {bad}"):
                 cs._validate_public_url(bad)
+
+    def test_html_cursor_extractors_and_priority(self) -> None:
+        # 1. rw-designer style page with direct zip + .cur files prefers zip archive.
+        rw_html = """
+        <html><head><title>Neon Sword Cursors - RealWorld</title></head><body>
+          <a href="/cursor-set/neon-sword.zip">Download set</a>
+          <a href="/cursor-view/1001.cur">Normal</a>
+          <a href="/cursor-view/1002.ani">Wait</a>
+        </body></html>
+        """
+        tier, urls, title = cs.extract_cursor_candidates(rw_html, "https://www.rw-designer.com/cursor-set/neon-sword")
+        self.assertEqual(tier, "archive")
+        self.assertEqual(urls[0], "https://www.rw-designer.com/cursor-set/neon-sword.zip")
+        self.assertIn("Neon Sword", title)
+
+        # 2. cursors-4u / inline script / CSS cursor page extracts .cur/.ani URLs.
+        c4u_html = """
+        <html><head><style>
+          body { cursor: url("https://cur.cursors-4u.net/games/gam-1/gam1.cur"), auto; }
+          a:hover { cursor: url('/assets/hand.ani'), pointer; }
+        </style></head><body><script>var p = "https://cdn.example.com/wait.ani";</script></body></html>
+        """
+        tier2, urls2, _ = cs.extract_cursor_candidates(c4u_html, "https://www.cursors-4u.com/cursor/test")
+        self.assertEqual(tier2, "cursor-files")
+        self.assertIn("https://cur.cursors-4u.net/games/gam-1/gam1.cur", urls2)
+        self.assertIn("https://www.cursors-4u.com/assets/hand.ani", urls2)
+        self.assertIn("https://cdn.example.com/wait.ani", urls2)
+
+        # 3. Image-only cursor page (e.g. Sweezy/Custom Cursor style) filters logos & avatars.
+        img_html = """
+        <html><head><title>Katana Pack</title></head><body>
+          <img src="/static/site-logo.png" alt="Logo" />
+          <img src="/static/user-avatar.png" alt="Avatar" />
+          <img src="/cursors/katana-pointer.png" alt="Normal cursor" />
+          <img src="/cursors/katana-hand.png" alt="Hover pointer" />
+        </body></html>
+        """
+        tier3, urls3, _ = cs.extract_cursor_candidates(img_html, "https://example-cursors.test/katana")
+        self.assertEqual(tier3, "images")
+        self.assertEqual(urls3, [
+            "https://example-cursors.test/cursors/katana-pointer.png",
+            "https://example-cursors.test/cursors/katana-hand.png",
+        ])
+
+        # 4. Login-gated / empty page returns 'none'.
+        tier4, urls4, _ = cs.extract_cursor_candidates("<html><body>Please sign in</body></html>", "https://example.test/login")
+        self.assertEqual(tier4, "none")
+        self.assertEqual(urls4, [])
+
+    def test_pling_ocs_resolver(self) -> None:
+        from unittest import mock
+
+        fake_ocs = {
+            "ocs": {
+                "data": {
+                    "content": [{
+                        "name": "Bibata-Extra",
+                        "downloadlink1": "https://files.pling.com/items/12345/Bibata-Extra.tar.xz",
+                    }]
+                }
+            }
+        }
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(fake_ocs).encode("utf-8")
+
+        with mock.patch.object(cs, "_validate_public_url", side_effect=lambda u: u), \
+             mock.patch.object(cs.urllib.request, "urlopen", return_value=FakeResp()):
+            links, title = cs._resolve_pling_urls("https://www.gnome-look.org/p/1234567")
+        self.assertEqual(title, "Bibata-Extra")
+        self.assertEqual(links, ["https://files.pling.com/items/12345/Bibata-Extra.tar.xz"])
 
 
 if __name__ == "__main__":

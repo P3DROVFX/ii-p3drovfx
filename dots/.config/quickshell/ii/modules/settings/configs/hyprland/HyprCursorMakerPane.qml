@@ -328,6 +328,7 @@ HyprPane {
 
     function applyInspectedResult(data: var, autoRoute: bool, fromUrl: bool) {
         const prefix = fromUrl ? Translation.tr("Fetched") : Translation.tr("Imported");
+        const noteSuffix = data.sourceNote ? ` · ${data.sourceNote}` : "";
         if (data.suggestedName && (maker.themeName.trim() === "" || fromUrl || data.sourceKind === "cursor-pack" || data.detectedMode === "linux-theme"))
             maker.themeName = String(data.suggestedName);
         if (data.packMeta) maker.applyPackMeta(data.packMeta);
@@ -336,8 +337,8 @@ HyprPane {
         if (data.detectedMode === "linux-theme") {
             maker.readyTheme = data;
             maker.setStatus(
-                Translation.tr("%1 ready Linux theme \"%2\" (%3 shapes). Click Install & apply below.")
-                    .arg(prefix).arg(data.title || data.suggestedName).arg(data.shapeCount ?? 0),
+                Translation.tr("%1 ready Linux theme \"%2\" (%3 shapes). Click Install & apply below.%4")
+                    .arg(prefix).arg(data.title || data.suggestedName).arg(data.shapeCount ?? 0).arg(noteSuffix),
                 "check_circle",
                 false
             );
@@ -374,9 +375,9 @@ HyprPane {
                 }
             }
             maker.setStatus(
-                items.length === 2
+                (items.length === 2
                     ? Translation.tr("%1 2-cursor pack — normal & hover pointers are ready.").arg(prefix)
-                    : Translation.tr("%1 single cursor — loaded into normal pointer.").arg(prefix),
+                    : Translation.tr("%1 single cursor — loaded into normal pointer.").arg(prefix)) + noteSuffix,
                 "check_circle",
                 false
             );
@@ -396,8 +397,8 @@ HyprPane {
             if (needsExtra) maker.showExtraRoles = true;
             maker.mode = "pack";
             maker.setStatus(
-                Translation.tr("%1 complete pack (%2 roles loaded). Edit any slot or click Create & apply.")
-                    .arg(prefix).arg(Object.keys(nextSlots).length),
+                Translation.tr("%1 complete pack (%2 roles loaded). Edit any slot or click Create & apply.%3")
+                    .arg(prefix).arg(Object.keys(nextSlots).length).arg(noteSuffix),
                 "check_circle",
                 false
             );
@@ -419,8 +420,8 @@ HyprPane {
         maker.packSlots = mapped;
         if (hasExtra) maker.showExtraRoles = true;
         maker.setStatus(
-            Translation.tr("%1 complete pack: %2 files (%3 mapped automatically).")
-                .arg(prefix).arg(items.length).arg(maker.mappedWinCount),
+            Translation.tr("%1 complete pack: %2 files (%3 mapped automatically).%4")
+                .arg(prefix).arg(items.length).arg(maker.mappedWinCount).arg(noteSuffix),
             "check_circle",
             false
         );
@@ -753,7 +754,7 @@ HyprPane {
             MaterialTextField {
                 id: urlField
                 Layout.fillWidth: true
-                placeholderText: Translation.tr("Paste link to cursor zip, tar.gz, .cur, .ani, image, or GitHub URL")
+                placeholderText: Translation.tr("Paste link to any cursor site, zip, tar.gz, .cur, .ani, or image")
                 text: maker.fetchUrl
                 onTextChanged: {
                     if (maker.fetchUrl !== text) maker.fetchUrl = text;
