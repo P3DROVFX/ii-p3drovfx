@@ -10,7 +10,7 @@ MaterialSymbol {
     id: root
     required property color symbolColor
     readonly property bool useOutline: truncatedFill === 1
-        && (text === "dark_mode" || text === "bedtime")
+        && (text === "dark_mode" || text === "bedtime" || text === "light_mode")
         && font.family === "Material Symbols Rounded"
     color: useOutline ? "transparent" : symbolColor
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
@@ -98,13 +99,16 @@ Item {
             color: Appearance.colors.colLayer2
             clip: true
 
+            readonly property real textureScale: Math.max(2, Screen.devicePixelRatio || 1)
             layer.enabled: true
             layer.smooth: true
+            layer.textureSize: Qt.size(Math.max(1, Math.ceil(card.width * card.textureScale)),
+                                       Math.max(1, Math.ceil(card.height * card.textureScale)))
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
-                    width: card.width
-                    height: card.height
-                    radius: card.radius
+                    width: Math.max(1, Math.ceil(card.width * card.textureScale))
+                    height: Math.max(1, Math.ceil(card.height * card.textureScale))
+                    radius: card.radius * card.textureScale
                     antialiasing: true
                 }
             }
