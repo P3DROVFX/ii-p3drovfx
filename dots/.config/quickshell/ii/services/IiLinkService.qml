@@ -6424,6 +6424,10 @@ Singleton {
                 root.peers = root.peers.concat([{ id: String(ev.dev.id), name: String(ev.dev.name ?? ""), model: String(ev.dev.model ?? ""), pairedAt: Date.now(), lastSeen: Date.now() }]);
             break;
         case "connected": {
+            // A phone that reconnects before its old socket times out replaces it without
+            // a `disconnected` event; drop any stale quiet state before pushing topics.
+            delete root._quietDevs[ev.dev];
+            delete root._held[ev.dev];
             // hello first; assigning `connections` then makes the topics live, which
             // sends them to the first phone.
             const wasLive = root.anyConnected;
