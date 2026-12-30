@@ -421,12 +421,37 @@ PanelWindow {
     readonly property bool videoInShell: wallpaperIsVideo && Wallpapers.videoRenderedByShell
         && !(!Appearance.m3colors.darkmode && useSeparateLightModeWallpaper && lightModeWallpaperPath !== "")
     readonly property bool videoEffectsDisabled: (wallpaperIsVideo && !videoInShell) || Config.options.background.useWallpaperEngine
+    // A picked video lands in the config at once, its poster frame only when switchwall.sh has
+    // extracted it: until then thumbnailPath is the last video's. The picture on screen is
+    // held over that gap, or the change played to the wrong poster and then jumped.
+    readonly property bool videoPosterPending: {
+        if (!bgRoot.videoInShell || bgRoot.heldWallpaperPath === "")
+            return false;
+        const video = String(Config.options.background.wallpaperPath ?? "");
+        const name = video.slice(video.lastIndexOf("/") + 1);
+        const thumb = String(Config.options.background.thumbnailPath ?? "");
+        const poster = thumb.slice(thumb.lastIndexOf("/") + 1);
+        return poster !== name + ".jpg" && !poster.startsWith(name + "@") && bgRoot.posterGivenUpFor !== video;
+    }
+    property string heldWallpaperPath: ""
+    property string posterGivenUpFor: ""
+    function holdWallpaperPath() {
+        bgRoot.heldWallpaperPath = bgRoot.wallpaperPath;
+    }
+    Timer {
+        // No poster is coming (ffmpeg failed, a thumbnail named by something else).
+        interval: 4000
+        running: bgRoot.videoPosterPending
+        onTriggered: bgRoot.posterGivenUpFor = String(Config.options.background.wallpaperPath ?? "")
+    }
     property string wallpaperPath: {
         if (bgRoot.ownWallpaperPath !== "")
             return bgRoot.ownWallpaperPath;
         if (!Appearance.m3colors.darkmode && useSeparateLightModeWallpaper && lightModeWallpaperPath !== "") {
             return lightModeWallpaperPath;
         }
+        if (bgRoot.videoPosterPending)
+            return bgRoot.heldWallpaperPath;
         if (wallpaperIsVideo) {
             const thumb = Config.options && Config.options.background && Config.options.background.thumbnailPath ? Config.options.background.thumbnailPath : "";
             if (thumb !== "") return thumb;
@@ -555,7 +580,11 @@ PanelWindow {
         Qt.callLater(bgRoot.updateZoomScale);
     }
 
-    onWallpaperPathChanged: wallpaperGeometryChanged()
+    onWallpaperPathChanged: {
+        // Later: the binding that is changing right now reads it.
+        Qt.callLater(bgRoot.holdWallpaperPath);
+        wallpaperGeometryChanged();
+    }
     readonly property int wallpaperRevision: WallpaperLayout.revisionOf(bgRoot.wallpaperPath)
     onWallpaperRevisionChanged: wallpaperGeometryChanged()
     onPreferredWallpaperScaleChanged: bgRoot.recalcWallpaperScale()
@@ -761,6 +790,7 @@ PanelWindow {
     }
 
     Component.onCompleted: {
+        bgRoot.heldWallpaperPath = bgRoot.wallpaperPath;
         GlobalStates.registerOverviewBackgroundController(bgRoot.screen ? bgRoot.screen.name : "", overviewController);
         DepthEffect.registerPlane(bgRoot.screen ? bgRoot.screen.name : "", wallpaperImage);
         bgRoot.publishFramingGeometry();
@@ -826,6 +856,7 @@ PanelWindow {
             lockscreenWallpaperPath: bgRoot.lockscreenWallpaperPath
             useSeparateLockscreenWallpaper: bgRoot.useSeparateLockscreenWallpaper
             wallpaperIsVideo: bgRoot.wallpaperIsVideo && !bgRoot.videoInShell
+            shellVideoPosterPending: bgRoot.videoPosterPending
             shellVideoPath: bgRoot.videoInShell ? (Config.options.background.wallpaperPath ?? "") : ""
             wallpaperSafetyTriggered: bgRoot.wallpaperSafetyTriggered
             preferredWallpaperScale: bgRoot.preferredWallpaperScale

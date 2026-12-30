@@ -5751,7 +5751,7 @@ Singleton {
                 // parallax and the overview zoom apply to it).
                 property string videoBackend: "mpvpaper"
                 // Shell backend only: also pause while any window is open on the
-                // active workspace. Fullscreen/maximized windows always pause it.
+                // active workspace. Fullscreen windows always pause it.
                 property bool videoPauseWhenWindowsOpen: false
                 // Shell backend only: freeze the frame while the lock screen is up.
                 property bool videoPauseOnLock: true

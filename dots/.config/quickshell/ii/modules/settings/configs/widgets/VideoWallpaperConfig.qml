@@ -55,7 +55,7 @@ Item {
                     subPageRoot.background.videoPauseWhenWindowsOpen = checked;
                 }
                 StyledToolTip {
-                    text: Translation.tr("Freeze the video while the workspace has any window. It always pauses behind maximized or fullscreen windows, on the always-on display and when a separate lock screen wallpaper covers it.")
+                    text: Translation.tr("Freeze the video while the workspace has any window. It always pauses behind fullscreen windows, on the always-on display and when a separate lock screen wallpaper covers it.")
                 }
             }
 

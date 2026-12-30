@@ -14995,7 +14995,7 @@
     "The shell plays the video inside the wallpaper, so window blur, parallax, the overview zoom and the lock screen effects work with it, and no separate mpvpaper process runs.": "تشغّل الواجهة الفيديو داخل الخلفية، فتعمل معه تأثيرات تمويه النوافذ والمنظور وتكبير النظرة العامة وشاشة القفل، ولا تعمل عملية mpvpaper منفصلة.",
     "Image effects on": "تأثيرات الصورة مفعّلة",
     "Pause while windows are open": "إيقاف مؤقت أثناء فتح النوافذ",
-    "Freeze the video while the workspace has any window. It always pauses behind maximized or fullscreen windows, on the always-on display and when a separate lock screen wallpaper covers it.": "أوقف الفيديو مؤقتًا عند وجود أي نافذة في مساحة العمل. يتوقف دائمًا خلف النوافذ المكبّرة أو ملء الشاشة، وعلى الشاشة الدائمة، وعند تغطيته بخلفية شاشة قفل منفصلة.",
+    "Freeze the video while the workspace has any window. It always pauses behind fullscreen windows, on the always-on display and when a separate lock screen wallpaper covers it.": "أوقف الفيديو مؤقتًا عند وجود أي نافذة في مساحة العمل. يتوقف دائمًا خلف نوافذ ملء الشاشة، وعلى الشاشة الدائمة، وعند تغطيته بخلفية شاشة قفل منفصلة.",
     "Pause on the lock screen": "إيقاف مؤقت على شاشة القفل",
     "Freeze the video while the screen is locked. Turned off, it keeps playing behind the lock screen; with the lock blur on, \n the blur is then redrawn for every frame, which costs more GPU while the computer sits locked.": "أوقف الفيديو مؤقتًا أثناء قفل الشاشة. عند إيقافه يستمر التشغيل خلف شاشة القفل؛ ومع تفعيل تمويه القفل، \n يُعاد رسم التمويه مع كل إطار، ما يستهلك معالج رسوميات أكثر أثناء قفل الجهاز.",
     "Play large videos at screen size": "تشغيل الفيديوهات الكبيرة بحجم الشاشة",

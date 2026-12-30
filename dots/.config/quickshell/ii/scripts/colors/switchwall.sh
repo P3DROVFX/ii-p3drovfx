@@ -266,7 +266,7 @@ video_frame_time() {
 # The time is part of the file name, so a new choice is a new path and every
 # Image showing the old poster reloads instead of serving its cache.
 extract_video_frame() {
-    local video="$1" seconds name out
+    local video="$1" seconds name out tmp
     seconds="$(video_frame_time "$video")"
     [[ "$seconds" =~ ^[0-9]+(\.[0-9]+)?$ ]] || seconds=0
     name="$(basename "$video")"
@@ -275,12 +275,19 @@ extract_video_frame() {
     else
         out="$THUMBNAIL_DIR/$name@${seconds}s.jpg"
     fi
-    rm -f "$out"
-    ffmpeg -y -ss "$seconds" -i "$video" -frames:v 1 "$out" 2>/dev/null
+    # Moved into place whole: the shell may be reading the old poster right now.
+    tmp="$THUMBNAIL_DIR/.frame-$$.jpg"
+    rm -f "$tmp"
+    ffmpeg -y -ss "$seconds" -i "$video" -frames:v 1 "$tmp" 2>/dev/null
     # Past the end of the video ffmpeg writes nothing: use the first frame.
-    if [[ ! -s "$out" && "$seconds" != "0" ]]; then
+    if [[ ! -s "$tmp" && "$seconds" != "0" ]]; then
         out="$THUMBNAIL_DIR/$name.jpg"
-        ffmpeg -y -i "$video" -frames:v 1 "$out" 2>/dev/null
+        ffmpeg -y -i "$video" -frames:v 1 "$tmp" 2>/dev/null
+    fi
+    if [[ -s "$tmp" ]]; then
+        mv -f "$tmp" "$out"
+    else
+        rm -f "$tmp" "$out"
     fi
     echo "$out"
 }

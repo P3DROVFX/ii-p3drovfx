@@ -91,14 +91,22 @@ Item {
         || wallpaperImageRoot.framingCentering > 0.001
     readonly property var savedFraming: WallpaperLayout.savedFramingFor(wallpaperImageRoot.screenName, wallpaperImageRoot.framingKey)
 
-    // A maximized or fullscreen window hides the plane: freeze the frame
-    // there instead of decoding video nobody sees.
+    // The poster on the plane is still another video's (BackgroundRoot.videoPosterPending).
+    property bool shellVideoPosterPending: false
+    // The video comes in over its own poster, once the change of wallpaper has played to it:
+    // shown as soon as it had a frame, its fade covered whatever transition was chosen.
+    readonly property bool shellVideoRevealed: wallpaperPath === ""
+        || (!shellVideoPosterPending && committedWallpaperSource === stableWallpaperSource && !wallpaper.transitioning)
+
+    // A fullscreen window hides the plane: freeze the frame there instead of
+    // decoding video nobody sees. Not a maximized one (fullscreen 1): the wallpaper
+    // shows through it and around it.
     readonly property bool shellVideoCovered: {
         const name = screen?.name ?? "";
         if (HyprlandData.monitorHasFullscreenWindow(name))
             return true;
         const workspaceId = HyprlandData.monitors.find(m => m?.name === name)?.activeWorkspace?.id;
-        return HyprlandData.windowList.some(w => w?.workspace?.id === workspaceId && (w.fullscreen ?? 0) > 0);
+        return HyprlandData.windowList.some(w => w?.workspace?.id === workspaceId && (w.fullscreen ?? 0) >= 2);
     }
     // The overview designs and the lock blur sit on layers (shadow, mask, color
     // adjustment, blur) that a still wallpaper renders once and caches. A playing
@@ -1227,7 +1235,7 @@ Item {
                             anchors.fill: parent
                             active: wallpaperImageRoot.shellVideoPath !== "" && !wallpaperSafetyTriggered
                             visible: active && opacity > 0
-                            opacity: active && (item?.hasVideo ?? false) ? 1 : 0
+                            opacity: active && (item?.hasVideo ?? false) && wallpaperImageRoot.shellVideoRevealed ? 1 : 0
                             Behavior on opacity {
                                 NumberAnimation {
                                     duration: Math.round(400 * Appearance.animMultiplier)
@@ -1239,7 +1247,9 @@ Item {
                                 item.source = Qt.binding(() => wallpaperImageRoot.shellVideoPath);
                                 item.playbackPath = Qt.binding(() => Config.options.background.videoPlaybackSource === wallpaperImageRoot.shellVideoPath
                                     ? (Config.options.background.videoPlaybackPath ?? "") : "");
-                                item.playing = Qt.binding(() => wallpaperImageRoot.shellVideoPlaying);
+                                // Held on its first frame until it is revealed, so it starts from the poster.
+                                item.playing = Qt.binding(() => wallpaperImageRoot.shellVideoPlaying
+                                    && (wallpaperImageRoot.shellVideoRevealed || !item.hasVideo));
                             }
                         }
                     }
