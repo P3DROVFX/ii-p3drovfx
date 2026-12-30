@@ -41,10 +41,20 @@ HyprSubPage {
         symbol: "arrow_selector_tool"
         title: page.currentTheme?.title ?? HyprlandEnv.cursorTheme
         subtitle: Translation.tr("Cursor theme")
-        actions: HyprPill {
-            materialIcon: "palette"
-            mainText: Translation.tr("Change theme")
-            onClicked: HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorThemePage.qml"))
+        actions: RowLayout {
+            spacing: 8
+
+            HyprPill {
+                materialIcon: "storefront"
+                mainText: Translation.tr("Store")
+                onClicked: HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorStorePage.qml"))
+            }
+
+            HyprPill {
+                materialIcon: "palette"
+                mainText: Translation.tr("Change theme")
+                onClicked: HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorThemePage.qml"))
+            }
         }
 
         Rectangle {
