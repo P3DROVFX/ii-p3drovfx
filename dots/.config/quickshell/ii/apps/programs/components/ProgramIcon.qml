@@ -26,7 +26,7 @@ Item {
         id: image
         anchors.fill: parent
         visible: !root.missing
-        asynchronous: true
+        asynchronous: !source.toString().startsWith("image://")
         source: root.source
     }
 

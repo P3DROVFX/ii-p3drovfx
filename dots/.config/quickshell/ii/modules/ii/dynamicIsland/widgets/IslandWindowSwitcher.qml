@@ -293,7 +293,7 @@ Item {
                         width: Math.round(Math.min(96, parent.height * 0.45))
                         height: width
                         sourceSize: Qt.size(width, height)
-                        asynchronous: true
+                        asynchronous: false
                     }
 
                     // Neighbours sink back into the island.

@@ -458,7 +458,7 @@ Item {
                                             delegate: Image {
                                                 required property var modelData
                                                 sourceSize: Qt.size(16, 16)
-                                                asynchronous: true
+                                                asynchronous: false
                                                 cache: true
                                                 source: {
                                                     const _ = TaskbarApps.iconThemeRevision;

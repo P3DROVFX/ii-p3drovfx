@@ -50,7 +50,7 @@ Row {
                 return Quickshell.iconPath(AppSearch.guessIcon(line.shownAppClass), "image-missing");
             }
             sourceSize: Qt.size(18, 18)
-            asynchronous: true
+            asynchronous: false
         }
         StyledText {
             anchors.verticalCenter: parent.verticalCenter

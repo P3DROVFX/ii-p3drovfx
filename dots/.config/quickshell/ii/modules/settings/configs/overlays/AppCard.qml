@@ -123,7 +123,7 @@ Rectangle {
                             source: root.customLogoSource.toString().length > 0 ? root.customLogoSource : root.customLogoFallback
                             sourceSize: Qt.size(96, 96)
                             fillMode: Image.PreserveAspectFit
-                            asynchronous: true
+                            asynchronous: !source.toString().startsWith("image://")
                             cache: false
                             smooth: true
                             mipmap: true

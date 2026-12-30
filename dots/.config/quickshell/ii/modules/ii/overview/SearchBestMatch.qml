@@ -193,7 +193,6 @@ RippleButton {
                         sourceSize.height: 88
                         source: root.entry?.iconType === LauncherSearchResult.IconType.Image ? bestMatchImageFrame.iconSource : ""
                         fillMode: bestMatchImageFrame.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
-                        asynchronous: true
                         cache: !bestMatchImageFrame.isShellLogoImage
                         layer.enabled: bestMatchImageFrame.isShellMonoLogo && root.isSelected
                         layer.effect: ColorOverlay {

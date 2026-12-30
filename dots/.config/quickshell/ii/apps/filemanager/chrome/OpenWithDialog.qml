@@ -590,7 +590,7 @@ Item {
                                     source: appRow.iconSrc
                                     sourceSize: Qt.size(48, 48)
                                     fillMode: Image.PreserveAspectFit
-                                    asynchronous: true
+                                    asynchronous: !source.toString().startsWith("image://")
                                     smooth: true
                                 }
 

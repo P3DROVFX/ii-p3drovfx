@@ -86,7 +86,7 @@ Item {
             width: Math.min(48, parent.height * 0.5)
             height: width
             sourceSize: Qt.size(width, height)
-            asynchronous: true
+            asynchronous: false
         }
     }
 
@@ -99,7 +99,7 @@ Item {
         height: width
         source: card.iconPath
         sourceSize: Qt.size(width, height)
-        asynchronous: true
+        asynchronous: false
     }
 
     RowLayout {
@@ -122,7 +122,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             source: card.iconPath
             sourceSize: Qt.size(18, 18)
-            asynchronous: true
+            asynchronous: false
         }
 
         StyledText {

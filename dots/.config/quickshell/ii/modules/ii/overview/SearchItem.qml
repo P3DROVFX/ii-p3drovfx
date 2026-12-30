@@ -707,7 +707,9 @@ RippleButton {
                                     source: Quickshell.iconPath(root.iconName, "image-missing")
                                     implicitSize: 28
                                     smooth: true
-                                    asynchronous: true
+                                    // Keep image://icon/ on the GUI thread under stock Quickshell
+                                    // (avoids QQuickPixmapReader racing KDE KIconLoader).
+                                    asynchronous: false
                                 }
                             }
                         }
@@ -727,11 +729,9 @@ RippleButton {
                                         anchors.centerIn: parent
                                         implicitSize: Math.round(parent.width * 0.84)
                                         smooth: true
-                                        // Rasterizing an app icon (usually an SVG) on the
-                                        // UI thread cost about a millisecond per row every
-                                        // time typing brought a new app into view. An icon
-                                        // already in the pixmap cache still shows at once.
-                                        asynchronous: true
+                                        // Keep image://icon/ on the GUI thread under stock Quickshell
+                                        // (avoids QQuickPixmapReader racing KDE KIconLoader).
+                                        asynchronous: false
                                     }
                                 }
                             }
@@ -782,7 +782,6 @@ RippleButton {
                                         sourceSize.height: 64
                                         source: root.iconName
                                         fillMode: iconContainer.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
-                                        asynchronous: true
                                         cache: !iconContainer.isShellLogoImage
                                         // Monochrome shell logos are tinted to the light glyph tone; when the
                                         // selected Cookie badge turns colPrimary, invert them to colOnPrimary
