@@ -7691,6 +7691,7 @@ Singleton {
                     property bool writeM3u: false
                     property bool embedMetadata: true
                     property bool embedCoverArt: true
+                    property bool embedLyrics: true
                 }
             }
 

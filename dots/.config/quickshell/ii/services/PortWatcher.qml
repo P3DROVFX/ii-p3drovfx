@@ -40,26 +40,42 @@ Singleton {
     readonly property int refreshInterval: Math.max(2000, root._cfg?.refreshInterval ?? 5000)
 
     // ── Open Wi-Fi warning ───────────────────────────────────────────────────
-    /** Name of the connected Wi-Fi network if it has no password and the warning is on. */
+    // The standalone settings app has its own copy of this singleton and must not warn twice.
+    readonly property bool _inShell: Quickshell.env("II_SETTINGS_APP") !== "1"
+
+    /** SSID of the connected Wi-Fi network if it has no password and the warning is on. */
     readonly property string openWifiName: {
-        if (!root.enabled || !(root._cfg?.warnOnOpenWifi ?? false) || Network.wifiStatus !== "connected")
+        // wifiConnected also covers "limited", which is what captive portals report.
+        if (!root._inShell || !root.enabled || !(root._cfg?.warnOnOpenWifi ?? false) || !Network.wifiConnected)
             return "";
         const network = Network.active;
         if (!network)
             return "";
         const open = network.backend
-            ? network.securityType === QNet.WifiSecurityType.Open
+            ? !NetworkState.isSecure(network.securityType)
             : network.security.length === 0;
-        return open ? Network.networkName : "";
+        return open ? network.ssid : "";
     }
-    property var _warnedNetworks: ({})
+    // No prototype, so an SSID such as "constructor" is not treated as already warned.
+    property var _warnedNetworks: Object.create(null)
+    property bool _openWifiWarningPending: false
 
-    /** Creates the singleton at shell start, so the warning works without the bar widget. */
+    /** Creates the singleton, so the warning works without the bar widget. */
     function load(): void {
-        openWifiTimer.restart();
+        root._scheduleOpenWifiWarning();
     }
 
+    function _scheduleOpenWifiWarning(): void {
+        root._openWifiWarningPending = false;
+        if (root.openWifiName.length > 0)
+            openWifiTimer.restart();
+        else
+            openWifiTimer.stop();
+    }
+
+    // Called once a scan has finished, so the listed ports are current.
     function _warnOpenWifi(): void {
+        root._openWifiWarningPending = false;
         const name = root.openWifiName;
         if (name.length === 0 || root._warnedNetworks[name])
             return;
@@ -67,25 +83,31 @@ Singleton {
 
         // Network names and process names come from outside: no markup, no shell.
         const clean = text => String(text).replace(/[<>&]/g, "");
-        const exposed = root.ports.filter(entry => entry.exposed && entry.owned);
+        const exposed = root.available ? root.ports.filter(entry => entry.exposed && entry.owned) : [];
         let body = Translation.tr("%1 has no password.").arg(clean(name));
         if (exposed.length > 0) {
             const list = exposed.slice(0, 5).map(entry => clean(entry.process) + " :" + String(entry.port)).join(", ");
             body += "\n" + Translation.tr("Ports open to this network: %1").arg(list);
         }
+        // "--" keeps an SSID that starts with "-" from being read as an option.
         Quickshell.execDetached(["notify-send", "-u", "critical", "-a", "Port Watcher", "-i", "security",
-            Translation.tr("Open Wi-Fi network"), body]);
+            "--", Translation.tr("Open Wi-Fi network"), body]);
     }
 
-    // Lets the connection settle and the first port scan finish.
+    // Lets the connection settle, then rescans before warning.
     Timer {
         id: openWifiTimer
         interval: 4000
         repeat: false
-        onTriggered: root._warnOpenWifi()
+        onTriggered: {
+            if (root.openWifiName.length === 0 || root._warnedNetworks[root.openWifiName])
+                return;
+            root._openWifiWarningPending = true;
+            root.refresh();
+        }
     }
 
-    onOpenWifiNameChanged: openWifiTimer.restart()
+    onOpenWifiNameChanged: root._scheduleOpenWifiWarning()
 
     // ── Filtering ────────────────────────────────────────────────────────────
     function _parseSpec(text: string): var {
@@ -362,6 +384,8 @@ Singleton {
                 root.errorMessage = Translation.tr("Port scan returned invalid data.");
                 console.error("[PortWatcher] Invalid scan payload:", error);
             }
+            if (root._openWifiWarningPending)
+                root._warnOpenWifi();
         }
     }
 
