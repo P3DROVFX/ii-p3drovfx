@@ -36,7 +36,7 @@ ExpressiveCardWidget {
 
     StyledRectangularShadow {
         target: neuralCard
-        visible: Config.options.background.widgets.enableShadows ?? true
+        visible: (Config.options.background.widgets.enableShadows ?? true) && neuralCard.colSurface.a >= 0.99
         opacity: neuralCard.colSurface.a
     }
 

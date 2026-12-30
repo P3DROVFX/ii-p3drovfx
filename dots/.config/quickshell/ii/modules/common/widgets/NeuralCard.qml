@@ -32,6 +32,10 @@ NeuralGroup {
     // Room beside the card before an ancestor clips it.
     property alias paintMargin: artwork.margin
     property alias sideFade: artwork.sideFade
+    // Outer silhouette diffusion. Keep full soft corner diffusion on opaque
+    // cards, and hold a clean rounded-rectangle alpha edge on translucent cards
+    // so compositor blur / ignore_alpha does not carve a wavy cutoff.
+    property real edgeDiffusion: colSurface.a < 0.99 ? 0 : 1
     // Edge anchors (x1, y1, x2, y2) for the tighter and more diffuse light.
     property alias lights: artwork.lights
     property color colSurface: defaultSurface
@@ -155,6 +159,7 @@ NeuralGroup {
     NeuralSurface {
         id: artwork
         radius: neuralCard.radius
+        diffusion: neuralCard.edgeDiffusion
         // The shader mixes opaque RGB. Apply the surface alpha to the paint
         // alone so a translucent card keeps its content at full contrast.
         opacity: neuralCard.colSurface.a

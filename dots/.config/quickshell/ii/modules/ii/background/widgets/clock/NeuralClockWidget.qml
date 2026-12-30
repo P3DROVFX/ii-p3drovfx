@@ -84,7 +84,7 @@ AbstractBackgroundWidget {
 
         StyledRectangularShadow {
             target: card
-            visible: Config.options.background.widgets.enableShadows
+            visible: Config.options.background.widgets.enableShadows && card.colSurface.a >= 0.99
             opacity: card.colSurface.a
         }
 
