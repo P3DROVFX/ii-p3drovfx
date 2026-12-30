@@ -16,7 +16,7 @@ FrameAnimation {
     readonly property real longestStep: 50
     property real spent: 0
     /** 0 to 1, linear in time. */
-    readonly property real fraction: root.duration > 0 ? Math.min(1, root.spent / root.duration) : 1
+    readonly property real fraction: root.reached()
 
     signal finished()
 
@@ -34,18 +34,25 @@ FrameAnimation {
         root.finished();
     }
 
+    function reached(): real {
+        return root.duration > 0 ? Math.min(1, root.spent / root.duration) : 1;
+    }
+
     /** `fraction` through a cubic bezier (x1, y1, x2, y2), the curves of Appearance. */
     function eased(curve: var): real {
+        // Not the property: in onSpentChanged it still holds the frame before, and the last frame
+        // left the blur a hair short of 0 for good, which kept the depth cutout hidden.
+        const fraction = root.reached();
         const at = (a, b, t) => ((1 - t) * (1 - t) * a + (1 - t) * t * b) * 3 * t + t * t * t;
         let low = 0;
         let high = 1;
         for (let i = 0; i < 20; i++) {
             const mid = (low + high) / 2;
-            if (at(curve[0], curve[2], mid) < root.fraction)
+            if (at(curve[0], curve[2], mid) < fraction)
                 low = mid;
             else
                 high = mid;
         }
-        return root.fraction >= 1 ? 1 : at(curve[1], curve[3], (low + high) / 2);
+        return fraction >= 1 ? 1 : at(curve[1], curve[3], (low + high) / 2);
     }
 }
