@@ -72,7 +72,7 @@ Scope {
             opacity: active ? 1 : 0
             Behavior on opacity {
                 enabled: !root.animateLockEdges
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
             }
             sourceComponent: root.lockSurface
 
@@ -102,9 +102,16 @@ Scope {
 
     // True between `lock sleep` (hypridle before_sleep_cmd) and wake/unlock
     property bool sleepShade: false
+    property bool deferredWake: false
     function clearSleepShade(reason: string): void {
         if (!root.sleepShade)
             return;
+        // A wake/focus event is not a compositor acknowledgement of the session lock.
+        if (reason !== "unlock" && !Config.options.lock.useHyprlock && !lock.secure) {
+            root.deferredWake = true;
+            return;
+        }
+        root.deferredWake = false;
         console.info(`[Lock] sleep shade lowered: ${reason}`);
         root.sleepShade = false;
     }
@@ -267,8 +274,11 @@ Scope {
         // `secure` rather than `locked`: true only once the compositor confirms every screen is
         // covered, false on unlock and when the compositor ends the lock itself.
         onSecureChanged: {
-            if (lock.secure)
+            if (lock.secure) {
+                if (root.deferredWake)
+                    root.clearSleepShade("confirmed compositor lock");
                 Qt.callLater(root.commitLock);
+            }
             lockedHintProc.exec(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetLockedHint", "b", lock.secure ? "true" : "false"]);
         }
     }
@@ -309,6 +319,7 @@ Scope {
     // the shade covers the wallpaper.
     property bool sleepLockPending: false
     function lockForSleep() {
+        root.deferredWake = false;
         console.info("[Lock] sleep shade raised");
         root.sleepShade = true;
         // Latches the inhibit, so the deferred lock won't re-arm the reader
