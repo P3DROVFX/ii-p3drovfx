@@ -191,8 +191,15 @@ Item {
     // The copy reproduces the plane and the bar overlay above it, nothing more.
     // Not while the lock's blur and the unlock ripple are leaving either: restoring the
     // workspace slides the plane mid-ripple, and the copy, sharp, covered both.
+    // Also not when the widgets layer needs compositor blur or Liquid Glass behind
+    // translucent widgets / glass app groups: painting the opaque wallpaper copy into
+    // this surface turns its entire alpha channel solid, stripping blur & glass mid-slide.
+    // Keep `plainPlaneSlide` separate from `copyAllowed` so the cutout stays visible
+    // (widgets remain behind the subject) during normal parallax even without the copy.
     readonly property bool lockTreatmentLeaving: root.plane?.lockTreatmentLeaving ?? false
-    readonly property bool copyAllowed: !root.lockTreatmentLeaving
+    readonly property bool surfaceNeedsCompositorBackdrop: Appearance.backgroundWidgetsTranslucent
+        || Appearance.desktopGlassScreens[root.screenName] === true
+    readonly property bool plainPlaneSlide: !root.lockTreatmentLeaving
         && root.editProgress <= 0.001
         && root.overviewProgress <= 0.001
         && !GlobalStates.lockLookFor(root.screenName)
@@ -200,8 +207,9 @@ Item {
         && root.aodProgress <= 0.001
         && root.windowBlurProgress <= 0.001
         && Math.abs(root.containerScale - 1) < 0.0001
+    readonly property bool copyAllowed: root.plainPlaneSlide && !root.surfaceNeedsCompositorBackdrop
     readonly property bool copyActive: root.planeMoving && root.copyAllowed && root.present
-    property real motionFade: (root.planeMoving || root.lockTreatmentLeaving) && !root.copyAllowed ? 1 : 0
+    property real motionFade: (root.planeMoving || root.lockTreatmentLeaving) && !root.plainPlaneSlide ? 1 : 0
     Behavior on motionFade {
         NumberAnimation {
             duration: root.planeMoving ? Math.round(70 * Appearance.animMultiplier) : Math.round(220 * Appearance.animMultiplier)
