@@ -289,6 +289,118 @@ class CursorStudioTests(unittest.TestCase):
         rc = cs.main(["remove", "Adwaita", "--icons-dir", "/usr/share/icons"])
         self.assertEqual(rc, 1)
 
+    def test_auto_detect_two_cursor_zip_vs_full_pack_zip(self) -> None:
+        p1 = self._make_arrow_png(self.tmp / "img1.png")
+        p2 = self._make_arrow_png(self.tmp / "img2.png")
+        two_zip = self.tmp / "pair.zip"
+        with zipfile.ZipFile(two_zip, "w") as zf:
+            zf.write(p1, "img1.png")
+            zf.write(p2, "img2.png")
+        res_two = cs._inspect_resolved_paths([str(two_zip)])
+        self.assertEqual(res_two["detectedMode"], "two")
+        self.assertEqual({it["role"] for it in res_two["items"]}, {"default", "pointer"})
+
+        p3 = self._make_arrow_png(self.tmp / "wait.png")
+        full_zip = self.tmp / "full.zip"
+        with zipfile.ZipFile(full_zip, "w") as zf:
+            zf.write(p1, "normal.png")
+            zf.write(p2, "link.png")
+            zf.write(p3, "wait.png")
+        res_full = cs._inspect_resolved_paths([str(full_zip)])
+        self.assertEqual(res_full["detectedMode"], "pack")
+        self.assertEqual({it["role"] for it in res_full["items"]}, {"default", "pointer", "wait"})
+
+    def test_export_and_reimport_portable_cursor_pack(self) -> None:
+        n = self._make_arrow_png(self.tmp / "norm.png")
+        h = self._make_arrow_png(self.tmp / "hand.png")
+        w = self._make_arrow_png(self.tmp / "busy.png")
+        pack_zip = self.tmp / "MySharedPack.zip"
+        out = cs.export_cursor_pack({
+            "name": "MySharedPack",
+            "title": "My Shared Pack",
+            "author": "Tanishk",
+            "comment": "Test shared pack",
+            "inherits": "Adwaita",
+            "scaling": "nearest",
+            "shadow": True,
+            "items": [
+                {"role": "default", "path": str(n), "hotspotX": 0.1, "hotspotY": 0.2, "keepHotspot": False},
+                {"role": "pointer", "path": str(h), "hotspotX": 0.3, "hotspotY": 0.05, "keepHotspot": False},
+                {"role": "wait", "path": str(w), "hotspotX": 0.5, "hotspotY": 0.5, "keepHotspot": False},
+            ],
+        }, pack_zip)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["kind"], "pack")
+        with zipfile.ZipFile(pack_zip, "r") as zf:
+            manifest = json.loads(zf.read("cursor-pack.json").decode("utf-8"))
+            self.assertNotIn(str(self.tmp), json.dumps(manifest))
+            self.assertEqual(manifest["author"], "Tanishk")
+        reimported = cs._inspect_resolved_paths([str(pack_zip)])
+        self.assertEqual(reimported["sourceKind"], "cursor-pack")
+        self.assertEqual(reimported["detectedMode"], "pack")
+        self.assertEqual(reimported["packMeta"]["author"], "Tanishk")
+        self.assertEqual(reimported["packMeta"]["scaling"], "nearest")
+        self.assertTrue(reimported["packMeta"]["shadow"])
+        by_role = {it["role"]: it for it in reimported["items"]}
+        self.assertAlmostEqual(by_role["default"]["hotspotX"], 0.1, places=3)
+        self.assertAlmostEqual(by_role["pointer"]["hotspotY"], 0.05, places=3)
+
+    def test_linux_theme_tar_gz_detect_install_and_symlink_guard(self) -> None:
+        import tarfile
+
+        built_root = self.tmp / "built"
+        n = self._make_arrow_png(self.tmp / "n.png")
+        cs.build_from_spec({
+            "name": "ReadyTheme",
+            "formats": ["xcursor"],
+            "sizes": [32],
+            "items": [{"role": "default", "path": str(n), "keepHotspot": False, "hotspotX": 0, "hotspotY": 0}],
+        }, target_root=built_root)
+
+        tgz = self.tmp / "ReadyTheme.tar.gz"
+        with tarfile.open(tgz, "w:gz") as tf:
+            tf.add(built_root / "ReadyTheme", arcname="ReadyTheme")
+
+        inspected = cs._inspect_resolved_paths([str(tgz)])
+        self.assertEqual(inspected["detectedMode"], "linux-theme")
+        self.assertTrue(inspected["hasXcursor"])
+
+        install_root = self.tmp / "installed"
+        rc = cs.main(["install-theme", inspected["linuxThemeDir"], "--name", "ReadyInstalled", "--out-dir", str(install_root)])
+        self.assertEqual(rc, 0)
+        self.assertTrue((install_root / "ReadyInstalled" / "cursors" / "left_ptr").is_file())
+        self.assertTrue((install_root / "ReadyInstalled" / "cursors" / "default").is_symlink())
+
+        # Escaping symlink in tar must be rejected.
+        evil_tar = self.tmp / "evil.tar.gz"
+        with tarfile.open(evil_tar, "w:gz") as tf:
+            info = tarfile.TarInfo("bad/link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "../../../../etc/passwd"
+            tf.addfile(info)
+        with self.assertRaises(ValueError):
+            cs.safe_extract_tar(evil_tar, self.tmp / "evil_out")
+
+    def test_url_normalization_and_ssrf_guard(self) -> None:
+        self.assertEqual(
+            cs.normalize_cursor_url("https://github.com/user/repo/blob/main/pack.zip"),
+            "https://raw.githubusercontent.com/user/repo/main/pack.zip",
+        )
+        self.assertEqual(
+            cs.normalize_cursor_url("https://github.com/user/repo"),
+            "https://github.com/user/repo/archive/HEAD.zip",
+        )
+        for bad in (
+            "file:///etc/passwd",
+            "ftp://example.com/a.zip",
+            "http://localhost/a.zip",
+            "http://127.0.0.1/a.zip",
+            "http://192.168.1.10/a.zip",
+            "http://169.254.169.254/latest/meta-data/",
+        ):
+            with self.assertRaises(ValueError, msg=f"should block {bad}"):
+                cs._validate_public_url(bad)
+
 
 if __name__ == "__main__":
     unittest.main()

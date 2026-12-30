@@ -306,24 +306,24 @@
     }
   ],
   "filenamePatterns": [
-    { "pattern": "(^|[_\\-\\s])(appstart|app_?starting|working|work|half.?busy|background)", "role": "progress" },
+    { "pattern": "(^|[_\\-\\s])(appstart|app_?starting|working|half.?busy|background|work($|[_\\-\\s\\d]))", "role": "progress" },
     { "pattern": "(^|[_\\-\\s])(wait|busy|loading|hourglass|spinner|watch)", "role": "wait" },
     { "pattern": "(^|[_\\-\\s])(help|question|what)", "role": "help" },
     { "pattern": "(^|[_\\-\\s])(link|hand2?|pointing|pointer.?hand|select.?link)", "role": "pointer" },
     { "pattern": "(^|[_\\-\\s])(text|ibeam|beam|caret)", "role": "text" },
     { "pattern": "(^|[_\\-\\s])(cross|precision|target)", "role": "crosshair" },
-    { "pattern": "(^|[_\\-\\s])(pen|pencil|handwrit|nwpen|draw)", "role": "pencil" },
-    { "pattern": "(^|[_\\-\\s])(unavail|no|not.?allow|forbidden|block|stop|disable|nodrop)", "role": "not-allowed" },
+    { "pattern": "(^|[_\\-\\s])(pencil|handwrit|nwpen|pen($|[_\\-\\s\\d])|draw($|[_\\-\\s\\d]))", "role": "pencil" },
+    { "pattern": "(^|[_\\-\\s])(unavail|not.?allow|forbidden|block|stop|disable|nodrop|no($|[_\\-\\s\\d]))", "role": "not-allowed" },
     { "pattern": "(^|[_\\-\\s])(nwse|diag1|dgn1|fdiag)", "role": "nwse-resize" },
     { "pattern": "(^|[_\\-\\s])(nesw|diag2|dgn2|bdiag)", "role": "nesw-resize" },
-    { "pattern": "(^|[_\\-\\s])(ns|vert|vertical|size.?ns|up.?down|sizens)", "role": "ns-resize" },
-    { "pattern": "(^|[_\\-\\s])(we|ew|horiz|horizontal|size.?we|left.?right|sizewe)", "role": "ew-resize" },
-    { "pattern": "(^|[_\\-\\s])(move|all|size.?all|fleur|four.?way|sizeall)", "role": "move" },
-    { "pattern": "(^|[_\\-\\s])(alt|up.?arrow|uparrow|alternate)", "role": "up-arrow" },
-    { "pattern": "(^|[_\\-\\s])(pin|loc|location)", "role": "pin" },
+    { "pattern": "(^|[_\\-\\s])(vert|vertical|size.?ns|up.?down|sizens|ns($|[_\\-\\s\\d]))", "role": "ns-resize" },
+    { "pattern": "(^|[_\\-\\s])(horiz|horizontal|size.?we|left.?right|sizewe|(we|ew)($|[_\\-\\s\\d]))", "role": "ew-resize" },
+    { "pattern": "(^|[_\\-\\s])(move|size.?all|fleur|four.?way|sizeall|all($|[_\\-\\s\\d]))", "role": "move" },
+    { "pattern": "(^|[_\\-\\s])(up.?arrow|uparrow|alternate|alt($|[_\\-\\s\\d]))", "role": "up-arrow" },
+    { "pattern": "(^|[_\\-\\s])(location|loc($|[_\\-\\s\\d])|pin($|[_\\-\\s\\d]))", "role": "pin" },
     { "pattern": "(^|[_\\-\\s])(person|user|people)", "role": "person" },
     { "pattern": "(^|[_\\-\\s])(grabbing|closed.?hand)", "role": "grabbing" },
     { "pattern": "(^|[_\\-\\s])(grab|open.?hand)", "role": "grab" },
-    { "pattern": "(^|[_\\-\\s])(normal|arrow|default|left.?ptr|pointer|select|main)", "role": "default" }
+    { "pattern": "(^|[_\\-\\s])(normal|arrow|default|left.?ptr|pointer|select|main)($|[_\\-\\s\\d])", "role": "default" }
   ]
 }

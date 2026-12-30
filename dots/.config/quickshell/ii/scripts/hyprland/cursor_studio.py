@@ -20,17 +20,22 @@ import argparse
 from collections import deque
 from dataclasses import dataclass
 import io
+import ipaddress
 import json
 import math
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+from urllib.parse import unquote, urlparse
+import urllib.request
 import zipfile
 
 try:
@@ -53,6 +58,9 @@ ALIASES_FILE = SCRIPT_DIR / "cursor_aliases.json"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".svg"}
 WIN_EXTS = {".cur", ".ani"}
 SUPPORTED_EXTS = IMAGE_EXTS | WIN_EXTS
+ARCHIVE_EXTS = {".zip", ".tar", ".tgz", ".gz", ".xz", ".bz2"}
+PACK_MANIFEST_NAME = "cursor-pack.json"
+PACK_FORMAT_ID = "ii-cursor-pack"
 
 XCUR_MAGIC = b"Xcur"
 XCUR_HEADER_SIZE = 16
@@ -61,8 +69,11 @@ XCUR_CHUNK_IMAGE = 0xFFFD0002
 XCUR_IMAGE_HEADER_SIZE = 36
 
 DEFAULT_SIZES = [16, 24, 32, 48, 64]
-MAX_ZIP_FILES = 256
+MAX_ZIP_FILES = 512
 MAX_ZIP_BYTES = 128 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+MAX_REDIRECTS = 5
+FETCH_TIMEOUT_SECONDS = 25
 MAX_CURSOR_SIDE = 1024
 THEME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,63}$")
 PREVIEW_TTL_SECONDS = 24 * 3600
@@ -912,6 +923,290 @@ def safe_extract_zip(zip_path: Path, dest: Path) -> Path:
     return dest_resolved
 
 
+def safe_extract_tar(tar_path: Path, dest: Path) -> Path:
+    """Safely extract tar/tar.gz/tar.xz/tar.bz2 archives while keeping internal symlinks."""
+    dest_resolved = dest.resolve()
+    total_bytes = 0
+    count = 0
+    symlinks: list[tuple[Path, str]] = []
+    with tarfile.open(tar_path, "r:*") as tf:
+        for member in tf.getmembers():
+            count += 1
+            if count > MAX_ZIP_FILES:
+                raise ValueError(f"Archive has too many entries ({count} > {MAX_ZIP_FILES})")
+            if member.name.startswith("/") or member.name.startswith("\\"):
+                raise ValueError(f"Unsafe archive entry path blocked: {member.name}")
+            target = (dest_resolved / member.name).resolve()
+            if dest_resolved not in target.parents and target != dest_resolved:
+                raise ValueError(f"Unsafe archive entry path blocked: {member.name}")
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.issym():
+                if os.path.isabs(member.linkname):
+                    raise ValueError(f"Absolute symlink blocked in archive: {member.name} -> {member.linkname}")
+                link_resolved = (target.parent / member.linkname).resolve()
+                if dest_resolved not in link_resolved.parents and link_resolved != dest_resolved:
+                    raise ValueError(f"Escaping symlink blocked in archive: {member.name} -> {member.linkname}")
+                symlinks.append((target, member.linkname))
+            elif member.isfile():
+                total_bytes += member.size
+                if total_bytes > MAX_ZIP_BYTES:
+                    raise ValueError("Archive exceeds maximum allowed extracted size")
+                src = tf.extractfile(member)
+                if src is None:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with src, open(target, "wb") as out:
+                    shutil.copyfileobj(src, out)
+            # Ignore device nodes, FIFOs, and hardlinks for safety.
+    for target, linkname in symlinks:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink() or target.exists():
+            target.unlink()
+        os.symlink(linkname, target)
+    return dest_resolved
+
+
+def _is_archive_path(p: Path) -> bool:
+    name = p.name.lower()
+    return (
+        name.endswith(".zip")
+        or name.endswith(".tar")
+        or name.endswith(".tar.gz")
+        or name.endswith(".tgz")
+        or name.endswith(".tar.xz")
+        or name.endswith(".txz")
+        or name.endswith(".tar.bz2")
+        or name.endswith(".tbz2")
+    )
+
+
+def _extract_archive(archive_path: Path, dest: Path) -> Path:
+    dest.mkdir(parents=True, exist_ok=True)
+    if zipfile.is_zipfile(archive_path):
+        return safe_extract_zip(archive_path, dest)
+    if tarfile.is_tarfile(archive_path):
+        return safe_extract_tar(archive_path, dest)
+    raise ValueError(f"Unsupported or corrupted archive: {archive_path.name}")
+
+
+def _validate_public_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only http:// and https:// links are allowed.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("Invalid URL: missing hostname.")
+    if host.lower() in {"localhost", "localhost.localdomain"}:
+        raise ValueError("Refusing to fetch from localhost.")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve host {host!r}: {exc}") from exc
+    if not infos:
+        raise ValueError(f"Could not resolve host {host!r}")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"Refusing to connect to non-public address ({ip}).")
+    return url.strip()
+
+
+def normalize_cursor_url(raw_url: str) -> str:
+    """Convert common GitHub web URLs to direct downloadable URLs."""
+    url = str(raw_url or "").strip()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host == "github.com":
+        parts = [p for p in parsed.path.split("/") if p]
+        # github.com/<owner>/<repo>/blob/<ref>/<path> -> raw.githubusercontent.com
+        if len(parts) >= 5 and parts[2] == "blob":
+            owner, repo, _blob, ref = parts[:4]
+            rest = "/".join(parts[4:])
+            return f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{rest}"
+        # github.com/<owner>/<repo> -> zipball of default branch
+        if len(parts) == 2:
+            owner, repo = parts[0], parts[1].removesuffix(".git")
+            return f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
+    return url
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.redirects = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.redirects += 1
+        if self.redirects > MAX_REDIRECTS:
+            raise ValueError("Too many redirects while fetching URL.")
+        _validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _guess_extension_from_magic(head: bytes, content_type: str, fallback_name: str) -> str:
+    if head.startswith(b"PK\x03\x04"):
+        return ".zip"
+    if head.startswith(b"\x1f\x8b"):
+        return ".tar.gz"
+    if head.startswith(b"\xfd7zXZ\x00"):
+        return ".tar.xz"
+    if head.startswith(b"BZh"):
+        return ".tar.bz2"
+    if head.startswith(b"RIFF") and len(head) >= 12:
+        if head[8:12] == b"ACON":
+            return ".ani"
+        if head[8:12] == b"WEBP":
+            return ".webp"
+    if head.startswith(b"\x00\x00\x02\x00"):
+        return ".cur"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"GIF87a") or head.startswith(b"GIF89a"):
+        return ".gif"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith(b"BM"):
+        return ".bmp"
+    snippet = head[:256].lstrip().lower()
+    if snippet.startswith(b"<svg") or (snippet.startswith(b"<?xml") and b"<svg" in snippet):
+        return ".svg"
+    ct = (content_type or "").lower()
+    if "zip" in ct:
+        return ".zip"
+    if "gzip" in ct:
+        return ".tar.gz"
+    if "svg" in ct:
+        return ".svg"
+    if "png" in ct:
+        return ".png"
+    if "webp" in ct:
+        return ".webp"
+    if "gif" in ct:
+        return ".gif"
+    if "jpeg" in ct:
+        return ".jpg"
+    suffix = Path(fallback_name).suffix.lower()
+    if fallback_name.lower().endswith(".tar.gz"):
+        return ".tar.gz"
+    if fallback_name.lower().endswith(".tar.xz"):
+        return ".tar.xz"
+    if suffix in SUPPORTED_EXTS or suffix in ARCHIVE_EXTS:
+        return suffix
+    return ""
+
+
+def fetch_url_to_file(raw_url: str, dest_dir: Path) -> Path:
+    url = _validate_public_url(normalize_cursor_url(raw_url))
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    req = urllib.request.Request(url, headers={"User-Agent": "ii-cursor-studio/1.0"})
+
+    with opener.open(req, timeout=FETCH_TIMEOUT_SECONDS) as resp:
+        final_url = resp.geturl() or url
+        _validate_public_url(final_url)
+        content_len = resp.headers.get("Content-Length")
+        if content_len and content_len.isdigit() and int(content_len) > MAX_DOWNLOAD_BYTES:
+            raise ValueError(f"File is too large ({int(content_len) // (1024 * 1024)} MB > {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB limit).")
+
+        cd = resp.headers.get("Content-Disposition") or ""
+        cd_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd, re.IGNORECASE)
+        url_name = Path(unquote(urlparse(final_url).path)).name
+        raw_name = unquote(cd_match.group(1)).strip() if cd_match else (url_name or "download")
+        # Strip path separators from server-supplied filenames.
+        raw_name = Path(raw_name.replace("\\", "/")).name or "download"
+
+        head = resp.read(512)
+        if not head:
+            raise ValueError("Downloaded file is empty.")
+        ext = _guess_extension_from_magic(head, resp.headers.get("Content-Type") or "", raw_name)
+        if not ext:
+            raise ValueError(f"Unsupported downloaded file type for {raw_name!r}.")
+
+        stem = raw_name
+        for known in (".tar.gz", ".tar.xz", ".tar.bz2", ".zip", ".tgz", ".txz", ".tbz2", ".cur", ".ani", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"):
+            if stem.lower().endswith(known):
+                stem = stem[: -len(known)]
+                break
+        safe_name = f"{sanitize_theme_name(stem)}{ext}"
+        out_path = dest_dir / safe_name
+
+        total = len(head)
+        with open(out_path, "wb") as out:
+            out.write(head)
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_DOWNLOAD_BYTES:
+                    out.close()
+                    out_path.unlink(missing_ok=True)
+                    raise ValueError(f"Download exceeded {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB limit.")
+                out.write(chunk)
+    return out_path
+
+
+def _find_linux_theme_dir(root: Path) -> Path | None:
+    """Detect a prebuilt Linux cursor theme directory (index.theme + cursors/ or hyprcursors/)."""
+    candidates = [root] + sorted(p for p in root.rglob("*") if p.is_dir())
+    for d in candidates:
+        if (d / "cursors").is_dir() or (d / "hyprcursors").is_dir():
+            if (d / "index.theme").is_file() or (d / "cursor.theme").is_file() or (d / "manifest.hl").is_file():
+                return d
+    return None
+
+
+def _read_theme_title(theme_dir: Path) -> str:
+    for meta in (theme_dir / "cursor.theme", theme_dir / "index.theme"):
+        if not meta.is_file():
+            continue
+        for line in _read_text_auto(meta).splitlines():
+            m = re.match(r"^\s*Name\s*=\s*(.+)$", line)
+            if m:
+                return m.group(1).strip()
+    return theme_dir.name
+
+
+def parse_cursor_pack(manifest_path: Path, aliases_data: dict) -> dict:
+    """Load and validate a portable cursor-pack.json manifest and its bundled assets."""
+    pack_root = manifest_path.parent.resolve()
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("format") not in (PACK_FORMAT_ID, None):
+        raise ValueError("Invalid cursor-pack.json format.")
+    roles_by_id = {r["id"]: r for r in aliases_data["roles"]}
+    resolved_items = []
+    for idx, entry in enumerate(data.get("items") or []):
+        if not isinstance(entry, dict):
+            continue
+        role = str(entry.get("role") or "skip")
+        if role != "skip" and role not in roles_by_id:
+            continue
+        rel = str(entry.get("asset") or "").strip().replace("\\", "/")
+        if not rel or rel.startswith("/"):
+            continue
+        asset_path = (pack_root / rel).resolve()
+        if pack_root not in asset_path.parents or not asset_path.is_file():
+            raise ValueError(f"Pack asset path escapes archive or is missing: {rel}")
+        resolved_items.append({
+            "role": role,
+            "path": asset_path,
+            "hotspotX": float(entry.get("hotspotX", 0.0)),
+            "hotspotY": float(entry.get("hotspotY", 0.0)),
+            "keepHotspot": bool(entry.get("keepHotspot", asset_path.suffix.lower() in WIN_EXTS)),
+        })
+    if not resolved_items:
+        raise ValueError("cursor-pack.json contains no usable cursor assets.")
+    return {"manifest": data, "items": resolved_items, "root": pack_root}
+
+
 # ---------------------------------------------------------------------------
 # Subcommands
 # ---------------------------------------------------------------------------
@@ -929,10 +1224,30 @@ def cmd_capabilities(_args: argparse.Namespace) -> dict:
     }
 
 
-def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], list[Path], str]:
+def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], list[Path], list[Path], list[Path], str]:
     files: list[Path] = []
     infs: list[Path] = []
+    packs: list[Path] = []
+    linux_themes: list[Path] = []
     suggested_name = "CustomCursor"
+
+    def scan_dir(root: Path) -> None:
+        theme = _find_linux_theme_dir(root)
+        if theme is not None:
+            linux_themes.append(theme)
+        for child in sorted(root.rglob("*")):
+            if not child.is_file():
+                continue
+            low = child.name.lower()
+            if low == PACK_MANIFEST_NAME:
+                packs.append(child)
+            elif child.suffix.lower() == ".inf":
+                infs.append(child)
+            elif child.suffix.lower() in SUPPORTED_EXTS:
+                # Skip preview PNGs inside an already-detected theme's hyprcursors.
+                if theme is not None and (theme in child.parents):
+                    continue
+                files.append(child)
 
     for raw in paths:
         p = Path(raw).expanduser().resolve()
@@ -940,25 +1255,20 @@ def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], li
             raise FileNotFoundError(f"Path not found: {p}")
         if p.is_dir():
             suggested_name = sanitize_theme_name(p.name)
-            for child in sorted(p.rglob("*")):
-                if not child.is_file():
-                    continue
-                if child.suffix.lower() == ".inf":
-                    infs.append(child)
-                elif child.suffix.lower() in SUPPORTED_EXTS:
-                    files.append(child)
-        elif p.suffix.lower() == ".zip":
-            suggested_name = sanitize_theme_name(p.stem)
-            sub = tmp_extract / sanitize_theme_name(p.stem)
-            sub.mkdir(parents=True, exist_ok=True)
-            safe_extract_zip(p, sub)
-            for child in sorted(sub.rglob("*")):
-                if not child.is_file():
-                    continue
-                if child.suffix.lower() == ".inf":
-                    infs.append(child)
-                elif child.suffix.lower() in SUPPORTED_EXTS:
-                    files.append(child)
+            scan_dir(p)
+        elif _is_archive_path(p):
+            stem = p.name
+            for suf in (".tar.gz", ".tar.xz", ".tar.bz2", ".zip", ".tgz", ".txz", ".tbz2", ".tar"):
+                if stem.lower().endswith(suf):
+                    stem = stem[: -len(suf)]
+                    break
+            suggested_name = sanitize_theme_name(stem)
+            sub = tmp_extract / sanitize_theme_name(stem)
+            _extract_archive(p, sub)
+            scan_dir(sub)
+        elif p.name.lower() == PACK_MANIFEST_NAME:
+            suggested_name = sanitize_theme_name(p.parent.name)
+            packs.append(p)
         elif p.suffix.lower() == ".inf":
             suggested_name = sanitize_theme_name(p.parent.name)
             infs.append(p)
@@ -979,17 +1289,103 @@ def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], li
         if f not in seen:
             seen.add(f)
             unique_files.append(f)
-    return unique_files, infs, suggested_name
+    return unique_files, infs, packs, linux_themes, suggested_name
 
 
-def cmd_inspect(args: argparse.Namespace) -> dict:
+def _inspect_resolved_paths(paths: list[str], source_url: str = "", label_hint: str = "") -> dict:
     require_pillow()
     aliases_data = load_aliases()
     # Keep extracted files under cache so preview paths and subsequent build() can read them.
     session_dir = preview_cache_dir() / f"session-{os.getpid()}-{int.from_bytes(os.urandom(3), 'big'):06x}"
     session_dir.mkdir(parents=True, exist_ok=True)
 
-    files, infs, suggested_name = _collect_inputs(args.paths, session_dir)
+    files, infs, packs, linux_themes, suggested_name = _collect_inputs(paths, session_dir)
+    if label_hint and suggested_name in ("", "CustomCursor", "download"):
+        suggested_name = sanitize_theme_name(label_hint)
+
+    # 1. Portable cursor-pack.json archive (created & shared from Cursor Studio).
+    if packs:
+        pack = parse_cursor_pack(packs[0], aliases_data)
+        manifest = pack["manifest"]
+        pack_name = sanitize_theme_name(str(manifest.get("name") or suggested_name))
+        items = []
+        for idx, entry in enumerate(pack["items"]):
+            f = entry["path"]
+            frames, fmt = load_source_frames(f, max_target_size=128)
+            f0 = frames[0]
+            preview_path = session_dir / f"preview-{idx}.png"
+            f0.image.save(preview_path, "PNG")
+            items.append({
+                "id": f"item-{idx}",
+                "name": f.name,
+                "path": str(f),
+                "format": fmt,
+                "role": entry["role"],
+                "confidence": "pack",
+                "width": f0.image.width,
+                "height": f0.image.height,
+                "frames": len(frames),
+                "delayMs": f0.delay_ms,
+                "hotspotX": round(entry["hotspotX"], 4),
+                "hotspotY": round(entry["hotspotY"], 4),
+                "keepHotspot": entry["keepHotspot"],
+                "previewPng": str(preview_path),
+            })
+        role_ids = {it["role"] for it in items if it["role"] != "skip"}
+        detected = "two" if (manifest.get("kind") == "two" or (len(items) <= 2 and role_ids <= {"default", "pointer"})) else "pack"
+        return {
+            "ok": True,
+            "suggestedName": pack_name,
+            "sourceKind": "cursor-pack",
+            "detectedMode": detected,
+            "sourceUrl": source_url,
+            "sessionDir": str(session_dir),
+            "infFound": False,
+            "packMeta": {
+                "title": str(manifest.get("title") or pack_name),
+                "author": str(manifest.get("author") or ""),
+                "comment": str(manifest.get("comment") or ""),
+                "inherits": str(manifest.get("inherits") or "Bibata-Modern-Classic"),
+                "sizes": manifest.get("sizes") or DEFAULT_SIZES,
+                "scaling": str(manifest.get("scaling") or "bilinear"),
+                "bgRemove": str(manifest.get("bgRemove") or "none"),
+                "bgTolerance": float(manifest.get("bgTolerance", 28.0)),
+                "trimAlpha": bool(manifest.get("trimAlpha", False)),
+                "paddingPct": float(manifest.get("paddingPct", 0.0)),
+                "shadow": bool(manifest.get("shadow", False)),
+                "outlineEnabled": bool(manifest.get("outlineEnabled", False)),
+                "outlineColor": str(manifest.get("outlineColor") or "#FFFFFF"),
+                "rotateDeg": int(manifest.get("rotateDeg", 0)),
+                "flipX": bool(manifest.get("flipX", False)),
+                "twoImageExtraPointerAliases": bool(manifest.get("twoImageExtraPointerAliases", True)),
+            },
+            "items": items,
+        }
+
+    # 2. Prebuilt Linux cursor theme archive (index.theme + cursors/ or hyprcursors/).
+    if linux_themes and not files:
+        theme_dir = linux_themes[0]
+        title = _read_theme_title(theme_dir)
+        theme_name = sanitize_theme_name(theme_dir.name if theme_dir.name not in ("", "work") else title)
+        has_xcur = (theme_dir / "cursors").is_dir()
+        has_hypr = (theme_dir / "hyprcursors").is_dir()
+        shape_count = len(list((theme_dir / "cursors").iterdir())) if has_xcur else 0
+        return {
+            "ok": True,
+            "suggestedName": theme_name,
+            "title": title,
+            "sourceKind": "linux-theme",
+            "detectedMode": "linux-theme",
+            "linuxThemeDir": str(theme_dir),
+            "hasXcursor": has_xcur,
+            "hasHyprcursor": has_hypr,
+            "shapeCount": shape_count,
+            "sourceUrl": source_url,
+            "sessionDir": str(session_dir),
+            "infFound": False,
+            "items": [],
+        }
+
     if not files:
         raise ValueError("No supported cursor or image files found.")
 
@@ -1034,18 +1430,69 @@ def cmd_inspect(args: argparse.Namespace) -> dict:
             "delayMs": f0.delay_ms,
             "hotspotX": round(hx_norm, 4),
             "hotspotY": round(hy_norm, 4),
+            "keepHotspot": fmt in ("cur", "ani"),
             "previewPng": str(preview_path),
         })
+
+    # Smart auto-decision: 1 or 2 files -> "two" (normal + hover/link).
+    if len(items) == 1:
+        if items[0]["role"] == "skip":
+            items[0]["role"] = "default"
+            items[0]["confidence"] = "single"
+        detected_mode = "two"
+    elif len(items) == 2:
+        roles = [it["role"] for it in items]
+        if set(roles) <= {"default", "pointer", "skip"}:
+            # Ensure both slots map cleanly even for unnamed pairs (e.g. img1.png + img2.png).
+            if roles[0] == "default" and roles[1] == "skip":
+                items[1]["role"] = "pointer"
+                items[1]["confidence"] = "pair"
+            elif roles[1] == "default" and roles[0] == "skip":
+                items[0]["role"] = "pointer"
+                items[0]["confidence"] = "pair"
+            elif roles[0] == "pointer" and roles[1] == "skip":
+                items[1]["role"] = "default"
+                items[1]["confidence"] = "pair"
+            elif roles[1] == "pointer" and roles[0] == "skip":
+                items[0]["role"] = "default"
+                items[0]["confidence"] = "pair"
+            elif roles[0] == "skip" and roles[1] == "skip":
+                items[0]["role"] = "default"
+                items[0]["confidence"] = "pair"
+                items[1]["role"] = "pointer"
+                items[1]["confidence"] = "pair"
+            detected_mode = "two"
+        else:
+            detected_mode = "pack"
+    else:
+        detected_mode = "pack"
 
     has_win = any(it["format"] in ("cur", "ani") for it in items)
     return {
         "ok": True,
         "suggestedName": suggested_name,
         "sourceKind": "winpack" if (has_win or len(items) > 2) else ("winfile" if has_win else "image"),
+        "detectedMode": detected_mode,
+        "sourceUrl": source_url,
         "sessionDir": str(session_dir),
         "infFound": bool(inf_map),
         "items": items,
     }
+
+
+def cmd_inspect(args: argparse.Namespace) -> dict:
+    return _inspect_resolved_paths(args.paths)
+
+
+def cmd_fetch(args: argparse.Namespace) -> dict:
+    session_dir = preview_cache_dir() / f"session-dl-{os.getpid()}-{int.from_bytes(os.urandom(3), 'big'):06x}"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        downloaded = fetch_url_to_file(args.url, session_dir)
+        return _inspect_resolved_paths([str(downloaded)], source_url=args.url, label_hint=downloaded.stem)
+    except Exception:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise
 
 
 def _write_hyprcursor_theme(
@@ -1448,6 +1895,174 @@ def cmd_preview(args: argparse.Namespace) -> dict:
     }
 
 
+def export_cursor_pack(spec: dict, dest_zip: Path) -> dict:
+    """Export a portable shareable cursor pack (.zip with cursor-pack.json + assets/)."""
+    aliases_data = load_aliases()
+    roles_by_id = {r["id"]: r for r in aliases_data["roles"]}
+
+    theme_name = validate_theme_name(spec.get("name") or "CustomCursor")
+    display_name = str(spec.get("title") or theme_name).strip()
+    author = str(spec.get("author") or "").strip()
+    comment = str(spec.get("comment") or "Custom cursor pack exported from Cursor Studio").strip()
+    raw_items = spec.get("items") or []
+    active_items = [it for it in raw_items if it.get("role") and it.get("role") != "skip" and it.get("path")]
+    if not active_items:
+        raise ValueError("Add at least one cursor image or file before exporting.")
+
+    role_ids = {str(it["role"]) for it in active_items}
+    kind = str(spec.get("kind") or ("two" if (len(active_items) <= 2 and role_ids <= {"default", "pointer"}) else "pack"))
+
+    out_path = dest_zip.expanduser().resolve()
+    if out_path.suffix.lower() != ".zip":
+        out_path = out_path.with_suffix(".zip")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_zip = out_path.parent / f".{sanitize_theme_name(out_path.stem)}-{os.getpid()}.tmp.zip"
+
+    manifest_items = []
+    used_asset_names: set[str] = set()
+    try:
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in active_items:
+                role = str(item["role"])
+                if role not in roles_by_id:
+                    raise ValueError(f"Unknown cursor role: {role}")
+                src = Path(str(item["path"])).expanduser().resolve()
+                if not src.is_file():
+                    raise FileNotFoundError(f"Source file not found: {src}")
+                ext = src.suffix.lower() or ".png"
+                asset_base = sanitize_theme_name(role)
+                asset_name = f"{asset_base}{ext}"
+                suffix_i = 2
+                while asset_name in used_asset_names:
+                    asset_name = f"{asset_base}-{suffix_i}{ext}"
+                    suffix_i += 1
+                used_asset_names.add(asset_name)
+                rel_asset = f"assets/{asset_name}"
+                zf.write(src, rel_asset)
+                manifest_items.append({
+                    "role": role,
+                    "asset": rel_asset,
+                    "hotspotX": round(float(item.get("hotspotX", roles_by_id[role]["defaultHotspot"][0])), 4),
+                    "hotspotY": round(float(item.get("hotspotY", roles_by_id[role]["defaultHotspot"][1])), 4),
+                    "keepHotspot": bool(item.get("keepHotspot", ext in WIN_EXTS)),
+                })
+
+            manifest = {
+                "format": PACK_FORMAT_ID,
+                "version": 1,
+                "kind": kind,
+                "name": theme_name,
+                "title": display_name,
+                "author": author,
+                "comment": comment,
+                "inherits": str(spec.get("inherits") or "Bibata-Modern-Classic"),
+                "sizes": spec.get("sizes") or DEFAULT_SIZES,
+                "scaling": "nearest" if spec.get("scaling") == "nearest" else "bilinear",
+                "formats": spec.get("formats") or ["xcursor", "hyprcursor"],
+                "bgRemove": str(spec.get("bgRemove") or "none"),
+                "bgTolerance": float(spec.get("bgTolerance", 28.0)),
+                "trimAlpha": bool(spec.get("trimAlpha", False)),
+                "paddingPct": float(spec.get("paddingPct", 0.0)),
+                "shadow": bool(spec.get("shadow", False)),
+                "outlineEnabled": bool(spec.get("outlineEnabled", False)),
+                "outlineColor": str(spec.get("outlineColor") or "#FFFFFF"),
+                "rotateDeg": int(spec.get("rotateDeg", 0)),
+                "flipX": bool(spec.get("flipX", False)),
+                "twoImageExtraPointerAliases": bool(spec.get("twoImageExtraPointerAliases", True)),
+                "items": manifest_items,
+            }
+            zf.writestr(PACK_MANIFEST_NAME, json.dumps(manifest, indent=2) + "\n")
+            readme = (
+                f"# {display_name}\n\n"
+                f"{comment}\n\n"
+                + (f"Author: {author}\n\n" if author else "")
+                + "## Import\n"
+                "Open **Settings -> Hyprland -> Cursor & icons -> Make a custom cursor**,\n"
+                "click **Import pack** (or paste a direct URL to this zip), and click **Create & apply**.\n"
+            )
+            zf.writestr("README.md", readme)
+        tmp_zip.replace(out_path)
+    except Exception:
+        tmp_zip.unlink(missing_ok=True)
+        raise
+
+    return {
+        "ok": True,
+        "path": str(out_path),
+        "kind": kind,
+        "name": theme_name,
+        "itemCount": len(manifest_items),
+        "sizeBytes": out_path.stat().st_size,
+    }
+
+
+def cmd_export_pack(args: argparse.Namespace) -> dict:
+    raw = sys.stdin.read() if args.spec == "-" else Path(args.spec).read_text(encoding="utf-8")
+    spec = json.loads(raw)
+    return export_cursor_pack(spec, Path(args.out))
+
+
+def cmd_install_theme(args: argparse.Namespace) -> dict:
+    """Atomically install a prebuilt Linux cursor theme directory into ~/.local/share/icons."""
+    src_dir = Path(args.theme_dir).expanduser().resolve()
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"Theme directory not found: {src_dir}")
+    if not ((src_dir / "cursors").is_dir() or (src_dir / "hyprcursors").is_dir()):
+        raise ValueError("Directory does not contain cursors/ or hyprcursors/.")
+
+    title = _read_theme_title(src_dir)
+    theme_name = validate_theme_name(args.name or src_dir.name or title)
+    dest_root = (Path(args.out_dir) if args.out_dir else icons_dir()).expanduser().resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    final_dir = dest_root / theme_name
+    stage_dir = Path(tempfile.mkdtemp(prefix=f".{sanitize_theme_name(theme_name)}-", dir=str(dest_root)))
+
+    try:
+        shutil.copytree(src_dir, stage_dir, symlinks=True, dirs_exist_ok=True)
+        # Verify every symlink stays inside stage_dir so archives cannot escape ~/.local/share/icons.
+        stage_resolved = stage_dir.resolve()
+        for entry in stage_dir.rglob("*"):
+            if entry.is_symlink():
+                target = os.readlink(entry)
+                if os.path.isabs(target):
+                    raise ValueError(f"Absolute symlink rejected: {entry.name} -> {target}")
+                resolved = (entry.parent / target).resolve()
+                if stage_resolved not in resolved.parents and resolved != stage_resolved:
+                    raise ValueError(f"Escaping symlink rejected: {entry.name} -> {target}")
+
+        backup_dir = None
+        if final_dir.exists():
+            backup_dir = dest_root / f".{sanitize_theme_name(theme_name)}-bak-{os.getpid()}"
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir)
+            final_dir.rename(backup_dir)
+        try:
+            stage_dir.rename(final_dir)
+        except Exception:
+            if backup_dir and backup_dir.exists():
+                backup_dir.rename(final_dir)
+            raise
+        if backup_dir and backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    except Exception:
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        raise
+
+    has_xcur = (final_dir / "cursors").is_dir()
+    has_hypr = (final_dir / "hyprcursors").is_dir()
+    return {
+        "ok": True,
+        "theme": theme_name,
+        "title": title,
+        "dir": str(final_dir),
+        "xcursor": has_xcur,
+        "hyprcursor": has_hypr,
+        "shapesBuilt": len([p for p in (final_dir / "cursors").iterdir() if not p.is_symlink()]) if has_xcur else 0,
+        "aliasesCreated": len([p for p in (final_dir / "cursors").iterdir() if p.is_symlink()]) if has_xcur else 0,
+    }
+
+
 def cmd_remove(args: argparse.Namespace) -> dict:
     name = validate_theme_name(args.name)
     roots = [Path(args.icons_dir).resolve()] if args.icons_dir else user_icon_roots()
@@ -1476,8 +2091,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("capabilities", help="Report available image and cursor tools as JSON.")
 
-    p_inspect = sub.add_parser("inspect", help="Inspect image(s), .cur/.ani, .zip, Install.inf, or a folder.")
+    p_inspect = sub.add_parser("inspect", help="Inspect image(s), .cur/.ani, archives, cursor-pack.json, Install.inf, or a folder.")
     p_inspect.add_argument("paths", nargs="+")
+
+    p_fetch = sub.add_parser("fetch", help="Download a cursor image/archive from an http(s) URL and auto-classify it.")
+    p_fetch.add_argument("url")
 
     p_prev = sub.add_parser("preview", help="Render a single processed preview PNG with transforms.")
     p_prev.add_argument("path")
@@ -1502,6 +2120,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_build = sub.add_parser("build", help="Build a cursor theme from a JSON spec file (or '-' for stdin).")
     p_build.add_argument("--spec", required=True)
     p_build.add_argument("--out-dir", default="")
+
+    p_export = sub.add_parser("export-pack", help="Export a shareable cursor pack (.zip with cursor-pack.json + assets/).")
+    p_export.add_argument("--spec", required=True)
+    p_export.add_argument("--out", required=True)
+
+    p_install = sub.add_parser("install-theme", help="Atomically install a prebuilt Linux cursor theme directory.")
+    p_install.add_argument("theme_dir")
+    p_install.add_argument("--name", default="")
+    p_install.add_argument("--out-dir", default="")
 
     p_two = sub.add_parser("two-images", help="Quickly build a cursor theme from 1 normal + 1 hover/link image.")
     p_two.add_argument("--normal", required=True)
@@ -1546,8 +2173,11 @@ def main(argv: list[str] | None = None) -> int:
     dispatch = {
         "capabilities": cmd_capabilities,
         "inspect": cmd_inspect,
+        "fetch": cmd_fetch,
         "preview": cmd_preview,
         "build": cmd_build,
+        "export-pack": cmd_export_pack,
+        "install-theme": cmd_install_theme,
         "two-images": cmd_two_images,
         "convert": cmd_convert,
         "remove": cmd_remove,
