@@ -7956,6 +7956,7 @@ Singleton {
                 property string calculator: ""
                 property string programs: ""
                 property string monitor: ""
+                property string iitools: ""
             }
 
             property JsonObject fileManagerApp: JsonObject {
@@ -8074,6 +8075,12 @@ Singleton {
                 property bool enable: true
                 property bool openFloating: true
                 property bool history: true
+            }
+
+            // Standalone ii tools (apps/iitools.qml): the phone in a window of its own.
+            property JsonObject iiToolsApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
             }
 
             // Standalone ii Calculator (apps/calculator.qml).

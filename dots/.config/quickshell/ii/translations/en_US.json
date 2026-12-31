@@ -21236,5 +21236,11 @@
     "Allow <b>Photos and videos</b>": "Allow <b>Photos and videos</b>",
     "Turn on <b>Let the PC browse gallery</b>": "Turn on <b>Let the PC browse gallery</b>",
     "Stopped ringing": "Stopped ringing",
-    "The screen is in a window": "The screen is in a window"
+    "The screen is in a window": "The screen is in a window",
+    "Your phone in a window of its own: notifications, screen, apps, camera, photos and contacts.": "Your phone in a window of its own: notifications, screen, apps, camera, photos and contacts.",
+    "Toggle whether ii tools opens as a centered floating window or tiled.": "Toggle whether ii tools opens as a centered floating window or tiled.",
+    "ii tools is in every app launcher. Click to remove its .desktop file.": "ii tools is in every app launcher. Click to remove its .desktop file.",
+    "Create a .desktop file, so ii tools shows in every app launcher.": "Create a .desktop file, so ii tools shows in every app launcher.",
+    "Toggle ii tools": "Toggle ii tools",
+    "Choose the keys that open and close ii tools.": "Choose the keys that open and close ii tools."
 }

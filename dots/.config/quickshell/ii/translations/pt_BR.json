@@ -21288,5 +21288,11 @@
     "Shutting down": "Desligando",
     "Phone body": "Superfície",
     "Residential": "Residencial",
-    "The screen is in a window": "A tela está em uma janela"
+    "The screen is in a window": "A tela está em uma janela",
+    "Your phone in a window of its own: notifications, screen, apps, camera, photos and contacts.": "O seu celular em uma janela própria: notificações, tela, apps, câmera, fotos e contatos.",
+    "Toggle whether ii tools opens as a centered floating window or tiled.": "Alterna se o ii tools abre como janela flutuante centralizada ou lado a lado.",
+    "ii tools is in every app launcher. Click to remove its .desktop file.": "O ii tools está em todos os lançadores de apps. Clique para remover o arquivo .desktop.",
+    "Create a .desktop file, so ii tools shows in every app launcher.": "Cria um arquivo .desktop, para o ii tools aparecer em todos os lançadores de apps.",
+    "Toggle ii tools": "Abrir ou fechar o ii tools",
+    "Choose the keys that open and close ii tools.": "Escolha as teclas que abrem e fecham o ii tools."
 }

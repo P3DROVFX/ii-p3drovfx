@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates adaptive Material 3 Expressive icons for dedicated shell apps
-(Calculator, Calendar, Clock, Email, Notes, Programs, Text Editor, Weather).
+(Calculator, Calendar, Clock, Email, ii tools, Notes, Programs, Text Editor, Weather).
 
 Mirrors `scripts/gallery/render_icon.py` and uses the shell's own Material You
 icon recolor engine (`scripts/colors/recolor_icons.py`) to render each app into:
@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -42,7 +43,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "camera", "clock", "music", "email", "monitor", "notes", "programs", "texteditor", "weather")
+APPS = ("calculator", "calendar", "camera", "clock", "music", "email", "iitools", "monitor", "notes", "programs", "texteditor", "weather")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -189,6 +190,23 @@ def _build_programs_svg(s: dict[str, str]) -> str:
 {rows}  <circle cx="190" cy="190" r="50" fill="{s["dark"]}"/>
   <circle cx="190" cy="190" r="42" fill="{s["t_pale"]}"/>
   <path fill="none" stroke="{s["t_mid"]}" stroke-width="15" stroke-linecap="round" d="M170 190h40"/>
+</svg>
+'''
+
+
+def _build_iitools_svg(s: dict[str, str]) -> str:
+    """The mark of ii tools (ii-iitools-symbolic.svg) on a nine sided cookie, as in the app's header."""
+    mark = (ASSETS_ICONS_DIR / "ii-iitools-symbolic.svg").read_text(encoding="utf-8")
+    drawing = re.search(r' d="([^"]+)"', mark)[1]
+    edge = []
+    for i in range(180):
+        turn = i * math.tau / 180
+        reach = 120 / 1.06 * (1 + 0.06 * math.cos(9 * turn))
+        edge.append(f"{128 + reach * math.sin(turn):.1f} {128 - reach * math.cos(turn):.1f}")
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <path fill="{s["dark"]}" d="M{"L".join(edge)}Z"/>
+  <path fill="{s["paper1"]}" fill-rule="evenodd" transform="translate(15 15) scale(2.09)" d="{drawing}"/>
 </svg>
 '''
 
@@ -407,6 +425,7 @@ BUILDERS = {
     "clock": _build_clock_svg,
     "music": _build_music_svg,
     "email": _build_email_svg,
+    "iitools": _build_iitools_svg,
     "monitor": _build_monitor_svg,
     "notes": _build_notes_svg,
     "programs": _build_programs_svg,
@@ -521,7 +540,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         return
 
     fp_data = {
-        "v": 10,
+        "v": 11,
         "default": use_default,
         "keys": palette.fingerprint(),
         "t": shades["t_mid"],

@@ -5,6 +5,7 @@ import Quickshell.Io
 import qs
 import qs.modules.common
 import qs.modules.common.functions
+import qs.modules.common.utils
 import qs.modules.common.widgets
 import qs.modules.settings.configs.colors
 import qs.modules.settings.configs.overlays
@@ -63,6 +64,7 @@ Item {
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
     readonly property string programsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`
     readonly property string monitorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor.png`
+    readonly property string iiToolsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-iitools.png`
     readonly property string weatherGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
@@ -333,7 +335,7 @@ Item {
             readonly property var allCards: [
                 shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
                 shelf.usage, shelf.modes, shelf.email, shelf.calendar,
-                shelf.gallery, shelf.video, shelf.music, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
+                shelf.gallery, shelf.video, shelf.music, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator, shelf.iiTools
             ]
             readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
             readonly property int total: allCards.filter(card => card && card.visible).length
@@ -382,6 +384,7 @@ Item {
             property alias calculator: calculatorCard
             property alias programs: programsCard
             property alias monitor: monitorCard
+            property alias iiTools: iiToolsCard
             property alias weather: weatherCard
 
             AppCard {
@@ -1524,6 +1527,90 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Choose the keys that open and close System Monitor.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: iiToolsCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "primary"
+                symbol: "phonelink_ring"
+                customLogoSource: Config.appIconUrl("iitools") || `file://${overlaysConfigRoot.iiToolsGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-iitools.svg")}`
+                shape: MaterialShape.Shape.Cookie9Sided
+                title: "ii tools"
+                summary: Translation.tr("Your phone in a window of its own: notifications, screen, apps, camera, photos and contacts.")
+                keys: {
+                    const bind = HyprlandBinds.boundToGlobal("quickshell:iiToolsAppToggle") ?? HyprlandBinds.boundToGlobal("quickshell:iiToolsAppOpen");
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.iiToolsApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.iiToolsApp)
+                        Config.options.iiToolsApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openIiToolsApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.iiToolsApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: iiToolsCard.colOnPlate
+                    colChosen: iiToolsCard.colStrong
+                    colOnChosen: iiToolsCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.iiToolsApp)
+                            Config.options.iiToolsApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether ii tools opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    symbol: iiToolsMenuEntry.installed ? "check" : "add_to_home_screen"
+                    label: ".desktop"
+                    chosen: iiToolsMenuEntry.installed
+                    colContent: iiToolsCard.colOnPlate
+                    colChosen: iiToolsCard.colStrong
+                    colOnChosen: iiToolsCard.colOnStrong
+                    onClicked: iiToolsMenuEntry.toggle()
+                    MenuEntry {
+                        id: iiToolsMenuEntry
+                        script: "iitools/menu_entry.sh"
+                    }
+                    StyledToolTip {
+                        text: iiToolsMenuEntry.installed
+                            ? Translation.tr("ii tools is in every app launcher. Click to remove its .desktop file.")
+                            : Translation.tr("Create a .desktop file, so ii tools shows in every app launcher.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: iiToolsCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: iiToolsCard.colOnPlate
+                    colChosen: iiToolsCard.colStrong
+                    colOnChosen: iiToolsCard.colOnStrong
+                    // No key ships for this app: go straight to the editor, with the action filled in.
+                    onClicked: {
+                        const bound = HyprlandBinds.boundToGlobal("quickshell:iiToolsAppToggle")
+                            ?? HyprlandBinds.boundToGlobal("quickshell:iiToolsAppOpen");
+                        if (bound)
+                            HyprlandBinds.requestEditBind(bound);
+                        else
+                            HyprlandBinds.requestNewBind("global", "quickshell:iiToolsAppToggle", Translation.tr("Toggle ii tools"));
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Choose the keys that open and close ii tools.")
                     }
                 }
             }
