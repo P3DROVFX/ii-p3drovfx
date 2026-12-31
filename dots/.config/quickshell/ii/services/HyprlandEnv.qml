@@ -161,6 +161,22 @@ Singleton {
         Qt.callLater(root._drawWanted);
     }
 
+    function invalidateCursorPictures(theme: string) {
+        if (theme === "") return;
+        const next = Object.assign({}, root.cursorPictures);
+        delete next[theme];
+        root.cursorPictures = next;
+        root._wantedPictures = root._wantedPictures.filter(item => item !== theme);
+        root.drawCursor(theme);
+    }
+
+    function refreshAfterCursorInstall(theme: string, applyNow: bool) {
+        root.refreshThemes();
+        root.invalidateCursorPictures(theme);
+        if (applyNow && theme !== "")
+            root.applyCursor(theme, root.cursorSize);
+    }
+
     function _drawWanted() {
         if (pictureProc.running || root._wantedPictures.length === 0) return;
         pictureProc.command = [Quickshell.shellPath("scripts/hyprland/cursor_pictures.py"),
@@ -770,6 +786,8 @@ Singleton {
     /// started together so a failure is attributable and nothing races on the same setting.
     property var _applyQueue: []
 
+    signal cursorApplyFinished(string theme, bool ok, string error)
+
     function runLater(commands: var) {
         root._applyQueue = root._applyQueue.concat(Array.from(commands ?? []));
         root._drainApply();
@@ -786,9 +804,17 @@ Singleton {
     Process {
         id: applyProc
         onExited: (code, status) => {
+            const cmd = applyProc.command;
+            if (cmd && cmd[0] === "hyprctl" && cmd[1] === "setcursor") {
+                const themeName = String(cmd[2] ?? "");
+                if (code === 0)
+                    root.cursorApplyFinished(themeName, true, "");
+                else
+                    root.cursorApplyFinished(themeName, false, Translation.tr("hyprctl setcursor exited with code %1.").arg(code));
+            }
             if (code !== 0) {
-                const shown = applyProc.command[0] === "bash"
-                    ? "bash script " + (applyProc.command[3] ?? "") : applyProc.command.join(" ");
+                const shown = cmd[0] === "bash"
+                    ? "bash script " + (cmd[3] ?? "") : cmd.join(" ");
                 console.warn("[HyprlandEnv] failed:", shown, "exit", code);
             }
             root._drainApply();

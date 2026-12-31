@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -21,6 +22,13 @@ HyprSubPage {
     title: Translation.tr("Cursor theme")
     subtitle: Translation.tr("Changes as soon as you pick one.")
 
+    property string confirmDeleteName: ""
+
+    property string confirmDeleteDir: ""
+    property string deleteError: ""
+
+    readonly property string homeDir: FileUtils.trimFileProtocol(String(Directories.home ?? ""))
+    readonly property string scriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland/cursor_studio.py`)
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var shown: Array.from(HyprlandEnv.themes)
         .filter(theme => page.query === ""
@@ -33,8 +41,62 @@ HyprSubPage {
     Component.onCompleted: HyprlandEnv.refreshThemes()
 
     function shortDir(dir: string): string {
-        const home = FileUtils.trimFileProtocol(String(Directories.home ?? ""));
-        return home !== "" && dir.startsWith(home) ? "~" + dir.slice(home.length) : dir;
+        return page.homeDir !== "" && dir.startsWith(page.homeDir) ? "~" + dir.slice(page.homeDir.length) : dir;
+    }
+
+    function themeFullPath(dir: string, name: string): string {
+        const base = String(dir ?? "").replace(/\/+$/, "");
+        const n = String(name ?? "");
+        if (base === "" || n === "") return base;
+        if (base.endsWith("/" + n)) return base;
+        return `${base}/${n}`;
+    }
+
+    function isUserOwned(dir: string): bool {
+        if (page.homeDir === "") return false;
+        return dir.startsWith(page.homeDir + "/.local/share/icons")
+            || dir.startsWith(page.homeDir + "/.icons");
+    }
+
+    function removeTheme(name: string, dir: string) {
+        if (removeProc.running) return;
+        const fullDir = page.themeFullPath(dir, name);
+        page.confirmDeleteName = "";
+        page.confirmDeleteDir = "";
+        page.deleteError = "";
+        removeProc.command = ["python3", page.scriptPath, "remove", name, "--dir", fullDir];
+        removeProc.running = true;
+    }
+
+    Process {
+        id: removeProc
+        stdout: StdioCollector {
+            id: removeOut
+        }
+        onExited: code => {
+            if (code === 0) {
+                page.deleteError = "";
+                HyprlandEnv.refreshThemes();
+                CursorStore.refreshInstalled();
+                CursorStore.checkUpdates();
+            } else {
+                let msg = Translation.tr("Could not delete cursor theme.");
+                try {
+                    const data = JSON.parse(String(removeOut.text));
+                    if (data?.error) msg = String(data.error);
+                } catch (_err) {}
+                page.deleteError = msg;
+            }
+        }
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        visible: page.deleteError !== ""
+        text: page.deleteError
+        wrapMode: Text.WordWrap
+        font.pixelSize: Appearance.font.pixelSize.smaller
+        color: Appearance.m3colors.m3error
     }
 
     HyprSearchField {
@@ -98,6 +160,8 @@ HyprSubPage {
         required property var theme
 
         readonly property bool current: tile.theme.name === HyprlandEnv.cursorTheme
+        readonly property bool removable: !tile.current && page.isUserOwned(String(tile.theme.dir ?? ""))
+        readonly property bool confirming: page.confirmDeleteName === tile.theme.name && page.confirmDeleteDir === String(tile.theme.dir ?? "")
         readonly property color ink: tile.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
 
         buttonRadius: Appearance.rounding.large
@@ -110,14 +174,81 @@ HyprSubPage {
         contentItem: ColumnLayout {
             spacing: 2
 
-            HyprCursorShapes {
+            RowLayout {
                 Layout.topMargin: 8
                 Layout.leftMargin: 6
+                Layout.rightMargin: 6
                 Layout.fillHeight: true
-                theme: tile.theme.name
-                shapes: ["left_ptr", "hand2", "xterm", "watch"]
-                size: 36
-                spacing: 8
+
+                HyprCursorShapes {
+                    Layout.fillHeight: true
+                    theme: tile.theme.name
+                    shapes: ["left_ptr", "hand2", "xterm", "watch"]
+                    size: 36
+                    spacing: 8
+                }
+
+                Item { Layout.fillWidth: true }
+
+                RippleButton {
+                    visible: page.isUserOwned(String(tile.theme.dir ?? ""))
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: "transparent"
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    onClicked: {
+                        const baseDir = String(tile.theme.dir ?? "").replace(/\/+$/, "");
+                        const tName = String(tile.theme.name ?? "");
+                        const fullPath = (baseDir !== "" && tName !== "" && !baseDir.endsWith("/" + tName))
+                            ? `${baseDir}/${tName}`
+                            : baseDir;
+                        CursorStore.pendingPublishTheme = {
+                            "dir": fullPath,
+                            "name": tName,
+                            "title": String(tile.theme.title ?? tName)
+                        };
+                        HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorStorePage.qml"));
+                    }
+                    contentItem: MaterialSymbol {
+                        text: "share"
+                        iconSize: 16
+                        color: tile.current ? tile.ink : Appearance.colors.colSubtext
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                RippleButton {
+                    visible: tile.removable
+                    implicitHeight: 28
+                    horizontalPadding: tile.confirming ? 8 : 6
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: tile.confirming ? Appearance.m3colors.m3error : "transparent"
+                    colBackgroundHover: tile.confirming ? Appearance.m3colors.m3error : Appearance.colors.colLayer3Hover
+                    onClicked: {
+                        if (tile.confirming) {
+                            page.removeTheme(tile.theme.name, String(tile.theme.dir ?? ""));
+                        } else {
+                            page.confirmDeleteName = tile.theme.name;
+                            page.confirmDeleteDir = String(tile.theme.dir ?? "");
+                        }
+                    }
+                    contentItem: RowLayout {
+                        spacing: 4
+                        MaterialSymbol {
+                            text: tile.confirming ? "delete_forever" : "delete"
+                            iconSize: 16
+                            color: tile.confirming ? Appearance.m3colors.m3onError : Appearance.colors.colSubtext
+                        }
+                        StyledText {
+                            visible: tile.confirming
+                            text: Translation.tr("Delete?")
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.m3colors.m3onError
+                        }
+                    }
+                }
             }
 
             RowLayout {
