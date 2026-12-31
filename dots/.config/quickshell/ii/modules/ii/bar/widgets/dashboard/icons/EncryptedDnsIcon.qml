@@ -38,8 +38,31 @@ AnimatedIcon {
         busyAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         root.stopAll();
+        if (cue === "switching") {
+            root.activeLoopCue = cue;
+            if (!root.animationsAllowed) {
+                root.busy = false;
+                root.applyRest();
+                return;
+            }
+            root.busy = true;
+            busyAnim.start();
+            return;
+        }
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            root.applyRest();
+            return;
+        }
         root.busy = true;
         switch (cue) {
         case "on":
@@ -47,9 +70,6 @@ AnimatedIcon {
             break;
         case "off":
             offAnim.start();
-            break;
-        case "switching":
-            busyAnim.start();
             break;
         default:
             root.busy = false;

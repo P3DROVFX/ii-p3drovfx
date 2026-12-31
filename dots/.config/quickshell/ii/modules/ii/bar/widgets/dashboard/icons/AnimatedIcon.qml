@@ -24,6 +24,16 @@ Item {
     property string cueChannel: ""
     /** Stroke weight in design-grid units, matched to Material Symbols' 200wt. */
     property real stroke: 2.1
+    /**
+     * Whether animations may run on this icon. Hosts that slide a surface
+     * off-screen without flipping `visible: false` (auto-hidden bars, hidden
+     * dock) bind this to false while off-screen so looping Shape animations
+     * stop triggering scene-graph swaps.
+     */
+    property bool live: true
+    readonly property bool animationsAllowed: root.live && root.visible
+    /** Active continuous cue preserved across off-screen pauses so reveal resumes cleanly. */
+    property string activeLoopCue: ""
 
     readonly property real unit: root.iconSize / 24
     /**
@@ -49,8 +59,22 @@ Item {
 
     default property alias designContent: grid.data
 
-    // Overridden by every icon. Kept here so the bus can call it blindly.
+    // Overridden by every icon. Kept here so the bus and lifecycle gates can call them blindly.
     function play(cue: string): void {}
+    function stopAll(): void {}
+    function applyRest(): void {}
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.applyRest();
+    }
+
+    onAnimationsAllowedChanged: {
+        if (!root.animationsAllowed) {
+            root.pauseAnimations();
+        } else if (root.activeLoopCue.length > 0) {
+            root.play(root.activeLoopCue);
+        }
+    }
 
     Item {
         id: grid

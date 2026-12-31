@@ -45,8 +45,20 @@ AnimatedIcon {
         resetAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         root.stopAll();
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            root.applyRest();
+            return;
+        }
         root.busy = true;
         switch (cue) {
         case "start":

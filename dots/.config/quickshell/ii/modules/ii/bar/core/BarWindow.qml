@@ -172,6 +172,7 @@ Scope {
             thickness: barContent.height
             inset: 0
         }
+        readonly property bool barLive: barRoot.visible && barMotion.shown && barMotion.alpha > 0.01
 
         // ── Shell edge slide ─────────────────────────────────────────────
         // Going fullscreen used to cut the bar and the frame to opacity 0 in a

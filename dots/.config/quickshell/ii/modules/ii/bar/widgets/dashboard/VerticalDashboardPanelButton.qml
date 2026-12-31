@@ -1,6 +1,7 @@
 import QtQuick
 import "."
 import QtQuick.Layouts
+import Quickshell
 import qs
 import qs.services
 import qs.modules.common
@@ -48,8 +49,12 @@ RippleButton { // Right sidebar button
         return (typeof size === "number" && size > 0) ? size : 18;
     }
 
+    readonly property var hostWindow: QsWindow.window ?? null
+    readonly property bool barLive: (hostWindow && hostWindow.barLive !== undefined) ? Boolean(hostWindow.barLive) : true
+
     DashboardIconDriver {
         id: iconDriver
+        live: rightSidebarButton.barLive
         wifiIcon: wifiIcon
         ethernetIcon: ethernetIcon
         hotspotIcon: hotspotIcon
@@ -127,6 +132,7 @@ RippleButton { // Right sidebar button
             Layout.fillWidth: true
             AlarmIcon {
                 id: alarmIcon
+                live: rightSidebarButton.barLive
                 iconSize: rightSidebarButton.iconPixelSize
                 color: rightSidebarButton.colText
                 scheduled: iconDriver.alarmCount > 0
@@ -162,6 +168,7 @@ RippleButton { // Right sidebar button
 
                 EthernetIcon {
                     id: ethernetIcon
+                    live: rightSidebarButton.barLive
                     anchors.centerIn: parent
                     visible: iconDriver.shownNetworkKind === "ethernet"
                     iconSize: rightSidebarButton.iconPixelSize
@@ -180,6 +187,7 @@ RippleButton { // Right sidebar button
 
                 WifiIcon {
                     id: wifiIcon
+                    live: rightSidebarButton.barLive
                     anchors.centerIn: parent
                     visible: iconDriver.shownNetworkKind === "wifi"
                     iconSize: rightSidebarButton.iconPixelSize
@@ -201,6 +209,7 @@ RippleButton { // Right sidebar button
             layoutSpacing: indicatorsColumnLayout.realSpacing
             BluetoothIcon {
                 id: bluetoothIcon
+                live: rightSidebarButton.barLive
                 iconSize: rightSidebarButton.iconPixelSize
                 color: rightSidebarButton.colText
                 connected: BluetoothStatus.connected

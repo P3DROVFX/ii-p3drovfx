@@ -103,6 +103,7 @@ UtilityTile {
     }
 
     DashboardIconDriver {
+        live: tile.live
         wifiIcon: wifi
         ethernetIcon: ethernet
         hotspotIcon: hotspot
@@ -184,6 +185,7 @@ UtilityTile {
                 height: tile.iconSize
                 EthernetIcon {
                     id: ethernet
+                    live: tile.live
                     visible: driver.shownNetworkKind === "ethernet"
                     iconSize: tile.iconSize
                     color: tile.contentColor
@@ -198,6 +200,7 @@ UtilityTile {
                 }
                 WifiIcon {
                     id: wifi
+                    live: tile.live
                     visible: driver.shownNetworkKind === "wifi"
                     iconSize: tile.iconSize
                     color: tile.contentColor
@@ -212,6 +215,7 @@ UtilityTile {
 
             BluetoothIcon {
                 id: bluetooth
+                live: tile.live
                 visible: tile.showBluetooth
                 iconSize: tile.iconSize
                 color: tile.contentColor
@@ -275,6 +279,7 @@ UtilityTile {
                 active: tile.showAlarm
                 visible: active
                 sourceComponent: AlarmIcon {
+                    live: tile.live
                     iconSize: tile.iconSize
                     color: tile.contentColor
                     scheduled: driver.alarmCount > 0
