@@ -75,7 +75,10 @@ vec3 banner(vec2 p, vec2 size, float edge, inout float blur) {
     col = mix(col, ink.rgb, (0.19 + 0.22 * tip) * wash * rim * power + 0.047 * heat);
     // The second wash diffuses deeper into the card. Limit the outside
     // falloff to the margin so it fades before the next Settings block.
-    blur += max(20.0 * sweep, 62.0 * tip);
+    // Translucent cards over compositor blur set diffusion=0 so their outer
+    // alpha contour stays on the rounded rectangle instead of being sliced by
+    // Hyprland's binary ignore_alpha threshold.
+    blur += diffusion * max(20.0 * sweep, 62.0 * tip);
 
     float field = max(glow((first - inward.xy * vec2(0.22, 0.10)) * vec2(1.42, 1.52)),
                       glow((second - inward.zw * vec2(0.25, 0.32)) * vec2(1.48, 1.12)));
@@ -134,8 +137,9 @@ void main() {
         col = mix(col, ink.rgb, band * (0.28 + 0.55 * dots));
         // The top of the page sits flush against its vertical scroll clip.
         float room = button ? 1.0 : smoothstep(0.0, margin, p.y);
-        blur += room * band * (button ? 6.0 : 14.0);
-        halo = max(halo, room * pool * 0.72 * (1.0 - smoothstep(0.0, margin, edge)));
+        float edgeScale = button ? 1.0 : diffusion;
+        blur += edgeScale * room * band * (button ? 6.0 : 14.0);
+        halo = max(halo, edgeScale * room * pool * 0.72 * (1.0 - smoothstep(0.0, margin, edge)));
     }
     float alpha = 1.0 - smoothstep(-blur, min(blur, margin), edge);
     // The Settings window can have less room beside the card than below it.
