@@ -167,6 +167,37 @@ class CursorStoreTests(unittest.TestCase):
         # Theme files remain installed after unlinking.
         self.assertTrue((out_icons / "RemotePack" / "cursors" / "left_ptr").is_file())
 
+    def test_stage_publish_linux_theme_dir_and_symlink_guard(self) -> None:
+        n = self._make_png("n.png", (209, 67, 42, 255))
+        p = self._make_png("p.png", (30, 140, 210, 255))
+        icons_root = self.tmp / "built-icons"
+        cs.build_from_spec({
+            "name": "LocalTheme",
+            "title": "Local Theme",
+            "formats": ["xcursor"],
+            "sizes": [32, 64],
+            "items": [
+                {"role": "default", "path": str(n), "hotspotX": 0.0, "hotspotY": 0.0, "keepHotspot": False},
+                {"role": "pointer", "path": str(p), "hotspotX": 0.25, "hotspotY": 0.05, "keepHotspot": False},
+            ],
+        }, target_root=icons_root)
+        theme_dir = icons_root / "LocalTheme"
+        stage = self.tmp / "publish-stage"
+        meta = store.stage_publish_bundle(theme_dir, stage, description="My local theme", version="1.2.0")
+        self.assertEqual(meta["kind"], "linux-theme")
+        self.assertEqual(meta["version"], "1.2.0")
+        self.assertTrue((stage / "cursors" / "left_ptr").is_file())
+        self.assertTrue((stage / "cursors" / "arrow").is_symlink())
+        self.assertTrue((stage / "preview.png").is_file())
+        self.assertTrue((stage / "README.md").is_file())
+
+        # Escaping symlink must be rejected.
+        bad_theme = self.tmp / "BadTheme"
+        (bad_theme / "cursors").mkdir(parents=True)
+        (bad_theme / "cursors" / "evil").symlink_to("/etc/passwd")
+        with self.assertRaises(ValueError):
+            store.stage_publish_bundle(bad_theme, self.tmp / "bad-stage")
+
 
 if __name__ == "__main__":
     unittest.main()

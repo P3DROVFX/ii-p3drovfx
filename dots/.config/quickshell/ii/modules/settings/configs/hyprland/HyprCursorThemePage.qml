@@ -154,6 +154,30 @@ HyprSubPage {
                 Item { Layout.fillWidth: true }
 
                 RippleButton {
+                    visible: page.isUserOwned(String(tile.theme.dir ?? ""))
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: "transparent"
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    onClicked: {
+                        CursorStore.pendingPublishTheme = {
+                            "dir": String(tile.theme.dir ?? ""),
+                            "name": String(tile.theme.name ?? ""),
+                            "title": String(tile.theme.title ?? tile.theme.name ?? "")
+                        };
+                        HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorStorePage.qml"));
+                    }
+                    contentItem: MaterialSymbol {
+                        text: "share"
+                        iconSize: 16
+                        color: tile.current ? tile.ink : Appearance.colors.colSubtext
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                RippleButton {
                     visible: tile.removable
                     implicitHeight: 28
                     horizontalPadding: tile.confirming ? 8 : 6

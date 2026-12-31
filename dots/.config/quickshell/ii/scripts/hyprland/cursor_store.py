@@ -275,26 +275,68 @@ def _installed_by_slug(index: dict) -> dict[str, dict]:
 # Preview image generation for publishing
 # ---------------------------------------------------------------------------
 
+def _load_xcursor_preview_images(theme_dir: Path, limit: int = 6) -> list:
+    """Read distinct cursor shapes from an installed Linux theme's cursors/ folder."""
+    cursors_dir = theme_dir / "cursors"
+    if not cursors_dir.is_dir():
+        return []
+    try:
+        import cursor_pictures as cp  # noqa: PLC0415
+    except Exception:
+        return []
+    candidates = ("left_ptr", "default", "hand2", "pointer", "xterm", "watch", "crosshair", "fleur")
+    seen_targets: set[Path] = set()
+    images = []
+    for name in candidates:
+        p = cursors_dir / name
+        if not p.exists():
+            continue
+        try:
+            real = p.resolve()
+        except OSError:
+            continue
+        if real in seen_targets or not real.is_file():
+            continue
+        seen_targets.add(real)
+        try:
+            w, h, bgra = cp.read_shape(real)
+            rgba = bytearray(len(bgra))
+            for i in range(0, len(bgra), 4):
+                b, g, r, a = bgra[i : i + 4]
+                if a:
+                    r = min(255, r * 255 // a)
+                    g = min(255, g * 255 // a)
+                    b = min(255, b * 255 // a)
+                rgba[i : i + 4] = bytes((r, g, b, a))
+            images.append(Image.frombytes("RGBA", (w, h), bytes(rgba)))
+        except Exception:
+            continue
+        if len(images) >= limit:
+            break
+    return images
+
+
 def generate_preview_image(pack_dir: Path, out_png: Path) -> bool:
     """Render a clean side-by-side preview of the pack's cursors for GitHub & the Store."""
     if not HAVE_PILLOW:
         return False
     manifest_file = pack_dir / MANIFEST_NAME
-    if not manifest_file.is_file():
-        return False
-    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
     assets = []
-    for entry in (manifest.get("items") or [])[:6]:
-        rel = str(entry.get("asset") or "")
-        asset = (pack_dir / rel).resolve()
-        if pack_dir.resolve() not in asset.parents or not asset.is_file():
-            continue
-        try:
-            frames, _fmt = cs.load_source_frames(asset, max_target_size=128)
-            if frames:
-                assets.append(frames[0].image)
-        except Exception:
-            continue
+    if manifest_file.is_file():
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        for entry in (manifest.get("items") or [])[:6]:
+            rel = str(entry.get("asset") or "")
+            asset = (pack_dir / rel).resolve()
+            if pack_dir.resolve() not in asset.parents or not asset.is_file():
+                continue
+            try:
+                frames, _fmt = cs.load_source_frames(asset, max_target_size=128)
+                if frames:
+                    assets.append(frames[0].image)
+            except Exception:
+                continue
+    if not assets:
+        assets = _load_xcursor_preview_images(pack_dir, limit=6)
     if not assets:
         return False
 
@@ -318,17 +360,65 @@ def generate_preview_image(pack_dir: Path, out_png: Path) -> bool:
     return True
 
 
+def _copy_linux_theme_for_publish(src_dir: Path, dest_dir: Path) -> None:
+    """Copy a compiled Linux cursor theme (preserving safe relative symlinks) into dest_dir."""
+    for top in ("index.theme", "cursor.theme", "manifest.hl"):
+        cand = src_dir / top
+        if cand.is_file() and not cand.is_symlink():
+            shutil.copy2(cand, dest_dir / top)
+    for folder in ("cursors", "hyprcursors"):
+        sub = src_dir / folder
+        if sub.is_dir():
+            shutil.copytree(sub, dest_dir / folder, symlinks=True, dirs_exist_ok=True)
+    # Reject any absolute or escaping symlinks before publishing to GitHub.
+    dest_resolved = dest_dir.resolve()
+    for entry in dest_dir.rglob("*"):
+        if entry.is_symlink():
+            target = os.readlink(entry)
+            if os.path.isabs(target):
+                raise ValueError(f"Refusing to publish absolute symlink: {entry.name} -> {target}")
+            resolved = (entry.parent / target).resolve()
+            if dest_resolved not in resolved.parents and resolved != dest_resolved:
+                raise ValueError(f"Refusing to publish escaping symlink: {entry.name} -> {target}")
+
+
 def stage_publish_bundle(pack_source: Path, dest_dir: Path, *, description: str = "", version: str = "1.0.0") -> dict:
-    """Unpack a portable cursor pack .zip or directory into dest_dir ready for git push."""
+    """Unpack a portable cursor pack .zip/dir or compiled Linux theme dir into dest_dir ready for git push."""
     dest_dir.mkdir(parents=True, exist_ok=True)
+    is_linux_theme = False
     if pack_source.is_dir():
-        if not (pack_source / MANIFEST_NAME).is_file():
-            raise ValueError(f"Directory is missing {MANIFEST_NAME}: {pack_source}")
-        shutil.copytree(pack_source, dest_dir, dirs_exist_ok=True)
+        if (pack_source / MANIFEST_NAME).is_file():
+            shutil.copytree(pack_source, dest_dir, dirs_exist_ok=True)
+        elif (pack_source / "cursors").is_dir() or (pack_source / "hyprcursors").is_dir():
+            is_linux_theme = True
+            _copy_linux_theme_for_publish(pack_source, dest_dir)
+        else:
+            raise ValueError(f"Directory is missing {MANIFEST_NAME} or cursors/: {pack_source}")
     elif zipfile.is_zipfile(pack_source):
         cs.safe_extract_zip(pack_source, dest_dir)
     else:
-        raise ValueError(f"Expected a cursor pack .zip or folder containing {MANIFEST_NAME}: {pack_source}")
+        raise ValueError(f"Expected a cursor pack .zip or cursor theme folder: {pack_source}")
+
+    if is_linux_theme:
+        title = cs._read_theme_title(dest_dir) or pack_source.name
+        theme_name = cs.sanitize_theme_name(pack_source.name or title)
+        desc = description or f"{title} cursor theme"
+        data = {
+            "name": theme_name,
+            "title": title,
+            "comment": desc,
+            "version": str(version or "1.0.0"),
+            "kind": "linux-theme",
+        }
+        generate_preview_image(dest_dir, dest_dir / PREVIEW_NAME)
+        if not (dest_dir / "README.md").is_file():
+            (dest_dir / "README.md").write_text(
+                f"# {title}\n\n{desc}\n\n"
+                f"![Preview]({PREVIEW_NAME})\n\n"
+                f"Tagged `{TOPIC}` for one-click install in **Settings -> Hyprland -> Cursor & icons -> Store**.\n",
+                encoding="utf-8",
+            )
+        return data
 
     manifest_file = dest_dir / MANIFEST_NAME
     if not manifest_file.is_file():

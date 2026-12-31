@@ -40,6 +40,13 @@ HyprSubPage {
 
     readonly property string portalScript: FileUtils.trimFileProtocol(`${Directories.scriptPath}/portal_pick.py`)
     readonly property string homeDir: FileUtils.trimFileProtocol(String(Directories.home ?? ""))
+    readonly property var userThemes: Array.from(HyprlandEnv.themes ?? []).filter(theme => {
+        const dir = String(theme.dir ?? "");
+        return page.homeDir !== "" && (
+            dir.startsWith(page.homeDir + "/.local/share/icons")
+            || dir.startsWith(page.homeDir + "/.icons")
+        );
+    })
 
     readonly property var sortedResults: {
         const rows = Array.from(CursorStore.discoverResults ?? []).slice();
@@ -52,10 +59,30 @@ HyprSubPage {
         return rows;
     }
 
+    function prefillFromTheme(theme: var) {
+        if (!theme || !theme.dir) return;
+        const name = String(theme.name ?? "");
+        const title = String(theme.title ?? name);
+        page.publishPackPath = String(theme.dir);
+        page.publishRepoName = name
+            .toLowerCase()
+            .replace(/[^a-z0-9._\-]+/g, "-")
+            .replace(/^[-._]+|[-._]+$/g, "")
+            .slice(0, 48);
+        page.publishDescription = Translation.tr("%1 cursor theme").arg(title);
+        page.activeTab = 2;
+    }
+
     Component.onCompleted: {
+        HyprlandEnv.refreshThemes();
         CursorStore.refreshInstalled();
         CursorStore.discover("", 30, false);
         CursorStore.checkUpdates();
+        if (CursorStore.pendingPublishTheme) {
+            const pending = CursorStore.pendingPublishTheme;
+            CursorStore.pendingPublishTheme = null;
+            page.prefillFromTheme(pending);
+        }
     }
 
     Timer {
@@ -378,6 +405,36 @@ HyprSubPage {
             Layout.fillWidth: true
         }
 
+        ColumnLayout {
+            visible: page.userThemes.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+
+            StyledText {
+                text: Translation.tr("Installed cursors")
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: Appearance.colors.colSubtext
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Repeater {
+                    model: page.userThemes
+
+                    delegate: HyprPill {
+                        required property var modelData
+                        readonly property bool picked: page.publishPackPath === String(modelData.dir ?? "")
+                        prominent: picked
+                        materialIcon: picked ? "check" : "arrow_selector_tool"
+                        mainText: String(modelData.title ?? modelData.name ?? "")
+                        onClicked: page.prefillFromTheme(modelData)
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
@@ -392,7 +449,7 @@ HyprSubPage {
 
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("Export a pack first from Cursor & icons -> Make a custom cursor -> Export pack (.zip).")
+                text: Translation.tr("Pick an installed cursor above, or choose an exported pack (.zip) from Make a custom cursor.")
                 wrapMode: Text.WordWrap
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext

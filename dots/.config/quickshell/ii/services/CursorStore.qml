@@ -36,6 +36,7 @@ Singleton {
     property string busySlug: ""
     property string statusText: ""
     property bool statusError: false
+    property var pendingPublishTheme: null
 
     property string _pendingInstallTheme: ""
     property bool _pendingInstallApply: false
