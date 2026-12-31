@@ -155,6 +155,21 @@ impl Incoming {
             self.discard();
             return Step::Failed(json!({"t": "err", "id": self.id, "code": "write"}));
         }
+        self.wrote(len, dev)
+    }
+
+    /// The file itself, for a lane that writes it from a thread of its own (lane_udp.rs). It
+    /// shares its position with ours, so [`Incoming::write`] can go on from where that ended.
+    pub fn handle(&self) -> std::io::Result<File> {
+        self.file.try_clone()
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Accounts for [len] more bytes that are in the file.
+    pub fn wrote(&mut self, len: u64, dev: &str) -> Step {
         self.remaining -= len;
         if self.remaining > 0 {
             if matches!(self.kind, Kind::GalleryThumb(_)) {
