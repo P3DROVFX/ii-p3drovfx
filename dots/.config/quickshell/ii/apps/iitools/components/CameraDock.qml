@@ -10,7 +10,7 @@ Rectangle {
     readonly property var camera: PhoneLink.camera
     readonly property bool droidcam: root.camera.backend !== "ii"
     readonly property int across: root.width >= 900 ? 3 : root.width > 520 ? 2 : 1
-    readonly property var lenses: ({ front: Translation.tr("Front"), main: Translation.tr("Main"), wide: Translation.tr("Wide"), tele: Translation.tr("Tele") })
+    readonly property var lenses: ({ front: Translation.tr("Front"), main: Translation.tr("Main"), wide: Translation.tr("Ultrawide"), tele: Translation.tr("Tele") })
     implicitHeight: body.height + 32
     radius: MonitorStyle.radiusCard
     color: MonitorStyle.l1

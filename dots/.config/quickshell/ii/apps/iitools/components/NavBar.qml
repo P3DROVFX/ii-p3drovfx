@@ -13,8 +13,8 @@ Row {
     readonly property bool narrow: root.room < 860
     readonly property var tabs: [
         { id: "home", icon: "home", name: Translation.tr("Home") },
-        { id: "screen", icon: "smart_display", name: Translation.tr("Screen and apps") },
-        { id: "camera", icon: "videocam", name: Translation.tr("Camera and mic") },
+        { id: "screen", icon: "smart_display", name: Translation.tr("Screen & apps") },
+        { id: "camera", icon: "videocam", name: Translation.tr("Camera & mic") },
         { id: "gallery", icon: "photo_library", name: Translation.tr("Gallery") },
         { id: "people", icon: "contacts", name: Translation.tr("Contacts") }
     ]

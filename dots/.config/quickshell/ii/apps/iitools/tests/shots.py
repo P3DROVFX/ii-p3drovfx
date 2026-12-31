@@ -35,7 +35,7 @@ STATES = ("off", "unpaired", "away", "noshell")
 
 def palette(dark):
     v = dict(x.split(":", 1) for x in (DARK if dark else LIGHT).split(";"))
-    more = {"surface_container_lowest": "#000000" if dark else "#ffffff", "inverse_primary": "#7a2fd6" if dark else "#c99cfc", "inverse_surface": "#e5dfec" if dark else "#211035", "inverse_on_surface": "#28232e" if dark else "#f8f3fe", "shadow": "#000000"}
+    more = {"outline": "#948a9f" if dark else "#7c718a", "surface_container_lowest": "#000000" if dark else "#ffffff", "inverse_primary": "#7a2fd6" if dark else "#c99cfc", "inverse_surface": "#e5dfec" if dark else "#211035", "inverse_on_surface": "#28232e" if dark else "#f8f3fe", "shadow": "#000000"}
     return {k: v[n] for k, n in KEYS.items()} | more | {"darkmode": dark}
 
 
@@ -69,14 +69,14 @@ def compositor():
     if shutil.which("kwin_wayland"):
         p = subprocess.Popen(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--width", "1920", "--height", "1200", "--socket", display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         return p, display
-    conf = Path(tempfile.gettempdir()) / f"{display}.conf"
-    conf.write_text('output * resolution 1920x1200\nfor_window [app_id=".*"] floating enable, border none\n')
-    known = set(Path(os.environ["XDG_RUNTIME_DIR"]).glob("wayland-*"))
+    # sway picks the name of its display, so it is asked to write it down.
+    conf = Path(tempfile.mkdtemp(prefix=display)) / "config"
+    said = conf.with_name("display")
+    conf.write_text(f'output * resolution 1920x1200\nfor_window [app_id=".*"] floating enable, border none\nexec sh -c \'echo "$WAYLAND_DISPLAY" > {said}\'\n')
     p = subprocess.Popen(["sway", "-c", str(conf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**env, "WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1"})
     for _ in range(100):
-        new = [s for s in Path(os.environ["XDG_RUNTIME_DIR"]).glob("wayland-*") if s not in known and s.suffix != ".lock"]
-        if new:
-            return p, new[0].name
+        if said.exists() and (name := said.read_text().strip()):
+            return p, name
         time.sleep(0.1)
     raise SystemExit("no compositor")
 
@@ -118,9 +118,9 @@ def main():
                 topics = json.loads(Path(env["II_TOOLS_FIXTURE"]).read_text())
                 for topic, values in json.loads(o.set).items():
                     topics[topic] = {**topics.get(topic, {}), **values}
-                if state == "noshell":
-                    topics = {}
                 Path(env["II_TOOLS_FIXTURE"]).write_text(json.dumps(topics))
+                if state == "noshell":  # the real socket, which nobody listens on here
+                    del env["II_TOOLS_FIXTURE"]
                 wall = root / "state/quickshell/user/iilink/phonewall/demo"
                 wall.mkdir(parents=True)
                 shutil.copyfile(root / "phone/wall.png", wall / "home.png")

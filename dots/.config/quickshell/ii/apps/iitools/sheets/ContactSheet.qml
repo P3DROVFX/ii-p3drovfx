@@ -13,7 +13,7 @@ Sheet {
     readonly property var person: PhoneLink.contacts.list[root.at] ?? ({ id: "", name: "", org: "", photo: "", phones: [], mails: [] })
     readonly property bool starred: PhoneLink.contacts.favorites.includes(root.person.id)
     readonly property int count: root.person.phones.length + root.person.mails.length
-    readonly property var kinds: ({ cell: Translation.tr("Mobile"), mobile: Translation.tr("Mobile"), home: Translation.tr("Home"), work: Translation.tr("Work") })
+    readonly property var kinds: ({ cell: Translation.tr("Mobile"), mobile: Translation.tr("Mobile"), home: Translation.tr("Residential"), work: Translation.tr("Work") })
     title: Translation.tr("Contact")
     Follow { topics: ["contacts"] }
     actions: RoundButton {

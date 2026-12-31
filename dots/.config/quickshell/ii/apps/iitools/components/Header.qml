@@ -16,8 +16,8 @@ RowLayout {
     signal closed
 
     readonly property var names: ({
-        home: ["ii tools", MaterialShape.Shape.Cookie9Sided], screen: [Translation.tr("Screen and apps"), MaterialShape.Shape.Cookie12Sided],
-        camera: [Translation.tr("Camera and mic"), MaterialShape.Shape.Flower], gallery: [Translation.tr("Gallery"), MaterialShape.Shape.Clover4Leaf],
+        home: ["ii tools", MaterialShape.Shape.Cookie9Sided], screen: [Translation.tr("Screen & apps"), MaterialShape.Shape.Cookie12Sided],
+        camera: [Translation.tr("Camera & mic"), MaterialShape.Shape.Flower], gallery: [Translation.tr("Gallery"), MaterialShape.Shape.Clover4Leaf],
         people: [Translation.tr("Contacts"), MaterialShape.Shape.Cookie7Sided], settings: [Translation.tr("Settings"), MaterialShape.Shape.Sunny]
     })
     readonly property int alerts: PhoneLink.notifs.groups.reduce((n, g) => n + g.items.length, 0)

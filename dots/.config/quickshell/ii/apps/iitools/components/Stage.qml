@@ -159,7 +159,7 @@ NeuralCard {
         icon: !root.mirror.available ? "download" : root.windowed ? "open_in_new" : root.failed ? "phonelink_off" : "smart_display"
         shape: root.windowed ? MaterialShape.Shape.Cookie12Sided : root.going ? MaterialShape.Shape.Sunny : root.failed ? MaterialShape.Shape.Cookie6Sided : MaterialShape.Shape.Cookie9Sided
         tone: "primary"
-        title: !root.mirror.available ? Translation.tr("scrcpy is missing") : root.windowed ? Translation.tr("Open in a window") : root.going ? Translation.tr("Starting the mirror") : root.failed ? Translation.tr("The mirror dropped") : Translation.tr("The phone's screen, here")
+        title: !root.mirror.available ? Translation.tr("scrcpy is missing") : root.windowed ? Translation.tr("The screen is in a window") : root.going ? Translation.tr("Starting the mirror") : root.failed ? Translation.tr("The mirror dropped") : Translation.tr("The phone's screen, here")
         body: !root.mirror.available ? Translation.tr("Install scrcpy and android-tools to see and control the phone.")
             : root.windowed ? Translation.tr("The mirror is in a scrcpy window of its own.")
             : root.going ? Translation.tr("Connecting to ADB on %1.").arg(root.where)

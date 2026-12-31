@@ -21,9 +21,9 @@ Item {
     Component {
         id: three
         Item {
-            MirrorPane { width: 320; height: parent.height; end: root.width < 1500 ? root.barRoom : 20 }
+            MirrorPane { width: 320; height: parent.height; end: root.width < 1572 ? root.barRoom : 20 }
             Stage { x: 332; width: parent.width - 332 - 376; height: parent.height }
-            AppsPane { x: parent.width - 364; width: 364; height: parent.height; end: root.width < 1500 ? root.barRoom : 20 }
+            AppsPane { x: parent.width - 364; width: 364; height: parent.height; end: root.width < 1572 ? root.barRoom : 20 }
         }
     }
     Component {

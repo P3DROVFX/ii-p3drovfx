@@ -37,7 +37,7 @@ NeuralCard {
         return (root.phone?.can ?? []).includes(`kdeconnect_${plugin}`);
     }
     readonly property var quick: [
-        { icon: PhoneLink.device.ringing ? "notifications_off" : "phone_in_talk", label: PhoneLink.device.ringing ? Translation.tr("Stop ringing") : Translation.tr("Ring"), tip: Translation.tr("Make the phone ring"), on: PhoneLink.device.ringing, ok: root.can("findmyphone"), run: () => PhoneLink.ask("device.ring") },
+        { icon: PhoneLink.device.ringing ? "notifications_off" : "phone_in_talk", label: PhoneLink.device.ringing ? Translation.tr("Stop ringing") : Translation.tr("Ring phone"), tip: Translation.tr("Make the phone ring"), on: PhoneLink.device.ringing, ok: root.can("findmyphone"), run: () => PhoneLink.ask("device.ring") },
         { icon: "notifications_active", label: Translation.tr("Ping"), tip: Translation.tr("Send a ping"), ok: root.can("ping"), run: () => PhoneLink.ask("device.ping") },
         { icon: "content_paste", label: Translation.tr("Send clipboard"), tip: Translation.tr("Send what is copied on this PC to the phone"), ok: root.can("clipboard"), run: () => PhoneLink.ask("device.sendClipboard") },
         { icon: "upload_file", label: Translation.tr("Send file"), tip: Translation.tr("Choose a file, or drop one on this window"), ok: root.can("share"), run: () => PhoneLink.ask("device.pickFile") },
@@ -109,7 +109,7 @@ NeuralCard {
     // ── How it is doing ──
     Column {
         x: root.pad
-        y: phoneBox.y + phoneBox.height - height
+        y: (root.form === "band" ? buttons.y - 14 : phoneBox.y + phoneBox.height) - height
         spacing: 6
         Row {
             visible: (root.phone?.charge ?? -1) >= 0
@@ -117,7 +117,7 @@ NeuralCard {
             MText {
                 id: digits
                 text: root.phone?.charge ?? ""
-                size: root.big ? 176 : root.tight ? 100 : root.form === "side" ? 104 : 132
+                size: root.big ? 176 : root.tight ? 100 : root.form === "side" || root.form === "band" ? 104 : 132
                 leading: size * 0.9
                 axes: MonitorStyle.axesDigits
             }
@@ -200,7 +200,7 @@ NeuralCard {
     Row {
         id: buttons
         x: root.pad
-        y: root.form === "band" ? actions.y - 14 - height : root.buttonsLast ? root.blockBottom - height : actions.y - 14 - height
+        y: root.blockBottom - height - (root.buttonsLast ? 0 : actions.height + 14)
         width: root.form === "band" ? Math.min(360, phoneBox.x - 12 - root.pad)
             : root.buttonsLast ? Math.min(root.width - 2 * root.pad, root.pageWidth / 2 - 458) : root.width - 2 * root.pad
         height: 50
@@ -209,8 +209,9 @@ NeuralCard {
             tone: NeuralButton.Tone.Primary
             minimumWidth: 0
             width: parent.width - 8 - write.width
-            textWidth: root.buttonsLast && root.pageWidth < 1640 ? 110 : 125
-            mainText: ToolsStore.mirrorState === "live" ? Translation.tr("See the screen") : Translation.tr("Mirror the screen")
+            horizontalPadding: 16
+            textWidth: root.form === "side" || (root.buttonsLast && root.pageWidth < 1640) ? 110 : 125
+            mainText: ToolsStore.mirrorState === "live" ? Translation.tr("See the screen") : Translation.tr("Mirror screen")
             onClicked: ToolsStore.mirrorState === "live" ? ToolsStore.go("screen") : ToolsStore.startMirror()
         }
         NeuralButton {
@@ -218,14 +219,14 @@ NeuralCard {
             lightIndex: 3
             horizontalPadding: 16
             materialIcon: "keyboard"
-            mainText: Translation.tr("Type")
+            mainText: Translation.tr("Write")
             onClicked: ToolsStore.toggleSheet("keyboard")
         }
     }
     Grid {
         id: actions
         x: root.pad
-        y: (root.buttonsLast ? buttons.y - 14 : root.blockBottom) - height
+        y: root.blockBottom - height - (root.buttonsLast ? buttons.height + 14 : 0)
         width: root.width - 2 * root.pad
         columns: root.quick.length / root.rows
         spacing: 3
@@ -266,6 +267,8 @@ NeuralCard {
                         text: act.spec.label
                         size: root.tight ? 12 : 13
                         leading: 15
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         axes: MonitorStyle.axesStrong
                         color: act.ink
                     }

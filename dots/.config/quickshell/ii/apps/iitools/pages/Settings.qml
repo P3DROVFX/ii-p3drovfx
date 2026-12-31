@@ -40,14 +40,16 @@ Item {
                 y: 2
                 spacing: 3
                 // The names decide the widths; what is left over is shared.
+                property int made: 0
                 readonly property real spare: {
                     let used = -3;
-                    for (let i = 0; i < names.count; i++)
+                    for (let i = 0; i < line.made; i++)
                         used += (names.itemAt(i)?.natural ?? 0) + 3;
                     return Math.max(0, (tabs.width - used) / Math.max(1, names.count));
                 }
                 Repeater {
                     id: names
+                    onItemAdded: line.made++
                     model: ToolsOptions.categories
                     DynCard {
                         id: tab

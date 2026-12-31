@@ -43,7 +43,7 @@ Item {
         BigMessage {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -40
-            width: Math.min(460, parent.width - 48)
+            width: Math.min(560, parent.width - 48)
             icon: root.says.icon
             shape: root.says.shape
             title: root.says.title

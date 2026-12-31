@@ -54,9 +54,15 @@ ColumnLayout {
     }
     Flow {
         id: row
+        readonly property real natural: {
+            let w = -row.spacing;
+            for (const c of row.visibleChildren)
+                w += c.width + row.spacing;
+            return w;
+        }
         Layout.alignment: Qt.AlignHCenter
-        Layout.maximumWidth: root.textWidth
-        Layout.preferredWidth: Math.min(root.textWidth, row.childrenRect.width)
+        Layout.maximumWidth: root.width
+        Layout.preferredWidth: Math.min(root.width, row.natural)
         visible: row.visibleChildren.length > 0
         spacing: 8
     }

@@ -14,7 +14,7 @@ Item {
     property int columns: 2
     property int rows: 2
     property var days: [] // seven totals in seconds, today last
-    property var top: []
+    property var leaders: []
     readonly property real most: Math.max(1, ...root.days)
     readonly property int today: root.days[6] ?? 0
 
@@ -34,7 +34,7 @@ Item {
                 });
                 const sum = app => (app.h ?? []).reduce((a, b) => a + b, 0);
                 root.days = lines.map(apps => apps.reduce((n, app) => n + sum(app), 0));
-                root.top = (lines[6] ?? []).map(app => ({ name: app.name || app.pkg, seconds: sum(app) })).sort((a, b) => b.seconds - a.seconds).slice(0, 2);
+                root.leaders = (lines[6] ?? []).map(app => ({ name: app.name || app.pkg, seconds: sum(app) })).sort((a, b) => b.seconds - a.seconds).slice(0, 2);
             }
         }
     }
@@ -86,7 +86,7 @@ Item {
             height: visible ? implicitHeight : 0
             spacing: 3
             Repeater {
-                model: list.visible ? root.top : []
+                model: list.visible ? root.leaders : []
                 Rectangle {
                     required property var modelData
                     width: list.width

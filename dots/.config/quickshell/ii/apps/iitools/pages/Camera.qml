@@ -36,6 +36,6 @@ Item {
         width: root.side
         height: root.height
         active: !root.stacked
-        sourceComponent: MicPane { end: root.width < 1500 ? 104 : 20 }
+        sourceComponent: MicPane { end: root.width < 1572 ? 104 : 20 }
     }
 }

@@ -11,7 +11,7 @@ QtObject {
     readonly property var shell: root.sample?.shell ?? null
     readonly property real memoryUsed: root.sample?.ram ? root.sample.ram.total - root.sample.ram.avail : 0
     readonly property string memoryTotal: root.sample?.ram ? ToolsFormat.gigabytes(root.sample.ram.total) : "—"
-    readonly property var heat: [Translation.tr("Cool"), Translation.tr("Light"), Translation.tr("Moderate"), Translation.tr("Severe"), Translation.tr("Critical"), Translation.tr("Emergency"), Translation.tr("Shutdown")]
+    readonly property var heat: [Translation.tr("Cool"), Translation.tr("Slightly warm"), Translation.tr("Moderate"), Translation.tr("Severe"), Translation.tr("Critical"), Translation.tr("Emergency"), Translation.tr("Shutting down")]
     readonly property var tiles: {
         const s = root.sample, b = s?.battery, none = "—";
         const watts = b?.mv && b?.ma ? Math.abs(b.mv * b.ma) / 1e6 : -1;
@@ -36,7 +36,7 @@ QtObject {
         ].filter(k => k.bytes > 0);
     }
     readonly property var sensors: {
-        const t = root.shell?.temps ?? {}, names = { skin: Translation.tr("Skin"), cpu: "CPU", gpu: "GPU", ram: "RAM", modem: "Modem", usb: "USB" };
+        const t = root.shell?.temps ?? {}, names = { skin: Translation.tr("Phone body"), cpu: "CPU", gpu: "GPU", ram: "RAM", modem: "Modem", usb: "USB" };
         return Object.keys(names).filter(k => typeof t[k] === "number").map(k => ({ name: names[k], value: `${Math.round(t[k])} °C` }));
     }
     /// Each core's load (0 to 1) with Shizuku, its clock against its highest otherwise.

@@ -72,7 +72,7 @@ Singleton {
     readonly property var sections: ({
         // ── The screen ──
         mirror: { title: tr("Mirror"), icon: "smart_display", rows: [
-            root._toggle("app.embed", tr("Mirror inside the app"), "", { help: tr("On, the phone's screen shows on the Screen and apps page, touch and keyboard included. Off, it opens as a separate scrcpy window.") }),
+            root._toggle("app.embed", tr("Mirror inside the app"), "", { help: tr("On, the phone's screen shows on the Screen & apps page, touch and keyboard included. Off, it opens as a separate scrcpy window.") }),
             root._toggle("phone.scrcpy.stayAwake", tr("Stay awake")),
             root._toggle("phone.scrcpy.turnScreenOff", tr("Turn screen off")),
             root._toggle("phone.scrcpy.noPowerOn", tr("No power on device")),
@@ -253,7 +253,7 @@ Singleton {
         ...PhoneLink.link.pcs.map(pc => root._button(pc.name || "PC", pc.online ? tr("Connected") : tr("Offline"), pc.online ? tr("Unpair") : tr("Wake"), pc.online ? "link_off" : "power_settings_new",
             () => PhoneLink.ask(pc.online ? "pc.unpair" : "pc.wake", pc.id), { confirm: pc.online })),
         root._button(tr("Show a code"), PhoneLink.link.pcCode ? tr("Code: %1").arg(PhoneLink.link.pcCode) : tr("The code is valid for 2 minutes"), PhoneLink.link.pcCode ? tr("Close") : tr("Show code"), "pin", () => PhoneLink.ask("pc.code", !PhoneLink.link.pcCode), { when: () => root.on("iiTools.pcLink.enable") }),
-        root._button(tr("I have a code"), PhoneLink.link.pcLooking ? tr("Looking for PCs on this network…") : PhoneLink.link.pcFound.length ? tr("Type the code the other PC shows, then press Enter") : tr("Looks for PCs that show a code on this network"), tr("Look"), "search", () => PhoneLink.ask("pc.look"), { when: () => root.on("iiTools.pcLink.enable") }),
+        root._button(tr("I have a code"), PhoneLink.link.pcLooking ? tr("Looking for PCs on this network…") : PhoneLink.link.pcFound.length ? tr("Type the code the other PC shows, then press Enter") : tr("Looks for PCs that show a code on this network"), tr("Search"), "search", () => PhoneLink.ask("pc.look"), { when: () => root.on("iiTools.pcLink.enable") }),
         ...PhoneLink.link.pcFound.map((pc, i) => ({ type: "code", title: pc.name || pc.addr, placeholder: "000 000", run: text => PhoneLink.ask("pc.join", i, text.replace(/\D/g, "")) }))
     ] })
     function section(id: string): var {
@@ -266,7 +266,7 @@ Singleton {
         { id: "link", name: tr("Connection"), icon: "phonelink_ring", sections: ["service", "phones", "reach", "web", "pcs"] },
         { id: "screen", name: tr("Screen"), icon: "smart_display", sections: ["mirror", "image", "input", "adb", "wifi"] },
         { id: "apps", name: tr("Apps"), icon: "apps", sections: ["apps", "session", "display"] },
-        { id: "av", name: tr("Camera and mic"), icon: "videocam", sections: ["camera", "mic"] },
+        { id: "av", name: tr("Camera & mic"), icon: "videocam", sections: ["camera", "mic"] },
         { id: "people", name: tr("Alerts and contacts"), icon: "notifications", sections: ["notifications", "dnd", "calls", "people"] },
         { id: "modules", name: tr("Modules"), icon: "extension", sections: ["sharing", "monitor"] },
         { id: "diagnostics", name: tr("Diagnostics"), icon: "troubleshoot", sections: ["diagnostics", "helper", "more"] }

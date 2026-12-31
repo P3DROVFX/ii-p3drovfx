@@ -29,15 +29,13 @@ Rectangle {
         else if (ToolsStore.editing)
             ToolsStore.editing = false;
     }
-    Repeater {
+    Instantiator {
         model: ToolsStore.pages
-        Item {
+        Shortcut {
             required property string modelData
             required property int index
-            Shortcut {
-                sequences: [`Ctrl+${parent.index + 1}`]
-                onActivated: ToolsStore.go(parent.modelData)
-            }
+            sequences: [`Ctrl+${index + 1}`]
+            onActivated: ToolsStore.go(modelData)
         }
     }
 
