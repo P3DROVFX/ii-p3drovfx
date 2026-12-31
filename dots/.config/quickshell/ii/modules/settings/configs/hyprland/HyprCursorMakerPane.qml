@@ -59,6 +59,7 @@ HyprPane {
     property int normalFrames: 1
     property string normalFormat: ""
     property bool normalKeepEmbedded: false
+    property int normalRotateDeg: 0
 
     property string pointerPath: ""
     property string pointerRawPreview: ""
@@ -71,6 +72,7 @@ HyprPane {
     property int pointerFrames: 1
     property string pointerFormat: ""
     property bool pointerKeepEmbedded: false
+    property int pointerRotateDeg: 0
 
     // Complete pack state: map roleId -> { path, previewPng, hotspotX, hotspotY, keepHotspot, frames, format, width, height, name }
     property var packSlots: ({})
@@ -364,6 +366,7 @@ HyprPane {
                     maker.pointerFrames = info.frames ?? 1;
                     maker.pointerFormat = info.format ?? "";
                     maker.pointerKeepEmbedded = keep;
+                    maker.pointerRotateDeg = Number(info.rotateDeg ?? 0) % 360;
                 } else {
                     maker.normalPath = info.path;
                     maker.normalRawPreview = info.previewPng;
@@ -372,6 +375,7 @@ HyprPane {
                     maker.normalFrames = info.frames ?? 1;
                     maker.normalFormat = info.format ?? "";
                     maker.normalKeepEmbedded = keep;
+                    maker.normalRotateDeg = Number(info.rotateDeg ?? 0) % 360;
                 }
             }
             maker.setStatus(
@@ -442,6 +446,7 @@ HyprPane {
             maker.normalFrames = 1;
             maker.normalFormat = "";
             maker.normalKeepEmbedded = false;
+            maker.normalRotateDeg = 0;
         } else {
             maker.pointerPath = "";
             maker.pointerRawPreview = "";
@@ -454,6 +459,7 @@ HyprPane {
             maker.pointerFrames = 1;
             maker.pointerFormat = "";
             maker.pointerKeepEmbedded = false;
+            maker.pointerRotateDeg = 0;
         }
     }
 
@@ -475,7 +481,8 @@ HyprPane {
                 "frames": maker.normalFrames,
                 "hotspotX": maker.normalHotspotX,
                 "hotspotY": maker.normalHotspotY,
-                "keepHotspot": maker.normalKeepEmbedded
+                "keepHotspot": maker.normalKeepEmbedded,
+                "rotateDeg": maker.normalRotateDeg
             };
         }
         if (maker.pointerPath !== "") {
@@ -487,7 +494,8 @@ HyprPane {
                 "frames": maker.pointerFrames,
                 "hotspotX": maker.pointerHotspotX,
                 "hotspotY": maker.pointerHotspotY,
-                "keepHotspot": maker.pointerKeepEmbedded
+                "keepHotspot": maker.pointerKeepEmbedded,
+                "rotateDeg": maker.pointerRotateDeg
             };
         }
         maker.packSlots = next;
@@ -513,6 +521,8 @@ HyprPane {
         maker._pendingPreviewSlots = maker._pendingPreviewSlots.slice(1);
         maker._previewSlotActive = slot;
         const path = slot === "normal" ? maker.normalPath : maker.pointerPath;
+        const slotRot = slot === "normal" ? maker.normalRotateDeg : maker.pointerRotateDeg;
+        const totalRot = (maker.rotateDeg + slotRot) % 360;
         const args = [
             "preview", path,
             "--size", "192",
@@ -520,7 +530,7 @@ HyprPane {
             "--bg-remove", maker.bgRemove,
             "--bg-tolerance", String(Math.round(maker.bgTolerance)),
             "--padding", String(Math.round(maker.paddingPct)),
-            "--rotate", String(maker.rotateDeg),
+            "--rotate", String(totalRot),
             "--outline", String(maker.outlineEnabled ? 2 : 0),
             "--outline-color", maker.outlineColor,
             "--hotspot-x", String(slot === "normal" ? maker.normalHotspotX : maker.pointerHotspotX),
@@ -556,17 +566,19 @@ HyprPane {
         const items = [];
         if (maker.mode === "two") {
             if (maker.normalPath !== "") {
+                const nRot = (maker.rotateDeg + maker.normalRotateDeg) % 360;
                 items.push({
                     "role": "default",
                     "path": maker.normalPath,
-                    "keepHotspot": maker.normalKeepEmbedded && !maker.hasTransformFx,
+                    "keepHotspot": maker.normalKeepEmbedded && !maker.hasTransformFx && maker.normalRotateDeg === 0,
                     "hotspotX": maker.normalHotspotX,
                     "hotspotY": maker.normalHotspotY,
                     "bgRemove": maker.bgRemove,
                     "bgTolerance": maker.bgTolerance,
                     "trimAlpha": maker.trimAlpha,
                     "paddingPct": maker.paddingPct,
-                    "rotateDeg": maker.rotateDeg,
+                    "rotateDeg": nRot,
+                    "slotRotateDeg": maker.normalRotateDeg,
                     "flipX": maker.flipX,
                     "shadow": maker.dropShadow,
                     "outlineWidth": maker.outlineEnabled ? 2 : 0,
@@ -574,17 +586,19 @@ HyprPane {
                 });
             }
             if (maker.pointerPath !== "") {
+                const pRot = (maker.rotateDeg + maker.pointerRotateDeg) % 360;
                 items.push({
                     "role": "pointer",
                     "path": maker.pointerPath,
-                    "keepHotspot": maker.pointerKeepEmbedded && !maker.hasTransformFx,
+                    "keepHotspot": maker.pointerKeepEmbedded && !maker.hasTransformFx && maker.pointerRotateDeg === 0,
                     "hotspotX": maker.pointerHotspotX,
                     "hotspotY": maker.pointerHotspotY,
                     "bgRemove": maker.bgRemove,
                     "bgTolerance": maker.bgTolerance,
                     "trimAlpha": maker.trimAlpha,
                     "paddingPct": maker.paddingPct,
-                    "rotateDeg": maker.rotateDeg,
+                    "rotateDeg": pRot,
+                    "slotRotateDeg": maker.pointerRotateDeg,
                     "flipX": maker.flipX,
                     "shadow": maker.dropShadow,
                     "outlineWidth": maker.outlineEnabled ? 2 : 0,
@@ -597,17 +611,20 @@ HyprPane {
                 const slot = maker.packSlots[roleId];
                 if (!slot || !slot.path) continue;
                 const isWin = slot.format === "cur" || slot.format === "ani";
+                const slotRot = Number(slot.rotateDeg ?? 0) % 360;
+                const totalRot = (maker.rotateDeg + slotRot) % 360;
                 items.push({
                     "role": roleId,
                     "path": slot.path,
-                    "keepHotspot": Boolean(slot.keepHotspot) && isWin && !maker.hasTransformFx,
+                    "keepHotspot": Boolean(slot.keepHotspot) && isWin && !maker.hasTransformFx && slotRot === 0,
                     "hotspotX": slot.hotspotX ?? 0,
                     "hotspotY": slot.hotspotY ?? 0,
                     "bgRemove": isWin ? "none" : maker.bgRemove,
                     "bgTolerance": maker.bgTolerance,
                     "trimAlpha": isWin ? false : maker.trimAlpha,
                     "paddingPct": isWin ? 0 : maker.paddingPct,
-                    "rotateDeg": maker.rotateDeg,
+                    "rotateDeg": totalRot,
+                    "slotRotateDeg": slotRot,
                     "flipX": maker.flipX,
                     "shadow": maker.dropShadow,
                     "outlineWidth": isWin ? 0 : (maker.outlineEnabled ? 2 : 0),
@@ -873,9 +890,15 @@ HyprPane {
             frameCount: maker.normalFrames
             fileFormat: maker.normalFormat
             backdrop: maker.backdrop
-            hasFx: maker.hasTransformFx
+            hasFx: maker.hasTransformFx || maker.normalRotateDeg !== 0
+            rotateDeg: maker.normalRotateDeg
             onPickRequested: maker.pickFile("normal")
             onClearRequested: maker.clearSlot("normal")
+            onRotateRequested: deg => {
+                maker.normalShowingFx = false;
+                maker.normalRotateDeg = deg;
+                maker.normalKeepEmbedded = false;
+            }
             onPreviewFxRequested: {
                 if (maker.normalShowingFx) maker.normalShowingFx = false;
                 else maker.queueFxPreview("normal");
@@ -900,9 +923,15 @@ HyprPane {
             frameCount: maker.pointerFrames
             fileFormat: maker.pointerFormat
             backdrop: maker.backdrop
-            hasFx: maker.hasTransformFx
+            hasFx: maker.hasTransformFx || maker.pointerRotateDeg !== 0
+            rotateDeg: maker.pointerRotateDeg
             onPickRequested: maker.pickFile("pointer")
             onClearRequested: maker.clearSlot("pointer")
+            onRotateRequested: deg => {
+                maker.pointerShowingFx = false;
+                maker.pointerRotateDeg = deg;
+                maker.pointerKeepEmbedded = false;
+            }
             onPreviewFxRequested: {
                 if (maker.pointerShowingFx) maker.pointerShowingFx = false;
                 else maker.queueFxPreview("pointer");
@@ -990,6 +1019,14 @@ HyprPane {
             fileFormat: activeEntry ? String(activeEntry.format ?? "") : ""
             backdrop: maker.backdrop
             hasFx: false
+            rotateDeg: activeEntry ? Number(activeEntry.rotateDeg ?? 0) % 360 : 0
+            onRotateRequested: deg => {
+                if (!activeEntry) return;
+                maker.updatePackSlot(maker.activePackRole, Object.assign({}, activeEntry, {
+                    "rotateDeg": deg,
+                    "keepHotspot": false
+                }));
+            }
             onPickRequested: maker.pickFile("packRole:" + maker.activePackRole)
             onClearRequested: {
                 const rid = maker.activePackRole;
@@ -1840,12 +1877,14 @@ HyprPane {
         property string fileFormat: ""
         property string backdrop: "checker"
         property bool hasFx: false
+        property int rotateDeg: 0
 
         signal pickRequested
         signal clearRequested
         signal previewFxRequested
         signal exitFxRequested
         signal hotspotPicked(real hx, real hy)
+        signal rotateRequested(int deg)
 
         readonly property bool loaded: card.sourcePath !== ""
         readonly property string shownImage: card.previewPath !== "" ? card.previewPath : card.sourcePath
@@ -1992,6 +2031,7 @@ HyprPane {
                     width: Math.min(stage.width - 24, stage.height - 24)
                     height: width
                     anchors.centerIn: parent
+                    rotation: card.showingFx ? 0 : card.rotateDeg
 
                     Image {
                         id: previewImg
@@ -2105,6 +2145,65 @@ HyprPane {
                         text: card.showingFx ? Translation.tr("Raw") : Translation.tr("FX")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: card.showingFx ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: card.loaded
+                Layout.fillWidth: true
+                spacing: 6
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Rotate")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                }
+
+                RippleButton {
+                    implicitWidth: 28
+                    implicitHeight: 26
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: Appearance.colors.colLayer3
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    onClicked: card.rotateRequested((card.rotateDeg + 270) % 360)
+                    contentItem: MaterialSymbol {
+                        text: "rotate_left"
+                        iconSize: 16
+                        color: Appearance.colors.colOnLayer1
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                RippleButton {
+                    implicitHeight: 26
+                    horizontalPadding: 8
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: card.rotateDeg !== 0 ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer3
+                    colBackgroundHover: card.rotateDeg !== 0 ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover
+                    onClicked: card.rotateRequested(0)
+                    contentItem: StyledText {
+                        text: `${card.rotateDeg}°`
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: card.rotateDeg !== 0 ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                    }
+                }
+
+                RippleButton {
+                    implicitWidth: 28
+                    implicitHeight: 26
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: Appearance.colors.colLayer3
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    onClicked: card.rotateRequested((card.rotateDeg + 90) % 360)
+                    contentItem: MaterialSymbol {
+                        text: "rotate_right"
+                        iconSize: 16
+                        color: Appearance.colors.colOnLayer1
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }

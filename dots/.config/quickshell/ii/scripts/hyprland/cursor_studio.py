@@ -1595,6 +1595,7 @@ def parse_cursor_pack(manifest_path: Path, aliases_data: dict) -> dict:
             "hotspotX": float(entry.get("hotspotX", 0.0)),
             "hotspotY": float(entry.get("hotspotY", 0.0)),
             "keepHotspot": bool(entry.get("keepHotspot", asset_path.suffix.lower() in WIN_EXTS)),
+            "rotateDeg": int(entry.get("rotateDeg", 0)) % 360,
         })
     if not resolved_items:
         raise ValueError("cursor-pack.json contains no usable cursor assets.")
@@ -1730,6 +1731,7 @@ def _inspect_resolved_paths(paths: list[str], source_url: str = "", label_hint: 
                 "hotspotX": round(entry["hotspotX"], 4),
                 "hotspotY": round(entry["hotspotY"], 4),
                 "keepHotspot": entry["keepHotspot"],
+                "rotateDeg": int(entry.get("rotateDeg", 0)) % 360,
                 "previewPng": str(preview_path),
             })
         role_ids = {it["role"] for it in items if it["role"] != "skip"}
@@ -2342,13 +2344,17 @@ def export_cursor_pack(spec: dict, dest_zip: Path) -> dict:
                 used_asset_names.add(asset_name)
                 rel_asset = f"assets/{asset_name}"
                 zf.write(src, rel_asset)
-                manifest_items.append({
+                entry_out = {
                     "role": role,
                     "asset": rel_asset,
                     "hotspotX": round(float(item.get("hotspotX", roles_by_id[role]["defaultHotspot"][0])), 4),
                     "hotspotY": round(float(item.get("hotspotY", roles_by_id[role]["defaultHotspot"][1])), 4),
                     "keepHotspot": bool(item.get("keepHotspot", ext in WIN_EXTS)),
-                })
+                }
+                slot_rot = int(item.get("slotRotateDeg", 0)) % 360
+                if slot_rot:
+                    entry_out["rotateDeg"] = slot_rot
+                manifest_items.append(entry_out)
 
             manifest = {
                 "format": PACK_FORMAT_ID,
