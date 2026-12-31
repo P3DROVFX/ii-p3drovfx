@@ -20,6 +20,8 @@ RowLayout {
     property string leadingIcon: "photo_size_select_small"
     property string trailingIcon: "photo_size_select_large"
     property real trackWidth: 150
+    property string valueSuffix: ""
+    property bool snapToStep: false
 
     signal moved(real newValue)
 
@@ -97,7 +99,7 @@ RowLayout {
             StyledText {
                 id: valLbl
                 anchors.centerIn: parent
-                text: String(Math.round(root.value))
+                text: String(Math.round(root.value)) + root.valueSuffix
                 font.pixelSize: 13
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnSurface
@@ -112,7 +114,11 @@ RowLayout {
 
             function updateFromX(mx: real): void {
                 const t = Math.max(0, Math.min(1, mx / Math.max(1, width)));
-                const v = Math.round(root.from + t * (root.to - root.from));
+                const raw = root.from + t * (root.to - root.from);
+                const stepped = (root.snapToStep && root.stepSize > 0)
+                    ? (root.from + Math.round((raw - root.from) / root.stepSize) * root.stepSize)
+                    : raw;
+                const v = Math.max(root.from, Math.min(root.to, Math.round(stepped)));
                 if (v !== root.value) {
                     root.value = v;
                     root.moved(v);

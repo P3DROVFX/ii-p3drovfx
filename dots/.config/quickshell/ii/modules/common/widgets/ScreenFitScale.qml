@@ -19,14 +19,17 @@ FocusScope {
 
     /** The screen the window is on; its logical size picks the zoom. */
     property var screen: null
-    /** Smallest zoom: past it the content would be too small to read, so it scrolls/clips. */
+    /** Smallest auto-fit zoom: past it the content would be too small to read, so it scrolls/clips. */
     property real minimumScale: 0.7
+    /** Optional user-configured scale multiplier layered on top of autoScale (1.0 = default). */
+    property real userScale: 1.0
     readonly property real designWidth: 1920
     readonly property real designHeight: 1080
     readonly property real screenWidth: root.screen?.width ?? root.designWidth
     readonly property real screenHeight: root.screen?.height ?? root.designHeight
-    readonly property real contentScale: Math.max(root.minimumScale,
+    readonly property real autoScale: Math.max(root.minimumScale,
         Math.min(1, root.screenWidth / root.designWidth, root.screenHeight / root.designHeight))
+    readonly property real contentScale: Math.max(0.5, Math.min(1.6, root.autoScale * root.userScale))
 
     default property alias content: inner.data
 

@@ -1080,9 +1080,17 @@ Item {
 
     readonly property int locationCount: (FileManagerService.roots?.length ?? 0) + root.placesRows.length
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    Item {
+        id: sidebarScaleHost
+        readonly property real s: Math.max(0.5, FileManagerStyle.sidebarScale)
+        width: root.width / s
+        height: root.height / s
+        scale: s
+        transformOrigin: Item.TopLeft
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
 
         // ── Brand Header (56px) ─────────────────────────────────────────
         Item {
@@ -1934,6 +1942,7 @@ Item {
                 }
             ]
             onRowTriggered: row => root.handleRowClick(row)
+        }
         }
     }
 

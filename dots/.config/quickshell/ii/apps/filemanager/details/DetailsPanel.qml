@@ -108,7 +108,7 @@ M3ESideSheetSlot {
     onCanEnlargeChanged: if (!canEnlarge && wide) wide = false
 
     open: root.store?.detailsVisible ?? false
-    sheetWidth: (root.wide && root.canEnlarge) ? FileManagerStyle.detailsWidthWide : FileManagerStyle.detailsWidthNormal
+    sheetWidth: (root.wide && root.canEnlarge) ? FileManagerStyle.detailsPanelWidthWide : FileManagerStyle.detailsPanelWidthNormal
     layoutGap: FileManagerStyle.paneGap
 
     Loader {
@@ -119,14 +119,26 @@ M3ESideSheetSlot {
         width: root.sheetWidth
         active: root.shouldMount
 
-        sourceComponent: ClippingRectangle {
-            id: sheetCard
-            radius: FileManagerStyle.radiusPane
-            color: FileManagerStyle.colSurfaceLow
+        sourceComponent: Item {
+            id: detailsLoaderRoot
 
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: 0
+            Item {
+                id: detailsScaleHost
+                readonly property real s: Math.max(0.5, FileManagerStyle.sidebarScale)
+                width: detailsLoaderRoot.width / s
+                height: detailsLoaderRoot.height / s
+                scale: s
+                transformOrigin: Item.TopLeft
+
+                ClippingRectangle {
+                    id: sheetCard
+                    anchors.fill: parent
+                    radius: FileManagerStyle.radiusPane
+                    color: FileManagerStyle.colSurfaceLow
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 0
 
                 // ── Header (64px) ───────────────────────────────────────
                 Item {
@@ -418,6 +430,8 @@ M3ESideSheetSlot {
                         }
                     }
                 }
+            }
+            }
             }
         }
     }

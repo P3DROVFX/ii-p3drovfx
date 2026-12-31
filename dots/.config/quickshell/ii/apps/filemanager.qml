@@ -380,9 +380,26 @@ ApplicationWindow {
         }
     }
 
+    // Small-monitor readability boost: when ScreenFitScale zooms the app down on compact displays,
+    // compensate the left rail and right details panel so their dense text and controls stay legible
+    // alongside the larger center content, while letting the user tune both scales in Settings.
+    readonly property real autoSidebarBoost: fitScale.autoScale < 0.999
+        ? Math.min(1.22, 1.0 / Math.sqrt(Math.max(0.5, fitScale.autoScale)))
+        : 1.0
+    readonly property real effectiveSidebarScale: Math.max(0.75, Math.min(1.5, root.autoSidebarBoost * store.sidebarScale))
+
+    Binding {
+        target: FileManagerStyle
+        property: "sidebarScale"
+        value: root.effectiveSidebarScale
+    }
+
     ScreenFitScale {
+        id: fitScale
         anchors.fill: parent
         screen: root.screen
+        minimumScale: 0.78
+        userScale: store.uiScale
 
         Item {
             id: windowSurface
@@ -529,7 +546,7 @@ ApplicationWindow {
                             // A sheet restored open at window start holds its width from the first frame;
                             // any later one is loaded at 0 and slides in.
                             property bool slideIn: false
-                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsWidthNormal : 0)
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsPanelWidthNormal : 0)
                             Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen && !slideIn ? FileManagerStyle.paneGap : 0)
                             // Not a binding on `item`: deactivating destroys the item, which re-ran
                             // such a binding while `active` was being written (a binding loop).

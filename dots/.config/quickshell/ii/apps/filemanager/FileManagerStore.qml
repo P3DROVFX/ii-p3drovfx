@@ -45,11 +45,29 @@ QtObject {
     property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
     property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
     property bool smoothScroll: true
+    property real uiScale: 1.0                // 0.75 .. 1.30 (multiplier over ScreenFitScale auto-fit)
+    property real sidebarScale: 1.0           // 0.85 .. 1.35 (proportion/scale for left rail & right details panel)
     property bool simpleIcons: false
     onSimpleIconsChanged: FileManagerStyle.simpleIcons = store.simpleIcons
     property bool packIcons: false
     onPackIconsChanged: FileManagerStyle.packIcons = store.packIcons
     property bool searchOnType: false
+
+    function setUiScale(val: real): void {
+        const clamped = Math.max(0.75, Math.min(1.30, Math.round(Number(val) * 100) / 100));
+        if (Math.abs(store.uiScale - clamped) < 0.001)
+            return;
+        store.uiScale = clamped;
+        store.scheduleSave();
+    }
+
+    function setSidebarScale(val: real): void {
+        const clamped = Math.max(0.85, Math.min(1.35, Math.round(Number(val) * 100) / 100));
+        if (Math.abs(store.sidebarScale - clamped) < 0.001)
+            return;
+        store.sidebarScale = clamped;
+        store.scheduleSave();
+    }
     signal typeToSearchRequested(string ch)
     property string startupBehavior: "home"   // "home" | "restore"
     property bool continueLastLocation: false
@@ -1483,6 +1501,10 @@ QtObject {
             store.defaultSortDir = parsed.defaultSortDir;
         if (typeof parsed.smoothScroll === "boolean")
             store.smoothScroll = parsed.smoothScroll;
+        if (typeof parsed.uiScale === "number" && parsed.uiScale >= 0.75 && parsed.uiScale <= 1.30)
+            store.uiScale = Math.round(parsed.uiScale * 100) / 100;
+        if (typeof parsed.sidebarScale === "number" && parsed.sidebarScale >= 0.85 && parsed.sidebarScale <= 1.35)
+            store.sidebarScale = Math.round(parsed.sidebarScale * 100) / 100;
         if (typeof parsed.simpleIcons === "boolean")
             store.simpleIcons = parsed.simpleIcons;
         if (typeof parsed.packIcons === "boolean")
@@ -1616,6 +1638,8 @@ QtObject {
             defaultSort: store.defaultSort,
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
+            uiScale: store.uiScale,
+            sidebarScale: store.sidebarScale,
             simpleIcons: store.simpleIcons,
             packIcons: store.packIcons,
             searchOnType: store.searchOnType,
