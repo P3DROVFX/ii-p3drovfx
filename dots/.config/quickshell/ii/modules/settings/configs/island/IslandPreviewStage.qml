@@ -13,6 +13,7 @@ import qs.modules.ii.bar.shared
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.bubble
 import qs.modules.ii.dynamicIsland.styles.notch
+import qs.modules.ii.topLayer.osd
 import qs.modules.settings.configs.colors
 import "IslandCatalog.js" as Catalog
 import "../../../../services/windowSwitcher/WindowSwitcherLogic.js" as SwitcherLogic

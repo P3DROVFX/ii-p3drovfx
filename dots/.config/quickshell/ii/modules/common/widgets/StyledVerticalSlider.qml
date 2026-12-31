@@ -5,229 +5,194 @@ import qs.services
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell.Widgets
 
+/**
+ * Material 3 Expressive vertical slider: a thick track cut in two by a bar-shaped handle.
+ * See https://m3.material.io/components/sliders/overview
+ *
+ * The icon stays at the top of the track and the number at the bottom, so neither chases the
+ * handle: each one only swaps to the other half of the track, and to its colour, when the
+ * handle needs the room.
+ */
 Slider {
     id: root
-    orientation: Qt.Vertical
 
-    property list<real> stopIndicatorValues: [to]
-    property list<real> dividerValues: []
-    enum Configuration {
-        Wavy = 4,
-        X0 = 3,
-        XS = 12,
-        S = 18,
-        M = 30,
-        L = 42,
-        XL = 72
-    }
+    property real trackWidth: 40
+    property real trackRadius: Appearance.rounding.small
+    property real innerRadius: Appearance.rounding.unsharpen
+    property real handleLength: trackWidth + 12
+    property real handleThickness: 4
+    property real handleGap: 6
 
-    property var configuration: StyledVerticalSlider.Configuration.S
-
-    property real handleDefaultHeight: 5
-    property real handlePressedHeight: 3
-    property real rawValue: value
-    property bool showValueLabel: true
-    property color highlightColor: rawValue > to ? Appearance.colors.colErrorContainer : Appearance.colors.colPrimary
-    property color trackColor: Config.options.appearance.colorfulScrollbar ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
-    property color handleColor: rawValue > to ? Appearance.colors.colError : Appearance.colors.colPrimary
-    property color dotColor: Appearance.m3colors.m3onSecondaryContainer
-    property color dotColorHighlighted: Appearance.m3colors.m3onPrimary
-    property real unsharpenRadius: Appearance.rounding.unsharpen
-    property real trackWidth: configuration
-
-    readonly property bool sharpMode: Config.options.appearance.sharpMode
-    property real trackRadius: sharpMode ? 0 : trackWidth >= StyledVerticalSlider.Configuration.XL ? 21
-        : trackWidth >= StyledVerticalSlider.Configuration.L ? 12
-        : trackWidth >= StyledVerticalSlider.Configuration.M ? 9
-        : trackWidth >= StyledVerticalSlider.Configuration.S ? 6
-        : width / 2
-        
-    property real handleWidth: (configuration === StyledVerticalSlider.Configuration.Wavy) ? 24 : (configuration === StyledVerticalSlider.Configuration.X0) ? 14 : Math.max(33, trackWidth + 9)
-    property real handleHeight: root.pressed ? handlePressedHeight : handleDefaultHeight
-    property real handleMargins: 4
-    property real dividerMargins: 2
-    property real trackDotSize: 3
-    property bool usePercentTooltip: true
-    property string tooltipContent: usePercentTooltip ? `${Math.round(((value - from) / (to - from)) * 100)}%` : `${Math.round(value)}`
-
-    // Icon properties
+    /** Fraction the slider stands for. Above 1 (boosted volume) it takes the error colours. */
+    property real rawValue: position
     property string materialSymbol: ""
-    property var shape: MaterialShape.Shape.Circle
+    property real iconSize: 20
+    property bool showValueLabel: true
+    property string valueText: `${Math.round(root.rawValue * 100)}`
+    /** Glide to values set from outside; dragging always follows the pointer. */
+    property bool animateValue: true
 
-    topPadding: handleMargins
-    bottomPadding: handleMargins
-    property real effectiveDraggingHeight: height - topPadding - bottomPadding
+    readonly property bool over: rawValue > 1.001
+    property color highlightColor: over ? Appearance.colors.colErrorContainer : Appearance.colors.colPrimary
+    property color highlightContentColor: over ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnPrimary
+    property color trackColor: Appearance.colors.colSecondaryContainer
+    property color trackContentColor: Appearance.colors.colOnSecondaryContainer
+    property color handleColor: over ? Appearance.colors.colError : Appearance.colors.colPrimary
 
-    Layout.fillHeight: true
-    from: 0
-    to: 1
-
-    property int valueAnimationDuration: 0
-
-    Behavior on value {
-        enabled: root.valueAnimationDuration > 0
+    // The one animated number; both halves, the handle, the icon and the label derive from it.
+    property real shownPosition: root.position
+    Behavior on shownPosition {
+        enabled: root.animateValue && !root.pressed && !Appearance.reducedMotion
         NumberAnimation {
-            duration: root.valueAnimationDuration
+            duration: Appearance.animation.elementMoveFast.duration
             easing.type: Easing.OutCubic
         }
     }
 
-    Behavior on handleMargins {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-    }
+    readonly property real handleY: (1 - shownPosition) * (height - handleThickness)
+    readonly property real restHeight: Math.max(0, handleY - handleGap)
+    readonly property real fillY: handleY + handleThickness + handleGap
+    readonly property real fillHeight: Math.max(0, height - fillY)
+    readonly property real contentInset: (trackWidth - iconSize) / 2
 
-    component TrackDot: Rectangle {
-        required property real value
-        property real normalizedValue: (value - root.from) / (root.to - root.from)
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.topPadding + ((1.0 - normalizedValue) * root.effectiveDraggingHeight) - (root.trackDotSize / 2)
-        width: root.trackDotSize
-        height: root.trackDotSize
-        radius: Appearance.rounding.full
-        color: normalizedValue > root.visualPosition ? root.dotColorHighlighted : root.dotColor
+    orientation: Qt.Vertical
+    from: 0
+    to: 1
+    padding: 0
+    implicitWidth: handleLength
+    implicitHeight: 254
+    Layout.fillHeight: true
 
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        onPressed: (mouse) => mouse.accepted = false
-        cursorShape: root.pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor 
+    HoverHandler {
+        cursorShape: root.pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
     }
 
     background: Item {
-        id: background
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: trackWidth
-        implicitWidth: trackWidth
-        height: root.height
-        property var normalized: root.dividerValues.map(v => (v - root.from) / (root.to - root.from))
-        property var filtered: normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingHeight > handleMargins + handleHeight / 2 - dividerMargins)
-        property var inactiveValues: [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition]
-        property var activeValues: [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1]
-        property var inactiveHeights: inactiveValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-        property var activeHeights: activeValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
+        Rectangle {
+            id: rest
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: root.trackWidth
+            height: root.restHeight
+            color: root.trackColor
+            topLeftRadius: Math.min(root.trackRadius, height)
+            topRightRadius: topLeftRadius
+            bottomLeftRadius: Math.min(root.innerRadius, height)
+            bottomRightRadius: bottomLeftRadius
+        }
 
-        // Fill inactive (top part: 0 to visualPosition)
-        Repeater {
-            model: background.inactiveHeights.length
+        Rectangle {
+            id: fill
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.fillY
+            width: root.trackWidth
+            height: root.fillHeight
+            color: root.highlightColor
+            topLeftRadius: Math.min(root.innerRadius, height)
+            topRightRadius: topLeftRadius
+            bottomLeftRadius: Math.min(root.trackRadius, height)
+            bottomRightRadius: bottomLeftRadius
 
-            Rectangle {
-                required property int index
-                anchors.horizontalCenter: background.horizontalCenter
-                property real topMargin: index > 0 ? root.dividerMargins : 0
-                property real bottomMargin: index < background.inactiveHeights.length - 1 ? root.dividerMargins : root.handleMargins
-                y: background.inactiveValues[index] * root.effectiveDraggingHeight + topMargin + (index > 0 ? topPadding : 0)
-                width: trackWidth
-                height: background.inactiveHeights[index] * root.effectiveDraggingHeight - topMargin - bottomMargin - (index === background.inactiveHeights.length - 1 ? handleHeight / 2 : 0) + (index === 0 ? topPadding : 0)
-                color: root.trackColor
-                topLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                topRightRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                bottomLeftRadius: root.unsharpenRadius
-                bottomRightRadius: root.unsharpenRadius
+            Behavior on color {
+                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
             }
         }
 
-        // Fill active (bottom part: visualPosition to 1)
-        Repeater {
-            model: background.activeHeights.length
+        component TrackContent: Item {
+            property bool shown
+            anchors.horizontalCenter: parent.horizontalCenter
+            opacity: shown ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity {
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+            }
+        }
 
-            Rectangle {
-                required property int index
-                anchors.horizontalCenter: background.horizontalCenter
-                property real topMargin: index > 0 ? root.dividerMargins : root.handleMargins
-                property real bottomMargin: index < background.activeHeights.length - 1 ? root.dividerMargins : 0
-                y: background.activeValues[index] * root.effectiveDraggingHeight + topMargin + (index === 0 ? handleHeight / 2 : 0) + topPadding
-                width: trackWidth
-                height: background.activeHeights[index] * root.effectiveDraggingHeight - topMargin - bottomMargin - (index === 0 ? handleHeight / 2 : 0) + (index === background.activeHeights.length - 1 ? bottomPadding : 0)
-                color: root.highlightColor
-                topLeftRadius: root.unsharpenRadius
-                topRightRadius: root.unsharpenRadius
-                bottomLeftRadius: index === background.activeHeights.length - 1 ? root.trackRadius : root.unsharpenRadius
-                bottomRightRadius: index === background.activeHeights.length - 1 ? root.trackRadius : root.unsharpenRadius
+        // ── Icon: top of the free track, or right under the handle once that is too short ──
+        readonly property bool iconOnRest: root.restHeight >= root.iconSize + root.contentInset * 1.5
+
+        TrackContent {
+            shown: parent.iconOnRest
+            y: root.contentInset
+            MaterialSymbol {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.materialSymbol
+                iconSize: root.iconSize
+                fill: 1
+                color: root.trackContentColor
+            }
+        }
+
+        TrackContent {
+            shown: !parent.iconOnRest
+            y: root.fillY + root.contentInset
+            MaterialSymbol {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.materialSymbol
+                iconSize: root.iconSize
+                fill: 1
+                color: root.highlightContentColor
+            }
+        }
+
+        // ── Number: bottom of the filled track, or right over the handle near zero ──
+        readonly property bool labelOnFill: root.fillHeight >= valueOnFill.height + root.contentInset * 1.5
+
+        TrackContent {
+            shown: root.showValueLabel && parent.labelOnFill
+            y: root.height - root.contentInset - valueOnFill.height
+            StyledText {
+                id: valueOnFill
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.valueText
+                font.family: Appearance.font.family.numbers
+                font.pixelSize: Appearance.font.pixelSize.smallie
+                font.weight: Font.DemiBold
+                color: root.highlightContentColor
+            }
+        }
+
+        TrackContent {
+            shown: root.showValueLabel && !parent.labelOnFill
+            y: root.restHeight - root.contentInset - valueOnRest.height
+            StyledText {
+                id: valueOnRest
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.valueText
+                font.family: Appearance.font.family.numbers
+                font.pixelSize: Appearance.font.pixelSize.smallie
+                font.weight: Font.DemiBold
+                color: root.trackContentColor
             }
         }
     }
 
-    handle: Rectangle {
-        id: handle
+    // The item keeps its size while the bar inside it thins, so a press never shifts the value.
+    handle: Item {
+        x: (root.width - width) / 2
+        y: root.handleY
+        implicitWidth: root.handleLength
+        implicitHeight: root.handleThickness
 
-        implicitWidth: Math.round(root.handleWidth)
-        implicitHeight: Math.round(root.handleHeight)
-        width: implicitWidth
-        height: implicitHeight
-        x: Math.round(parent.width / 2 - width / 2)
-        y: Math.round(root.topPadding + (root.visualPosition * root.effectiveDraggingHeight) - (root.handleHeight / 2))
-        radius: Appearance.rounding.full
-        color: root.handleColor
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width
+            height: root.pressed ? root.handleThickness / 2 : root.handleThickness
+            radius: Appearance.rounding.full
+            color: root.handleColor
 
-        layer.enabled: true
-        layer.samples: 4
-
-        Behavior on implicitHeight {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+            Behavior on height {
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+            }
         }
 
         StyledToolTip {
-            extraVisibleCondition: root.pressed || root.hovered
-            text: root.tooltipContent
+            extraVisibleCondition: root.pressed && !root.showValueLabel
+            text: root.valueText
             font {
                 family: Appearance.font.family.numbers
                 variableAxes: Appearance.font.variableAxes.numbers
             }
         }
-    }
-
-    // Built-in icon support
-    MaterialSymbol {
-        id: icon
-        visible: root.materialSymbol.length > 0
-        property bool nearBottom: root.visualPosition >= 0.82
-        anchors {
-            horizontalCenter: root.horizontalCenter
-            bottom: nearBottom ? root.handle.bottom : root.bottom
-            bottomMargin: nearBottom ? 10 : 8
-        }
-        iconSize: 20
-        text: root.materialSymbol
-        fill: 1.0
-
-
-        color: {
-            if (root.rawValue > root.to) return Appearance.colors.colOnErrorContainer;
-            if (root.value < 0.12) return Appearance.colors.colOnSecondaryContainer;
-            return Appearance.colors.colOnPrimary;
-        }
-
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(icon)
-        }
-        Behavior on anchors.bottomMargin {
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(icon)
-        }
-    }
-
-    StyledText {
-        id: valueTooltipInline
-        parent: background  // fica sobre o track ativo
-        anchors.horizontalCenter: background.horizontalCenter
-        y: {
-            var handleY = root.topPadding + (root.visualPosition * root.effectiveDraggingHeight);
-            return Math.min(Math.round(handleY + 12), root.height - root.bottomPadding - height - 12);
-        }
-        text: Math.round(root.rawValue * 100)
-        color: {
-            if (root.rawValue > root.to) return Appearance.colors.colOnErrorContainer;
-            return Appearance.colors.colOnPrimary;
-        }
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        font.bold: true
-        visible: root.showValueLabel
-        Behavior on y { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
     }
 }
