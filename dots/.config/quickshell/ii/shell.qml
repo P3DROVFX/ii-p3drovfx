@@ -6,8 +6,6 @@
 // output is identical without it; it only trades a little GPU time on heavy overdraw for ~20 MB per
 // fullscreen window on HiDPI.
 //@ pragma Env QSG_NO_DEPTH_BUFFER=1
-// One coverage value per pixel for QtRendering on translucent surfaces and fractional scales.
-//@ pragma Env QSG_DISTANCEFIELD_ANTIALIASING=gray
 // Qt sizes each window's texture atlas to the next power of two over the window, so every
 // full-screen layer (background, desktop widgets, island, overview transition) got a
 // 2048x2048 RGBA atlas (16 MB of VRAM) the moment it showed its first small image. The atlas
