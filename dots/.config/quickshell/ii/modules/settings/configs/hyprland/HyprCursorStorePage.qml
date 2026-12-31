@@ -33,10 +33,12 @@ HyprSubPage {
 
     // Publish form state
     property string publishPackPath: ""
-    property string publishRepoName: ""
+    property string publishRepoName: "ii-cursors"
+    property string publishCursorId: ""
     property string publishDescription: ""
     property string publishVersion: "1.0.0"
     property bool publishPrivate: false
+    property bool publishOverwrite: false
 
     readonly property string portalScript: FileUtils.trimFileProtocol(`${Directories.scriptPath}/portal_pick.py`)
     readonly property string homeDir: FileUtils.trimFileProtocol(String(Directories.home ?? ""))
@@ -67,16 +69,20 @@ HyprSubPage {
         return `${dir}/${name}`;
     }
 
+    function slugifyCursorId(raw: string): string {
+        return String(raw ?? "")
+            .toLowerCase()
+            .replace(/[^a-z0-9._\-]+/g, "-")
+            .replace(/^[-._]+|[-._]+$/g, "")
+            .slice(0, 64);
+    }
+
     function prefillFromTheme(theme: var) {
         if (!theme || !theme.dir) return;
         const name = String(theme.name ?? "");
         const title = String(theme.title ?? name);
         page.publishPackPath = page.themeFullPath(theme);
-        page.publishRepoName = name
-            .toLowerCase()
-            .replace(/[^a-z0-9._\-]+/g, "-")
-            .replace(/^[-._]+|[-._]+$/g, "")
-            .slice(0, 48);
+        page.publishCursorId = page.slugifyCursorId(name);
         page.publishDescription = Translation.tr("%1 cursor theme").arg(title);
         page.activeTab = 2;
     }
@@ -114,9 +120,9 @@ HyprSubPage {
 
     function setPublishPath(p: string) {
         page.publishPackPath = p;
-        if (page.publishRepoName.trim() === "" && p !== "") {
+        if (p !== "") {
             const stem = p.split("/").pop().replace(/\.zip$/i, "");
-            page.publishRepoName = stem.replace(/[^A-Za-z0-9._\-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "").slice(0, 48);
+            page.publishCursorId = page.slugifyCursorId(stem);
         }
     }
 
@@ -407,7 +413,7 @@ HyprSubPage {
         visible: page.activeTab === 2
         symbol: "cloud_upload"
         title: Translation.tr("Publish a cursor pack")
-        subtitle: Translation.tr("Creates a GitHub repository tagged ii-p3drovfx-cursor so anyone can install it here")
+        subtitle: Translation.tr("Adds the cursor to your GitHub collection repo (default: ii-cursors) tagged ii-p3drovfx-cursor")
 
         GithubSignInPanel {
             Layout.fillWidth: true
@@ -473,12 +479,41 @@ HyprSubPage {
 
             MaterialTextField {
                 Layout.fillWidth: true
-                placeholderText: Translation.tr("GitHub repo name (e.g. zoro-cursor)")
+                placeholderText: Translation.tr("Collection repo (default: ii-cursors)")
                 text: page.publishRepoName
                 onTextChanged: {
                     if (page.publishRepoName !== text) page.publishRepoName = text;
                 }
             }
+
+            MaterialTextField {
+                Layout.fillWidth: true
+                placeholderText: Translation.tr("Cursor ID (e.g. zoro-cursor)")
+                text: page.publishCursorId
+                onTextChanged: {
+                    if (page.publishCursorId !== text) page.publishCursorId = text;
+                }
+            }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            font.family: Appearance.font.family.monospace
+            font.pixelSize: Appearance.font.pixelSize.smallest
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("Will publish to %1/%2/cursors/%3")
+                .arg(PresetStore.auth.login || "<user>")
+                .arg(page.publishRepoName.trim() || "ii-cursors")
+                .arg(page.publishCursorId.trim() || "<cursor-id>")
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: page.wide ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 10
+            uniformCellWidths: true
 
             MaterialTextField {
                 Layout.fillWidth: true
@@ -488,20 +523,20 @@ HyprSubPage {
                     if (page.publishVersion !== text) page.publishVersion = text;
                 }
             }
-        }
 
-        MaterialTextField {
-            Layout.fillWidth: true
-            placeholderText: Translation.tr("Short description")
-            text: page.publishDescription
-            onTextChanged: {
-                if (page.publishDescription !== text) page.publishDescription = text;
+            MaterialTextField {
+                Layout.fillWidth: true
+                placeholderText: Translation.tr("Short description")
+                text: page.publishDescription
+                onTextChanged: {
+                    if (page.publishDescription !== text) page.publishDescription = text;
+                }
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 10
 
             RippleButton {
                 implicitHeight: 34
@@ -525,22 +560,47 @@ HyprSubPage {
                 }
             }
 
+            RippleButton {
+                implicitHeight: 34
+                horizontalPadding: 12
+                buttonRadius: Appearance.rounding.full
+                colBackground: page.publishOverwrite ? Appearance.colors.colSecondaryContainer : "transparent"
+                colBackgroundHover: page.publishOverwrite ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer2Hover
+                onClicked: page.publishOverwrite = !page.publishOverwrite
+                contentItem: RowLayout {
+                    spacing: 6
+                    MaterialSymbol {
+                        text: page.publishOverwrite ? "check_circle" : "radio_button_unchecked"
+                        iconSize: 16
+                        color: page.publishOverwrite ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
+                    }
+                    StyledText {
+                        text: Translation.tr("Replace if ID exists")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: page.publishOverwrite ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                    }
+                }
+            }
+
             Item { Layout.fillWidth: true }
 
             HyprPill {
                 prominent: true
                 materialIcon: CursorStore.working ? "hourglass_top" : "cloud_upload"
-                mainText: CursorStore.working ? Translation.tr("Publishing…") : Translation.tr("Publish pack")
+                mainText: CursorStore.working ? Translation.tr("Publishing…") : Translation.tr("Publish cursor")
                 enabled: PresetStore.auth.authenticated === true
                     && !CursorStore.working
                     && page.publishPackPath !== ""
                     && page.publishRepoName.trim() !== ""
+                    && page.publishCursorId.trim() !== ""
                 onClicked: CursorStore.publishPack(
                     page.publishPackPath,
                     page.publishRepoName.trim(),
+                    page.publishCursorId.trim(),
                     page.publishDescription.trim(),
                     page.publishVersion.trim() || "1.0.0",
-                    page.publishPrivate
+                    page.publishPrivate,
+                    page.publishOverwrite
                 )
             }
         }
@@ -636,7 +696,9 @@ HyprSubPage {
                 StyledText {
                     Layout.fillWidth: true
                     text: {
-                        const kindLabel = card.entry.kind === "two" ? Translation.tr("2 cursors") : Translation.tr("Full pack");
+                        const kindLabel = card.entry.kind === "two" ? Translation.tr("2 cursors")
+                            : card.entry.kind === "linux-theme" ? Translation.tr("Linux theme")
+                            : Translation.tr("Full pack");
                         return `${card.entry.author ?? ""} · ${kindLabel} · v${card.entry.version ?? "1.0.0"} · ★ ${card.entry.stars ?? 0}`;
                     }
                     elide: Text.ElideRight

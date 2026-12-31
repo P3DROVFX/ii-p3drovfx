@@ -107,15 +107,24 @@ Singleton {
         actionProc.running = true;
     }
 
-    function publishPack(packPath: string, repoName: string, description: string, version: string, isPrivate: bool) {
+    function publishPack(packPath: string, repoName: string, cursorId: string, description: string, version: string, isPrivate: bool, overwrite: bool) {
         if (actionProc.running) return;
+        const repo = (repoName && repoName.trim() !== "") ? repoName.trim() : "ii-cursors";
+        const cid = (cursorId && cursorId.trim() !== "") ? cursorId.trim() : "";
         root.working = true;
-        root.busySlug = repoName;
+        root.busySlug = cid !== "" ? `${repo}:${cid}` : repo;
         root._pendingInstallApply = false;
-        root._setStatus(Translation.tr("Publishing %1 to GitHub…").arg(repoName), false);
-        const args = ["publish", "--pack", packPath, "--repo", repoName, "--version", version || "1.0.0"];
+        root._setStatus(
+            cid !== ""
+                ? Translation.tr("Publishing %1 to %2…").arg(cid).arg(repo)
+                : Translation.tr("Publishing to %1…").arg(repo),
+            false
+        );
+        const args = ["publish", "--pack", packPath, "--repo", repo, "--version", version || "1.0.0"];
+        if (cid !== "") args.push("--cursor-id", cid);
         if (description && description.trim() !== "") args.push("--description", description.trim());
         if (isPrivate) args.push("--private");
+        if (overwrite) args.push("--overwrite");
         actionProc.action = "publish";
         actionProc.command = root._runPy(args);
         actionProc.running = true;
@@ -205,8 +214,12 @@ Singleton {
                 root.refreshInstalled();
                 root.discover("", 30, false);
             } else if (actionProc.action === "publish") {
+                const repoLabel = data.repoSlug || data.slug;
+                const cursorLabel = data.cursorId || data.theme || data.slug;
                 root._setStatus(
-                    Translation.tr("Published %1 (v%2) to %3.").arg(data.slug).arg(data.version).arg(data.htmlUrl),
+                    data.reusedRepo
+                        ? Translation.tr("Published %1 (v%2) into %3.").arg(cursorLabel).arg(data.version).arg(repoLabel)
+                        : Translation.tr("Created %1 and published %2 (v%3).").arg(repoLabel).arg(cursorLabel).arg(data.version),
                     false
                 );
                 root.refreshInstalled();

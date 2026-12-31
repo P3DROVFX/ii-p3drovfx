@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """cursor_store.py -- community cursor pack store over plain git and GitHub.
 
-Mirrors preset_store.py: zero server and zero central index. A community cursor
-pack is a public GitHub repository carrying a `cursor-pack.json` manifest (or a
-prebuilt Linux cursor theme) tagged with the `ii-p3drovfx-cursor` topic.
+Mirrors preset_store.py: zero server and zero central index. Community cursors
+live in GitHub collection repositories (default: `ii-cursors`) tagged with the
+`ii-p3drovfx-cursor` topic, with each cursor under `cursors/<cursor-id>/` and a
+root `index.json`. Legacy single-cursor repos (`owner/repo`) remain supported.
 
 Commands emit one JSON object on stdout, failures included:
   auth-status
   discover [--query TEXT] [--limit N] [--force]
-  install <owner/repo> [--name NAME] [--out-dir DIR]
+  install <owner/repo[:cursor-id]> [--name NAME] [--out-dir DIR]
   check-updates
   update <theme_name> [--out-dir DIR]
-  publish --pack <zip-or-dir> --repo NAME [--description TEXT] [--version V] [--private]
+  publish --pack <zip-or-dir> [--repo NAME] [--cursor-id ID] [--description TEXT] [--version V] [--private] [--overwrite]
   push-update <theme_name> --pack <zip-or-dir> [--bump patch|minor|major] [--version V] [--notes TEXT]
   installed
   unlink <theme_name>
@@ -28,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from urllib.parse import quote, urlencode
@@ -50,9 +52,13 @@ except ImportError:
 
 TOPIC = "ii-p3drovfx-cursor"
 MANIFEST_NAME = "cursor-pack.json"
+COLLECTION_INDEX_NAME = "index.json"
+CURSORS_SUBDIR = "cursors"
+DEFAULT_REPO_NAME = "ii-cursors"
 PREVIEW_NAME = "preview.png"
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,38}/[A-Za-z0-9][A-Za-z0-9._\-]{0,99}$")
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,99}$")
+CURSOR_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 CACHE_TTL_SECONDS = 300
 MAX_QUERY_LEN = 120
@@ -98,6 +104,27 @@ def load_index() -> dict:
 
 def save_index(data: dict) -> None:
     _atomic_write_json(index_path(), data)
+
+
+def validate_cursor_id(raw: str) -> str:
+    cid = str(raw or "").strip()
+    if not CURSOR_ID_RE.match(cid) or ".." in cid or "/" in cid or "\\" in cid:
+        raise ValueError(f"Invalid cursor ID: {raw!r}")
+    return cid
+
+
+def slugify_cursor_id(raw: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9._\-]+", "-", str(raw or "").strip().lower()).strip("-._")
+    return (cleaned or "cursor")[:64]
+
+
+def split_slug(raw: str) -> tuple[str, str]:
+    """Parse 'owner/repo' or 'owner/repo:cursor-id' into (repo_slug, cursor_id)."""
+    text = str(raw or "").strip()
+    if ":" in text:
+        repo_part, cid_part = text.split(":", 1)
+        return validate_slug(repo_part), validate_cursor_id(cid_part)
+    return validate_slug(text), ""
 
 
 def validate_slug(raw: str) -> str:
@@ -199,7 +226,7 @@ def _github_get_json(endpoint: str) -> dict:
 
 
 def _fetch_raw_json(slug: str, branch: str, filename: str) -> dict | None:
-    url = f"https://raw.githubusercontent.com/{slug}/{quote(branch, safe='')}/{quote(filename, safe='')}"
+    url = f"https://raw.githubusercontent.com/{slug}/{quote(branch, safe='')}/{quote(filename, safe='/')}"
     try:
         cs._validate_public_url(url)
         req = urllib.request.Request(url, headers={"User-Agent": "ii-cursor-store/1.0"})
@@ -216,6 +243,7 @@ def _cache_key(query: str, limit: int) -> Path:
 
 
 def _decorate_entry(repo: dict, installed_by_slug: dict[str, dict]) -> dict:
+    """Legacy single-cursor repo decorator (kept for backwards compatibility)."""
     slug = str(repo.get("full_name") or "")
     branch = str(repo.get("default_branch") or "main")
     pushed_at = str(repo.get("pushed_at") or "")
@@ -256,6 +284,92 @@ def _decorate_entry(repo: dict, installed_by_slug: dict[str, dict]) -> dict:
             if local else False
         ),
     }
+
+
+def _decorate_repo_entries(repo: dict, installed_by_slug: dict[str, dict], query: str = "") -> list[dict]:
+    """Expand a multi-cursor index.json repository into one card per cursor (fallback: single repo)."""
+    col_index = repo.get("collectionIndex") if isinstance(repo.get("collectionIndex"), dict) else None
+    cursors_map = col_index.get("cursors") if isinstance(col_index, dict) else None
+    if not isinstance(cursors_map, dict) or not cursors_map:
+        return [_decorate_entry(repo, installed_by_slug)]
+
+    repo_slug = str(repo.get("full_name") or "")
+    branch = str(repo.get("default_branch") or "main")
+    repo_pushed = str(repo.get("pushed_at") or "")
+    owner_login = str((repo.get("owner") or {}).get("login") or "")
+    stars = int(repo.get("stargazers_count") or 0)
+    q = query.strip().lower()
+    out = []
+    for cid, meta in sorted(cursors_map.items()):
+        if not isinstance(meta, dict):
+            continue
+        try:
+            safe_cid = validate_cursor_id(cid)
+        except ValueError:
+            continue
+        full_slug = f"{repo_slug}:{safe_cid}"
+        title = str(meta.get("title") or meta.get("name") or safe_cid)
+        description = str(meta.get("description") or meta.get("comment") or "")
+        author = str(meta.get("author") or owner_login)
+        if q and q not in safe_cid.lower() and q not in title.lower() and q not in description.lower() and q not in author.lower():
+            continue
+        remote_ver = str(meta.get("version") or "1.0.0")
+        entry_pushed = str(meta.get("pushedAt") or repo_pushed)
+        rel_path = str(meta.get("path") or f"{CURSORS_SUBDIR}/{safe_cid}").strip("/")
+        rel_preview = str(meta.get("preview") or f"{rel_path}/{PREVIEW_NAME}").strip("/")
+        local = installed_by_slug.get(full_slug.lower())
+        out.append({
+            "slug": full_slug,
+            "repoSlug": repo_slug,
+            "cursorId": safe_cid,
+            "name": str(meta.get("name") or safe_cid),
+            "title": title,
+            "author": author,
+            "description": description,
+            "stars": stars,
+            "updatedAt": entry_pushed,
+            "branch": branch,
+            "version": remote_ver,
+            "kind": str(meta.get("kind") or "pack"),
+            "itemCount": int(meta.get("itemCount") or 0),
+            "htmlUrl": f"https://github.com/{repo_slug}/tree/{quote(branch, safe='')}/{quote(rel_path, safe='/')}",
+            "previewUrl": f"https://raw.githubusercontent.com/{repo_slug}/{quote(branch, safe='')}/{quote(rel_preview, safe='/')}",
+            "hasManifest": bool(meta.get("hasManifest", False)),
+            "installed": local is not None,
+            "installedTheme": str(local["theme"]) if local else "",
+            "installedVersion": str(local.get("version") or "") if local else "",
+            "updateAvailable": (
+                is_newer_version(remote_ver, str(local.get("version") or ""), entry_pushed, str(local.get("pushedAt") or ""))
+                if local else False
+            ),
+        })
+    return out
+
+
+def _write_collection_readme(repo_dir: Path, repo_name: str, index_data: dict) -> None:
+    cursors = index_data.get("cursors") or {}
+    lines = [
+        f"# {repo_name}",
+        "",
+        f"Community cursor collection tagged `{TOPIC}` for **Settings -> Hyprland -> Cursor & icons -> Store**.",
+        "",
+        "## Cursors",
+        "",
+    ]
+    for cid, meta in sorted(cursors.items()):
+        if not isinstance(meta, dict):
+            continue
+        title = str(meta.get("title") or meta.get("name") or cid)
+        ver = str(meta.get("version") or "1.0.0")
+        desc = str(meta.get("description") or "").strip()
+        rel_path = str(meta.get("path") or f"{CURSORS_SUBDIR}/{cid}").strip("/")
+        lines.append(f"### [{title}]({rel_path}) (`v{ver}`)")
+        if desc:
+            lines.append(desc)
+        if (repo_dir / rel_path / PREVIEW_NAME).is_file():
+            lines.append(f"\n![{title}]({rel_path}/{PREVIEW_NAME})")
+        lines.append("")
+    (repo_dir / "README.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def _installed_by_slug(index: dict) -> dict[str, dict]:
@@ -463,6 +577,72 @@ def cmd_auth_status(_args: argparse.Namespace) -> dict:
     return get_auth_status()
 
 
+def _repo_exists_remote(repo_slug: str) -> bool:
+    if not _gh_available():
+        return False
+    res = _run_gh(["repo", "view", repo_slug, "--json", "name"], timeout=20)
+    return res.returncode == 0
+
+
+def _git_run(args: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _ensure_git_identity(repo_dir: Path, login: str) -> None:
+    name_res = _git_run(["config", "user.name"], cwd=repo_dir, timeout=10)
+    if name_res.returncode != 0 or not name_res.stdout.strip():
+        _git_run(["config", "user.name", login or "ii-cursor-store"], cwd=repo_dir, timeout=10)
+    email_res = _git_run(["config", "user.email"], cwd=repo_dir, timeout=10)
+    if email_res.returncode != 0 or not email_res.stdout.strip():
+        email = f"{login}@users.noreply.github.com" if login else "cursor-store@localhost"
+        _git_run(["config", "user.email", email], cwd=repo_dir, timeout=10)
+
+
+def _load_collection_index(repo_dir: Path, owner_login: str) -> dict:
+    p = repo_dir / COLLECTION_INDEX_NAME
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("cursors"), dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {"schema": 1, "author": owner_login, "cursors": {}}
+
+
+def _build_collection_entry(
+    cursor_id: str,
+    cursor_dir: Path,
+    manifest: dict,
+    owner_login: str,
+    description: str,
+    pushed_at: str,
+) -> dict:
+    rel_path = f"{CURSORS_SUBDIR}/{cursor_id}"
+    item_count = len(manifest.get("items") or [])
+    kind = str(manifest.get("kind") or ("two" if 0 < item_count <= 2 else "pack"))
+    return {
+        "id": cursor_id,
+        "name": str(manifest.get("name") or cursor_id),
+        "title": str(manifest.get("title") or manifest.get("name") or cursor_id),
+        "author": str(manifest.get("author") or owner_login),
+        "description": str(description or manifest.get("comment") or ""),
+        "version": str(manifest["version"]),
+        "kind": kind,
+        "itemCount": item_count,
+        "hasManifest": (cursor_dir / MANIFEST_NAME).is_file(),
+        "path": rel_path,
+        "preview": f"{rel_path}/{PREVIEW_NAME}" if (cursor_dir / PREVIEW_NAME).is_file() else "",
+        "pushedAt": pushed_at,
+    }
+
+
 def cmd_discover(args: argparse.Namespace) -> dict:
     query = str(args.query or "").strip()[:MAX_QUERY_LEN]
     limit = max(1, min(50, int(args.limit)))
@@ -476,10 +656,12 @@ def cmd_discover(args: argparse.Namespace) -> dict:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             age = time.time() - cache_file.stat().st_mtime
             if not args.force and age < CACHE_TTL_SECONDS and isinstance(cached, dict):
-                rows = [
-                    _decorate_entry(r, by_slug) if "manifest" in r else dict(r)
-                    for r in (cached.get("rawRepos") or [])
-                ]
+                rows = []
+                for r in (cached.get("rawRepos") or []):
+                    if "collectionIndex" in r or "manifest" in r:
+                        rows.extend(_decorate_repo_entries(r, by_slug, query))
+                    else:
+                        rows.append(dict(r))
                 return {"ok": True, "cached": True, "results": rows}
         except (OSError, json.JSONDecodeError):
             cached = None
@@ -497,7 +679,9 @@ def cmd_discover(args: argparse.Namespace) -> dict:
         payload = _github_get_json(endpoint)
     except Exception as exc:
         if cached and isinstance(cached.get("rawRepos"), list):
-            rows = [_decorate_entry(r, by_slug) for r in cached["rawRepos"]]
+            rows = []
+            for r in cached["rawRepos"]:
+                rows.extend(_decorate_repo_entries(r, by_slug, query))
             return {"ok": True, "cached": True, "stale": True, "warning": str(exc), "results": rows}
         raise
 
@@ -507,7 +691,10 @@ def cmd_discover(args: argparse.Namespace) -> dict:
     for repo in raw_repos:
         slug = str(repo.get("full_name") or "")
         branch = str(repo.get("default_branch") or "main")
-        manifest = _fetch_raw_json(slug, branch, MANIFEST_NAME) if slug else None
+        col_index = _fetch_raw_json(slug, branch, COLLECTION_INDEX_NAME) if slug else None
+        manifest = None
+        if col_index is None and slug:
+            manifest = _fetch_raw_json(slug, branch, MANIFEST_NAME)
         enriched = {
             "full_name": slug,
             "name": repo.get("name"),
@@ -517,93 +704,156 @@ def cmd_discover(args: argparse.Namespace) -> dict:
             "stargazers_count": repo.get("stargazers_count"),
             "html_url": repo.get("html_url"),
             "owner": {"login": (repo.get("owner") or {}).get("login") or ""},
+            "collectionIndex": col_index,
             "manifest": manifest,
         }
         cached_repos.append(enriched)
-        results.append(_decorate_entry(enriched, by_slug))
+        results.extend(_decorate_repo_entries(enriched, by_slug, query))
 
     _atomic_write_json(cache_file, {"savedAt": _now_iso(), "rawRepos": cached_repos})
     return {"ok": True, "cached": False, "results": results}
 
 
-def _install_from_archive(slug: str, archive_path: Path, name_override: str, out_dir: Path | None) -> dict:
-    inspected = cs._inspect_resolved_paths([str(archive_path)], source_url=f"https://github.com/{slug}")
-    theme_name = cs.validate_theme_name(name_override or inspected.get("suggestedName") or slug.split("/")[-1])
-
-    if inspected["detectedMode"] == "linux-theme":
-        ns = argparse.Namespace(
-            theme_dir=inspected["linuxThemeDir"],
-            name=theme_name,
-            out_dir=str(out_dir) if out_dir else "",
-        )
-        res = cs.cmd_install_theme(ns)
+def _extract_archive_cursor_dir(archive_path: Path, extract_dir: Path, repo_slug: str, cursor_id: str) -> Path:
+    if zipfile.is_zipfile(archive_path):
+        cs.safe_extract_zip(archive_path, extract_dir)
+    elif tarfile.is_tarfile(archive_path):
+        cs.safe_extract_tar(archive_path, extract_dir)
     else:
-        meta = inspected.get("packMeta") or {}
-        items = []
-        for it in inspected.get("items") or []:
-            if not it.get("role") or it["role"] == "skip":
-                continue
-            items.append({
-                "role": it["role"],
-                "path": it["path"],
-                "keepHotspot": bool(it.get("keepHotspot", it.get("format") in ("cur", "ani"))),
-                "hotspotX": float(it.get("hotspotX", 0.0)),
-                "hotspotY": float(it.get("hotspotY", 0.0)),
-                "bgRemove": str(meta.get("bgRemove") or "none"),
-                "bgTolerance": float(meta.get("bgTolerance", 28.0)),
-                "trimAlpha": bool(meta.get("trimAlpha", False)),
-                "paddingPct": float(meta.get("paddingPct", 0.0)),
-                "rotateDeg": int(meta.get("rotateDeg", 0)),
-                "flipX": bool(meta.get("flipX", False)),
-                "shadow": bool(meta.get("shadow", False)),
-                "outlineWidth": 2 if meta.get("outlineEnabled") else 0,
-                "outlineColor": str(meta.get("outlineColor") or "#FFFFFF"),
-            })
-        spec = {
-            "name": theme_name,
-            "title": str(meta.get("title") or theme_name),
-            "comment": str(meta.get("comment") or f"Installed from {slug}"),
-            "inherits": str(meta.get("inherits") or "Bibata-Modern-Classic"),
-            "sizes": meta.get("sizes") or cs.DEFAULT_SIZES,
-            "scaling": str(meta.get("scaling") or "bilinear"),
-            "formats": ["xcursor", "hyprcursor"],
-            "overwrite": True,
-            "twoImageExtraPointerAliases": bool(meta.get("twoImageExtraPointerAliases", True)),
-            "items": items,
-        }
-        res = cs.build_from_spec(spec, target_root=out_dir)
+        raise ValueError(f"Unsupported archive format for {repo_slug}: {archive_path.name}")
+
+    entries = [p for p in extract_dir.iterdir() if p.name != "__MACOSX"]
+    archive_root = entries[0] if len(entries) == 1 and entries[0].is_dir() else extract_dir
+    safe_cid = validate_cursor_id(cursor_id)
+    target = (archive_root / CURSORS_SUBDIR / safe_cid).resolve()
+    root_resolved = archive_root.resolve()
+    if root_resolved not in target.parents or not target.is_dir():
+        raise FileNotFoundError(f"Cursor '{safe_cid}' not found in {repo_slug}.")
+    return target
+
+
+def _install_from_archive(
+    slug: str,
+    archive_path: Path,
+    name_override: str,
+    out_dir: Path | None,
+    cursor_id: str = "",
+) -> dict:
+    repo_slug, parsed_cid = split_slug(slug)
+    active_cid = validate_cursor_id(cursor_id) if cursor_id else parsed_cid
+    full_slug = f"{repo_slug}:{active_cid}" if active_cid else repo_slug
+
+    with tempfile.TemporaryDirectory(prefix="ii-curstore-ex-") as ex_tmp:
+        if active_cid:
+            target_dir = _extract_archive_cursor_dir(archive_path, Path(ex_tmp), repo_slug, active_cid)
+            source_paths = [str(target_dir)]
+            default_name = active_cid
+            source_url = f"https://github.com/{repo_slug}/tree/main/{CURSORS_SUBDIR}/{active_cid}"
+        else:
+            source_paths = [str(archive_path)]
+            default_name = repo_slug.split("/")[-1]
+            source_url = f"https://github.com/{repo_slug}"
+
+        inspected = cs._inspect_resolved_paths(source_paths, source_url=source_url, label_hint=default_name)
+        theme_name = cs.validate_theme_name(name_override or inspected.get("suggestedName") or default_name)
+
+        if inspected["detectedMode"] == "linux-theme":
+            ns = argparse.Namespace(
+                theme_dir=inspected["linuxThemeDir"],
+                name=theme_name,
+                out_dir=str(out_dir) if out_dir else "",
+            )
+            res = cs.cmd_install_theme(ns)
+        else:
+            meta = inspected.get("packMeta") or {}
+            items = []
+            for it in inspected.get("items") or []:
+                if not it.get("role") or it["role"] == "skip":
+                    continue
+                items.append({
+                    "role": it["role"],
+                    "path": it["path"],
+                    "keepHotspot": bool(it.get("keepHotspot", it.get("format") in ("cur", "ani"))),
+                    "hotspotX": float(it.get("hotspotX", 0.0)),
+                    "hotspotY": float(it.get("hotspotY", 0.0)),
+                    "bgRemove": str(meta.get("bgRemove") or "none"),
+                    "bgTolerance": float(meta.get("bgTolerance", 28.0)),
+                    "trimAlpha": bool(meta.get("trimAlpha", False)),
+                    "paddingPct": float(meta.get("paddingPct", 0.0)),
+                    "rotateDeg": int(it.get("rotateDeg", meta.get("rotateDeg", 0))),
+                    "flipX": bool(meta.get("flipX", False)),
+                    "shadow": bool(meta.get("shadow", False)),
+                    "outlineWidth": 2 if meta.get("outlineEnabled") else 0,
+                    "outlineColor": str(meta.get("outlineColor") or "#FFFFFF"),
+                })
+            spec = {
+                "name": theme_name,
+                "title": str(meta.get("title") or theme_name),
+                "comment": str(meta.get("comment") or f"Installed from {full_slug}"),
+                "inherits": str(meta.get("inherits") or "Bibata-Modern-Classic"),
+                "sizes": meta.get("sizes") or cs.DEFAULT_SIZES,
+                "scaling": str(meta.get("scaling") or "bilinear"),
+                "formats": ["xcursor", "hyprcursor"],
+                "overwrite": True,
+                "twoImageExtraPointerAliases": bool(meta.get("twoImageExtraPointerAliases", True)),
+                "items": items,
+            }
+            res = cs.build_from_spec(spec, target_root=out_dir)
 
     res["detectedMode"] = inspected["detectedMode"]
     res["version"] = str((inspected.get("packMeta") or {}).get("version") or "1.0.0")
-    res["author"] = str((inspected.get("packMeta") or {}).get("author") or slug.split("/")[0])
-    res["slug"] = slug
+    res["author"] = str((inspected.get("packMeta") or {}).get("author") or repo_slug.split("/")[0])
+    res["slug"] = full_slug
+    res["repoSlug"] = repo_slug
+    res["cursorId"] = active_cid
     return res
 
 
 def cmd_install(args: argparse.Namespace) -> dict:
-    slug = validate_slug(args.slug)
-    repo_info = _github_get_json(f"repos/{slug}")
+    repo_slug, cursor_id = split_slug(args.slug)
+    full_slug = f"{repo_slug}:{cursor_id}" if cursor_id else repo_slug
+    repo_info = _github_get_json(f"repos/{repo_slug}")
     branch = str(repo_info.get("default_branch") or "main")
     pushed_at = str(repo_info.get("pushed_at") or "")
-    manifest = _fetch_raw_json(slug, branch, MANIFEST_NAME)
-    remote_ver = str((manifest or {}).get("version") or "1.0.0")
+    html_url = f"https://github.com/{repo_slug}"
+    remote_ver = "1.0.0"
 
-    zip_url = f"https://github.com/{slug}/archive/refs/heads/{quote(branch, safe='')}.zip"
+    if cursor_id:
+        html_url = f"https://github.com/{repo_slug}/tree/{quote(branch, safe='')}/{CURSORS_SUBDIR}/{quote(cursor_id, safe='')}"
+        col_index = _fetch_raw_json(repo_slug, branch, COLLECTION_INDEX_NAME)
+        col_meta = ((col_index or {}).get("cursors") or {}).get(cursor_id)
+        if isinstance(col_meta, dict) and col_meta.get("version"):
+            remote_ver = str(col_meta["version"])
+            if col_meta.get("pushedAt"):
+                pushed_at = str(col_meta["pushedAt"])
+        else:
+            manifest = _fetch_raw_json(repo_slug, branch, f"{CURSORS_SUBDIR}/{cursor_id}/{MANIFEST_NAME}")
+            remote_ver = str((manifest or {}).get("version") or "1.0.0")
+    else:
+        manifest = _fetch_raw_json(repo_slug, branch, MANIFEST_NAME)
+        remote_ver = str((manifest or {}).get("version") or "1.0.0")
+
+    tar_url = f"https://github.com/{repo_slug}/archive/refs/heads/{quote(branch, safe='')}.tar.gz"
     with tempfile.TemporaryDirectory(prefix="ii-curstore-dl-") as tmp:
-        archive = cs.fetch_url_to_file(zip_url, Path(tmp))
+        archive = cs.fetch_url_to_file(tar_url, Path(tmp))
         out_dir = Path(args.out_dir) if args.out_dir else None
-        res = _install_from_archive(slug, archive, args.name, out_dir)
+        res = _install_from_archive(repo_slug, archive, args.name, out_dir, cursor_id=cursor_id)
 
+    kind = "two" if res.get("detectedMode") == "two" else (
+        "linux-theme" if res.get("detectedMode") == "linux-theme" else "pack"
+    )
     index = load_index()
     index.setdefault("themes", {})[res["theme"]] = {
-        "slug": slug,
+        "slug": full_slug,
+        "repoSlug": repo_slug,
+        "cursorId": cursor_id,
         "branch": branch,
         "version": remote_ver,
         "pushedAt": pushed_at,
         "author": res.get("author", ""),
-        "kind": "two" if res.get("detectedMode") == "two" else "pack",
+        "kind": kind,
         "installedAt": _now_iso(),
-        "htmlUrl": f"https://github.com/{slug}",
+        "htmlUrl": html_url,
     }
     save_index(index)
     res["version"] = remote_ver
@@ -615,16 +865,39 @@ def cmd_check_updates(_args: argparse.Namespace) -> dict:
     index = load_index()
     themes = index.get("themes") or {}
     updates = {}
+    repo_cache: dict[str, tuple[dict, dict | None]] = {}
     for theme_name, info in themes.items():
         slug = str(info.get("slug") or "")
         if not slug:
             continue
         try:
-            repo_info = _github_get_json(f"repos/{slug}")
+            repo_slug, cursor_id = split_slug(slug)
+            if repo_slug not in repo_cache:
+                repo_info = _github_get_json(f"repos/{repo_slug}")
+                branch = str(repo_info.get("default_branch") or info.get("branch") or "main")
+                col_index = _fetch_raw_json(repo_slug, branch, COLLECTION_INDEX_NAME) if cursor_id else None
+                repo_cache[repo_slug] = (repo_info, col_index)
+            repo_info, col_index = repo_cache[repo_slug]
             branch = str(repo_info.get("default_branch") or info.get("branch") or "main")
             pushed_at = str(repo_info.get("pushed_at") or "")
-            manifest = _fetch_raw_json(slug, branch, MANIFEST_NAME)
-            remote_ver = str((manifest or {}).get("version") or info.get("version") or "")
+            remote_ver = str(info.get("version") or "")
+
+            if cursor_id:
+                if col_index is None:
+                    col_index = _fetch_raw_json(repo_slug, branch, COLLECTION_INDEX_NAME)
+                    repo_cache[repo_slug] = (repo_info, col_index)
+                col_meta = ((col_index or {}).get("cursors") or {}).get(cursor_id)
+                if isinstance(col_meta, dict):
+                    remote_ver = str(col_meta.get("version") or remote_ver)
+                    if col_meta.get("pushedAt"):
+                        pushed_at = str(col_meta["pushedAt"])
+                else:
+                    manifest = _fetch_raw_json(repo_slug, branch, f"{CURSORS_SUBDIR}/{cursor_id}/{MANIFEST_NAME}")
+                    remote_ver = str((manifest or {}).get("version") or remote_ver)
+            else:
+                manifest = _fetch_raw_json(repo_slug, branch, MANIFEST_NAME)
+                remote_ver = str((manifest or {}).get("version") or remote_ver)
+
             has_update = is_newer_version(
                 remote_ver,
                 str(info.get("version") or ""),
@@ -657,56 +930,135 @@ def cmd_publish(args: argparse.Namespace) -> dict:
     auth = get_auth_status()
     if not auth["authenticated"]:
         raise RuntimeError("Sign in to GitHub first before publishing.")
-    repo_name = validate_repo_name(args.repo)
+    login = auth["login"]
+    repo_name = validate_repo_name(args.repo or DEFAULT_REPO_NAME)
     pack_src = Path(args.pack).expanduser().resolve()
     if not pack_src.exists():
         raise FileNotFoundError(f"Pack file or directory not found: {pack_src}")
 
+    pushed_at = _now_iso()
     with tempfile.TemporaryDirectory(prefix="ii-curstore-pub-") as tmp:
-        stage = Path(tmp) / repo_name
-        manifest = stage_publish_bundle(pack_src, stage, description=args.description, version=args.version)
+        tmp_path = Path(tmp)
+        bundle_dir = tmp_path / "bundle"
+        manifest = stage_publish_bundle(pack_src, bundle_dir, description=args.description, version=args.version)
 
-        subprocess.run(["git", "init", "-b", "main"], cwd=str(stage), check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(["git", "add", "."], cwd=str(stage), check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(
-            ["git", "commit", "-m", f"Publish {manifest.get('title', repo_name)} v{manifest['version']}"],
-            cwd=str(stage),
-            check=True,
-            stdout=subprocess.DEVNULL,
+        raw_cid = str(getattr(args, "cursor_id", "") or "").strip()
+        cursor_id = (
+            validate_cursor_id(raw_cid)
+            if raw_cid
+            else validate_cursor_id(slugify_cursor_id(str(manifest.get("name") or pack_src.stem)))
         )
+        repo_slug = f"{login}/{repo_name}"
+        full_slug = f"{repo_slug}:{cursor_id}"
+        remote_exists = _repo_exists_remote(repo_slug)
+        repo_dir = tmp_path / repo_name
+        branch = "main"
 
-        vis_flag = "--private" if args.private else "--public"
-        create_args = ["repo", "create", repo_name, vis_flag, "--source", str(stage), "--push"]
-        if args.description:
-            create_args += ["--description", args.description]
-        res = _run_gh(create_args, cwd=stage, timeout=60)
-        if res.returncode != 0:
-            raise RuntimeError(f"Failed to create GitHub repo: {(res.stderr or res.stdout).strip()}")
+        if remote_exists:
+            clone_res = _run_gh(["repo", "clone", repo_slug, str(repo_dir)], timeout=60)
+            if clone_res.returncode != 0:
+                raise RuntimeError(f"Failed to clone {repo_slug}: {(clone_res.stderr or clone_res.stdout).strip()}")
+            branch_res = _git_run(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_dir, timeout=10)
+            if branch_res.returncode == 0 and branch_res.stdout.strip() and branch_res.stdout.strip() != "HEAD":
+                branch = branch_res.stdout.strip()
+            cursor_dir = repo_dir / CURSORS_SUBDIR / cursor_id
+            if cursor_dir.exists():
+                if not getattr(args, "overwrite", False):
+                    raise ValueError(
+                        f"Cursor ID '{cursor_id}' already exists in {repo_slug}. "
+                        "Pick another ID or enable Replace existing."
+                    )
+                shutil.rmtree(cursor_dir)
+            cursor_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(bundle_dir, cursor_dir, symlinks=True)
+        else:
+            repo_dir.mkdir(parents=True, exist_ok=True)
+            cursor_dir = repo_dir / CURSORS_SUBDIR / cursor_id
+            cursor_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(bundle_dir, cursor_dir, symlinks=True)
 
-        slug = f"{auth['login']}/{repo_name}"
+        col_index = _load_collection_index(repo_dir, login)
+        entry_meta = _build_collection_entry(
+            cursor_id,
+            cursor_dir,
+            manifest,
+            login,
+            args.description,
+            pushed_at,
+        )
+        col_index.setdefault("cursors", {})[cursor_id] = entry_meta
+        _atomic_write_json(repo_dir / COLLECTION_INDEX_NAME, col_index)
+        _write_collection_readme(repo_dir, repo_name, col_index)
+
+        if not remote_exists:
+            init_res = _git_run(["init", "-b", "main"], cwd=repo_dir, timeout=20)
+            if init_res.returncode != 0:
+                raise RuntimeError(f"git init failed: {(init_res.stderr or init_res.stdout).strip()}")
+
+        _ensure_git_identity(repo_dir, login)
+        add_res = _git_run(["add", "-A"], cwd=repo_dir, timeout=60)
+        if add_res.returncode != 0:
+            raise RuntimeError(f"git add failed: {(add_res.stderr or add_res.stdout).strip()}")
+
+        action_word = "Update" if remote_exists and getattr(args, "overwrite", False) else "Add"
+        commit_res = _git_run(
+            ["commit", "-m", f"{action_word} {manifest.get('title', cursor_id)} v{manifest['version']}"],
+            cwd=repo_dir,
+            timeout=60,
+        )
+        commit_out = (commit_res.stdout + "\n" + commit_res.stderr).lower()
+        did_commit = commit_res.returncode == 0
+        if not did_commit and "nothing to commit" not in commit_out:
+            raise RuntimeError(f"git commit failed: {(commit_res.stderr or commit_res.stdout).strip()}")
+
+        if remote_exists:
+            if did_commit:
+                push_res = _git_run(["push", "origin", branch], cwd=repo_dir, timeout=60)
+                if push_res.returncode != 0:
+                    raise RuntimeError(f"git push failed: {(push_res.stderr or push_res.stdout).strip()}")
+        else:
+            vis_flag = "--private" if args.private else "--public"
+            repo_desc = (
+                "Community cursor collection for ii-p3drovfx"
+                if repo_name == DEFAULT_REPO_NAME
+                else (args.description or f"{manifest.get('title', repo_name)} cursor collection")
+            )
+            create_args = ["repo", "create", repo_name, vis_flag, "--source", str(repo_dir), "--push"]
+            if repo_desc:
+                create_args += ["--description", repo_desc]
+            res = _run_gh(create_args, cwd=repo_dir, timeout=60)
+            if res.returncode != 0:
+                raise RuntimeError(f"Failed to create GitHub repo: {(res.stderr or res.stdout).strip()}")
+
         if not args.private:
-            _run_gh(["repo", "edit", slug, "--add-topic", TOPIC], timeout=20)
+            _run_gh(["repo", "edit", repo_slug, "--add-topic", TOPIC], timeout=20)
 
-    theme_key = cs.sanitize_theme_name(str(manifest.get("name") or repo_name))
+    theme_key = cs.sanitize_theme_name(str(manifest.get("name") or cursor_id))
+    html_url = f"https://github.com/{repo_slug}/tree/{quote(branch, safe='')}/{CURSORS_SUBDIR}/{quote(cursor_id, safe='')}"
     index = load_index()
     index.setdefault("themes", {})[theme_key] = {
-        "slug": slug,
-        "branch": "main",
+        "slug": full_slug,
+        "repoSlug": repo_slug,
+        "cursorId": cursor_id,
+        "branch": branch,
         "version": str(manifest["version"]),
-        "pushedAt": _now_iso(),
-        "author": auth["login"],
-        "kind": str(manifest.get("kind") or "pack"),
-        "installedAt": _now_iso(),
+        "pushedAt": pushed_at,
+        "author": login,
+        "kind": entry_meta["kind"],
+        "installedAt": pushed_at,
         "owned": True,
-        "htmlUrl": f"https://github.com/{slug}",
+        "htmlUrl": html_url,
     }
     save_index(index)
     return {
         "ok": True,
-        "slug": slug,
+        "slug": full_slug,
+        "repoSlug": repo_slug,
+        "cursorId": cursor_id,
         "theme": theme_key,
         "version": str(manifest["version"]),
-        "htmlUrl": f"https://github.com/{slug}",
+        "htmlUrl": html_url,
+        "reusedRepo": remote_exists,
         "topic": TOPIC if not args.private else "",
     }
 
@@ -720,31 +1072,61 @@ def cmd_push_update(args: argparse.Namespace) -> dict:
     entry = (index.get("themes") or {}).get(name)
     if not entry or not entry.get("slug"):
         raise ValueError(f"Theme {name!r} is not linked to a GitHub repository.")
-    slug = validate_slug(entry["slug"])
+    repo_slug, cursor_id = split_slug(entry["slug"])
+    full_slug = f"{repo_slug}:{cursor_id}" if cursor_id else repo_slug
     pack_src = Path(args.pack).expanduser().resolve()
     next_ver = args.version or bump_version(str(entry.get("version") or "1.0.0"), args.bump)
+    pushed_at = _now_iso()
 
     with tempfile.TemporaryDirectory(prefix="ii-curstore-upd-") as tmp:
-        clone_dir = Path(tmp) / "repo"
-        res = _run_gh(["repo", "clone", slug, str(clone_dir)], timeout=60)
+        tmp_path = Path(tmp)
+        clone_dir = tmp_path / "repo"
+        res = _run_gh(["repo", "clone", repo_slug, str(clone_dir)], timeout=60)
         if res.returncode != 0:
-            raise RuntimeError(f"Failed to clone {slug}: {(res.stderr or res.stdout).strip()}")
-        # Clear old assets before staging updated pack.
-        if (clone_dir / "assets").is_dir():
-            shutil.rmtree(clone_dir / "assets")
-        manifest = stage_publish_bundle(pack_src, clone_dir, version=next_ver)
-        subprocess.run(["git", "add", "."], cwd=str(clone_dir), check=True, stdout=subprocess.DEVNULL)
+            raise RuntimeError(f"Failed to clone {repo_slug}: {(res.stderr or res.stdout).strip()}")
+
+        if cursor_id:
+            bundle_dir = tmp_path / "bundle"
+            manifest = stage_publish_bundle(pack_src, bundle_dir, version=next_ver)
+            cursor_dir = clone_dir / CURSORS_SUBDIR / cursor_id
+            if cursor_dir.exists():
+                shutil.rmtree(cursor_dir)
+            cursor_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(bundle_dir, cursor_dir, symlinks=True)
+            col_index = _load_collection_index(clone_dir, auth["login"])
+            col_index.setdefault("cursors", {})[cursor_id] = _build_collection_entry(
+                cursor_id,
+                cursor_dir,
+                manifest,
+                auth["login"],
+                str(manifest.get("comment") or ""),
+                pushed_at,
+            )
+            _atomic_write_json(clone_dir / COLLECTION_INDEX_NAME, col_index)
+            _write_collection_readme(clone_dir, repo_slug.split("/")[-1], col_index)
+        else:
+            for old_dir in ("assets", "cursors", "hyprcursors"):
+                if (clone_dir / old_dir).is_dir():
+                    shutil.rmtree(clone_dir / old_dir)
+            manifest = stage_publish_bundle(pack_src, clone_dir, version=next_ver)
+
+        _ensure_git_identity(clone_dir, auth["login"])
+        add_res = _git_run(["add", "-A"], cwd=clone_dir, timeout=60)
+        if add_res.returncode != 0:
+            raise RuntimeError(f"git add failed: {(add_res.stderr or add_res.stdout).strip()}")
         msg = args.notes or f"Update {manifest.get('title', name)} to v{next_ver}"
-        commit = subprocess.run(["git", "commit", "-m", msg], cwd=str(clone_dir), capture_output=True, text=True)
+        commit = _git_run(["commit", "-m", msg], cwd=clone_dir, timeout=60)
         if commit.returncode == 0:
-            push = subprocess.run(["git", "push"], cwd=str(clone_dir), capture_output=True, text=True)
+            push = _git_run(["push"], cwd=clone_dir, timeout=60)
             if push.returncode != 0:
                 raise RuntimeError(f"git push failed: {(push.stderr or push.stdout).strip()}")
+        elif "nothing to commit" not in (commit.stdout + "\n" + commit.stderr).lower():
+            raise RuntimeError(f"git commit failed: {(commit.stderr or commit.stdout).strip()}")
 
     entry["version"] = next_ver
-    entry["pushedAt"] = _now_iso()
+    entry["pushedAt"] = pushed_at
     save_index(index)
-    return {"ok": True, "slug": slug, "theme": name, "version": next_ver}
+    return {"ok": True, "slug": full_slug, "repoSlug": repo_slug, "cursorId": cursor_id, "theme": name, "version": next_ver}
 
 
 def cmd_installed(_args: argparse.Namespace) -> dict:
@@ -792,10 +1174,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_pub = sub.add_parser("publish")
     p_pub.add_argument("--pack", required=True)
-    p_pub.add_argument("--repo", required=True)
+    p_pub.add_argument("--repo", default=DEFAULT_REPO_NAME)
+    p_pub.add_argument("--cursor-id", default="")
     p_pub.add_argument("--description", default="")
     p_pub.add_argument("--version", default="1.0.0")
     p_pub.add_argument("--private", action="store_true")
+    p_pub.add_argument("--overwrite", action="store_true")
 
     p_push = sub.add_parser("push-update")
     p_push.add_argument("name")
