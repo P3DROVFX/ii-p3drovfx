@@ -28,6 +28,7 @@ Item {
     property var menuHost: null
     property Item dragSurface: null
     property bool forceCollapsed: false
+    property real sidebarScale: 1.0
     property int trashCount: 0
     property string dragOverKey: ""
     property string dragPinGroupId: ""
@@ -130,9 +131,11 @@ Item {
     readonly property string userName: String(Quickshell.env("USER") ?? "user")
     property string hostName: "linux"
 
-    implicitWidth: root.collapsed
-        ? FileManagerStyle.railWidthCollapsed
-        : FileManagerStyle.railWidthExpanded
+    readonly property real _scaledRailWidth: Math.round(
+        (root.collapsed ? FileManagerStyle.railWidthCollapsed : FileManagerStyle.railWidthExpanded)
+        * Math.max(0.5, root.sidebarScale))
+
+    implicitWidth: root._scaledRailWidth
 
     Behavior on implicitWidth {
         enabled: !FileManagerStyle.reducedMotion
@@ -140,7 +143,7 @@ Item {
     }
     // Same contract as M3ESideSheetSlot, so the panes can lay out for the rail's final width.
     readonly property real pushOccupied: root.implicitWidth
-    readonly property real pushTarget: root.collapsed ? FileManagerStyle.railWidthCollapsed : FileManagerStyle.railWidthExpanded
+    readonly property real pushTarget: root._scaledRailWidth
 
     FileView {
         path: "/etc/hostname"
@@ -1080,9 +1083,17 @@ Item {
 
     readonly property int locationCount: (FileManagerService.roots?.length ?? 0) + root.placesRows.length
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    Item {
+        id: sidebarScaleHost
+        readonly property real s: Math.max(0.5, root.sidebarScale)
+        width: root.width / s
+        height: root.height / s
+        scale: s
+        transformOrigin: Item.TopLeft
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
 
         // ── Brand Header (56px) ─────────────────────────────────────────
         Item {
@@ -1934,6 +1945,7 @@ Item {
                 }
             ]
             onRowTriggered: row => root.handleRowClick(row)
+        }
         }
     }
 

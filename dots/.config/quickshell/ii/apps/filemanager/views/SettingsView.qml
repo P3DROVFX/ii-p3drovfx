@@ -403,6 +403,161 @@ Item {
                 }
             }
 
+            // ── Section: Display & Scaling ──────────────────────────────
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                SettingsSectionHeader {
+                    icon: "aspect_ratio"
+                    label: Translation.tr("DISPLAY & SCALING")
+                }
+
+                SettingsRow {
+                    position: "top"
+                    icon: "zoom_in"
+                    title: Translation.tr("Interface scale")
+                    subtitle: Translation.tr("Overall zoom for the File Manager window on top of automatic screen fit")
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 10
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: 28
+                            implicitWidth: uiScaleLbl.implicitWidth + 16
+                            radius: Math.round(9 * Appearance.rounding.scale)
+                            color: FileManagerStyle.colSurfaceHigh
+
+                            StyledText {
+                                id: uiScaleLbl
+                                anchors.centerIn: parent
+                                text: `${Math.round(uiScaleSlider.value)}%`
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesCondensed
+                                color: FileManagerStyle.colOnSurface
+                            }
+                        }
+
+                        M3ESplitTrackSlider {
+                            id: uiScaleSlider
+                            Layout.alignment: Qt.AlignVCenter
+                            from: 75
+                            to: 130
+                            stepSize: 5
+                            snapToStep: true
+                            valueSuffix: "%"
+                            leadingIcon: "text_decrease"
+                            trailingIcon: "text_increase"
+                            trackWidth: 160
+                            value: Math.round(root.store.uiScale * 100)
+                            onCommitted: v => root.store.setUiScale(v / 100)
+                        }
+
+                        Binding {
+                            target: uiScaleSlider
+                            property: "value"
+                            value: Math.round(root.store.uiScale * 100)
+                            when: !uiScaleSlider.dragging
+                        }
+
+                        RippleButton {
+                            visible: Math.abs(root.store.uiScale - 1.0) >= 0.005
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            buttonRadius: 17
+                            padding: 0
+                            colBackground: FileManagerStyle.colSurfaceHigh
+                            colBackgroundHover: FileManagerStyle.colLayer2Hover
+                            onClicked: root.store.setUiScale(1.0)
+
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "restart_alt"
+                                iconSize: 18
+                                color: FileManagerStyle.colOnSurfaceVariant
+                            }
+                            StyledToolTip { text: Translation.tr("Reset to 100%") }
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "view_sidebar"
+                    title: Translation.tr("Sidebars & details scale")
+                    subtitle: Translation.tr("Adjust the size and proportion of the left sidebar and right details panel relative to content")
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 10
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: 28
+                            implicitWidth: sidebarScaleLbl.implicitWidth + 16
+                            radius: Math.round(9 * Appearance.rounding.scale)
+                            color: FileManagerStyle.colSurfaceHigh
+
+                            StyledText {
+                                id: sidebarScaleLbl
+                                anchors.centerIn: parent
+                                text: `${Math.round(sidebarScaleSlider.value)}%`
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesCondensed
+                                color: FileManagerStyle.colOnSurface
+                            }
+                        }
+
+                        M3ESplitTrackSlider {
+                            id: sidebarScaleSlider
+                            Layout.alignment: Qt.AlignVCenter
+                            from: 85
+                            to: 135
+                            stepSize: 5
+                            snapToStep: true
+                            valueSuffix: "%"
+                            leadingIcon: "remove"
+                            trailingIcon: "add"
+                            trackWidth: 160
+                            value: Math.round(root.store.sidebarScale * 100)
+                            onCommitted: v => root.store.setSidebarScale(v / 100)
+                        }
+
+                        Binding {
+                            target: sidebarScaleSlider
+                            property: "value"
+                            value: Math.round(root.store.sidebarScale * 100)
+                            when: !sidebarScaleSlider.dragging
+                        }
+
+                        RippleButton {
+                            visible: Math.abs(root.store.sidebarScale - 1.0) >= 0.005
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            buttonRadius: 17
+                            padding: 0
+                            colBackground: FileManagerStyle.colSurfaceHigh
+                            colBackgroundHover: FileManagerStyle.colLayer2Hover
+                            onClicked: root.store.setSidebarScale(1.0)
+
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "restart_alt"
+                                iconSize: 18
+                                color: FileManagerStyle.colOnSurfaceVariant
+                            }
+                            StyledToolTip { text: Translation.tr("Reset to 100%") }
+                        }
+                    }
+                }
+            }
+
             // ── Section: Appearance & Files ─────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true

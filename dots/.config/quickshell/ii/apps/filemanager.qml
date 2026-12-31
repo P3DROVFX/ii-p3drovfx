@@ -380,9 +380,20 @@ ApplicationWindow {
         }
     }
 
+    // Small-monitor readability boost: when ScreenFitScale zooms the app down on compact displays,
+    // compensate the left rail and right details panel so their dense text and controls stay legible
+    // alongside the larger center content, while letting the user tune both scales in Settings.
+    readonly property real autoSidebarBoost: fitScale.autoScale < 0.999
+        ? Math.min(1.22, 1.0 / Math.sqrt(Math.max(0.5, fitScale.autoScale)))
+        : 1.0
+    readonly property real effectiveSidebarScale: Math.max(0.75, Math.min(1.5, root.autoSidebarBoost * store.sidebarScale))
+
     ScreenFitScale {
+        id: fitScale
         anchors.fill: parent
         screen: root.screen
+        minimumScale: 0.78
+        userScale: store.uiScale
 
         Item {
             id: windowSurface
@@ -430,6 +441,7 @@ ApplicationWindow {
                     store: store
                     menuHost: contextMenu
                     dragSurface: windowSurface
+                    sidebarScale: root.effectiveSidebarScale
                     forceCollapsed: windowSurface.width < 1100 && !store.sideEdit
                 }
 
@@ -529,7 +541,7 @@ ApplicationWindow {
                             // A sheet restored open at window start holds its width from the first frame;
                             // any later one is loaded at 0 and slides in.
                             property bool slideIn: false
-                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsWidthNormal : 0)
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? Math.round(FileManagerStyle.detailsWidthNormal * root.effectiveSidebarScale) : 0)
                             Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen && !slideIn ? FileManagerStyle.paneGap : 0)
                             // Not a binding on `item`: deactivating destroys the item, which re-ran
                             // such a binding while `active` was being written (a binding loop).
@@ -538,7 +550,11 @@ ApplicationWindow {
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore, slideIn: slideIn });
+                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), {
+                                        store: root.fmStore,
+                                        slideIn: slideIn,
+                                        sidebarScale: root.effectiveSidebarScale
+                                    });
                                 } else {
                                     source = "";
                                     // Saved prefs can close the sheet before its first load.
@@ -554,8 +570,17 @@ ApplicationWindow {
                                 if (active && !item)
                                     Qt.callLater(() => {
                                         if (detailsPanelLoader.active && !detailsPanelLoader.item)
-                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), {
+                                                store: root.fmStore,
+                                                sidebarScale: root.effectiveSidebarScale
+                                            });
                                     });
+                            }
+                            Binding {
+                                target: detailsPanelLoader.item
+                                property: "sidebarScale"
+                                value: root.effectiveSidebarScale
+                                when: detailsPanelLoader.item !== null
                             }
                             Connections {
                                 target: detailsPanelLoader.item
