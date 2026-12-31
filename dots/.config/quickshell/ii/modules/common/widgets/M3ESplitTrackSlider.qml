@@ -24,6 +24,7 @@ RowLayout {
     property bool snapToStep: false
 
     signal moved(real newValue)
+    signal committed(real finalValue)
 
     readonly property real fraction: Math.max(0, Math.min(1, (to > from) ? ((value - from) / (to - from)) : 0))
     readonly property bool dragging: dragArea.pressed
@@ -130,12 +131,15 @@ RowLayout {
                 if (pressed)
                     updateFromX(mouse.x);
             }
+            onReleased: root.committed(root.value)
+            onCanceled: root.committed(root.value)
             onWheel: wheel => {
                 const delta = wheel.angleDelta.y > 0 ? root.stepSize : -root.stepSize;
                 const v = Math.max(root.from, Math.min(root.to, Math.round(root.value + delta)));
                 if (v !== root.value) {
                     root.value = v;
                     root.moved(v);
+                    root.committed(v);
                 }
             }
         }

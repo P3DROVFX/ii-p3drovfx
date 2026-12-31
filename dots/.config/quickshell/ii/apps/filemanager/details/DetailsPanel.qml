@@ -24,6 +24,7 @@ M3ESideSheetSlot {
     signal trashMutated()
 
     property bool wide: false
+    property real sidebarScale: 1.0
 
     readonly property string loc: root.store?.currentLocation ?? "home"
     readonly property var selPaths: root.store?.activePane?.sel ?? []
@@ -108,7 +109,7 @@ M3ESideSheetSlot {
     onCanEnlargeChanged: if (!canEnlarge && wide) wide = false
 
     open: root.store?.detailsVisible ?? false
-    sheetWidth: (root.wide && root.canEnlarge) ? FileManagerStyle.detailsPanelWidthWide : FileManagerStyle.detailsPanelWidthNormal
+    sheetWidth: Math.round(((root.wide && root.canEnlarge) ? FileManagerStyle.detailsWidthWide : FileManagerStyle.detailsWidthNormal) * Math.max(0.5, root.sidebarScale))
     layoutGap: FileManagerStyle.paneGap
 
     Loader {
@@ -124,7 +125,7 @@ M3ESideSheetSlot {
 
             Item {
                 id: detailsScaleHost
-                readonly property real s: Math.max(0.5, FileManagerStyle.sidebarScale)
+                readonly property real s: Math.max(0.5, root.sidebarScale)
                 width: detailsLoaderRoot.width / s
                 height: detailsLoaderRoot.height / s
                 scale: s

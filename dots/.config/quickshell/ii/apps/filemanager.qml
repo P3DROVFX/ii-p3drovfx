@@ -388,12 +388,6 @@ ApplicationWindow {
         : 1.0
     readonly property real effectiveSidebarScale: Math.max(0.75, Math.min(1.5, root.autoSidebarBoost * store.sidebarScale))
 
-    Binding {
-        target: FileManagerStyle
-        property: "sidebarScale"
-        value: root.effectiveSidebarScale
-    }
-
     ScreenFitScale {
         id: fitScale
         anchors.fill: parent
@@ -447,6 +441,7 @@ ApplicationWindow {
                     store: store
                     menuHost: contextMenu
                     dragSurface: windowSurface
+                    sidebarScale: root.effectiveSidebarScale
                     forceCollapsed: windowSurface.width < 1100 && !store.sideEdit
                 }
 
@@ -546,7 +541,7 @@ ApplicationWindow {
                             // A sheet restored open at window start holds its width from the first frame;
                             // any later one is loaded at 0 and slides in.
                             property bool slideIn: false
-                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsPanelWidthNormal : 0)
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? Math.round(FileManagerStyle.detailsWidthNormal * root.effectiveSidebarScale) : 0)
                             Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen && !slideIn ? FileManagerStyle.paneGap : 0)
                             // Not a binding on `item`: deactivating destroys the item, which re-ran
                             // such a binding while `active` was being written (a binding loop).
@@ -555,7 +550,11 @@ ApplicationWindow {
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore, slideIn: slideIn });
+                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), {
+                                        store: root.fmStore,
+                                        slideIn: slideIn,
+                                        sidebarScale: root.effectiveSidebarScale
+                                    });
                                 } else {
                                     source = "";
                                     // Saved prefs can close the sheet before its first load.
@@ -571,8 +570,17 @@ ApplicationWindow {
                                 if (active && !item)
                                     Qt.callLater(() => {
                                         if (detailsPanelLoader.active && !detailsPanelLoader.item)
-                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), {
+                                                store: root.fmStore,
+                                                sidebarScale: root.effectiveSidebarScale
+                                            });
                                     });
+                            }
+                            Binding {
+                                target: detailsPanelLoader.item
+                                property: "sidebarScale"
+                                value: root.effectiveSidebarScale
+                                when: detailsPanelLoader.item !== null
                             }
                             Connections {
                                 target: detailsPanelLoader.item

@@ -433,7 +433,7 @@ Item {
                             StyledText {
                                 id: uiScaleLbl
                                 anchors.centerIn: parent
-                                text: `${Math.round(root.store.uiScale * 100)}%`
+                                text: `${Math.round(uiScaleSlider.value)}%`
                                 font.pixelSize: 12
                                 font.weight: Font.Bold
                                 font.variableAxes: FileManagerStyle.axesCondensed
@@ -453,7 +453,7 @@ Item {
                             trailingIcon: "text_increase"
                             trackWidth: 160
                             value: Math.round(root.store.uiScale * 100)
-                            onMoved: v => root.store.setUiScale(v / 100)
+                            onCommitted: v => root.store.setUiScale(v / 100)
                         }
 
                         Binding {
@@ -505,7 +505,7 @@ Item {
                             StyledText {
                                 id: sidebarScaleLbl
                                 anchors.centerIn: parent
-                                text: `${Math.round(root.store.sidebarScale * 100)}%`
+                                text: `${Math.round(sidebarScaleSlider.value)}%`
                                 font.pixelSize: 12
                                 font.weight: Font.Bold
                                 font.variableAxes: FileManagerStyle.axesCondensed
@@ -525,7 +525,7 @@ Item {
                             trailingIcon: "add"
                             trackWidth: 160
                             value: Math.round(root.store.sidebarScale * 100)
-                            onMoved: v => root.store.setSidebarScale(v / 100)
+                            onCommitted: v => root.store.setSidebarScale(v / 100)
                         }
 
                         Binding {

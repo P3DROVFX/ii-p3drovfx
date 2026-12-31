@@ -164,19 +164,10 @@ Singleton {
     readonly property real radiusWindow: Appearance.rounding.windowRounding
 
     readonly property real paneGap: 12
-    // Effective scale factor applied to both sidebars (left rail & right DetailsPanel).
-    // Synced from apps/filemanager.qml (combines small-screen readability boost + user slider).
-    property real sidebarScale: 1.0
-    readonly property real railWidthExpandedBase: 276
-    readonly property real railWidthCollapsedBase: 76
-    readonly property real detailsWidthNormalBase: 352
-    readonly property real detailsWidthWideBase: 520
-    readonly property real railWidthExpanded: Math.round(railWidthExpandedBase * sidebarScale)
-    readonly property real railWidthCollapsed: Math.round(railWidthCollapsedBase * sidebarScale)
-    readonly property real detailsWidthNormal: detailsWidthNormalBase
-    readonly property real detailsWidthWide: detailsWidthWideBase
-    readonly property real detailsPanelWidthNormal: Math.round(detailsWidthNormalBase * sidebarScale)
-    readonly property real detailsPanelWidthWide: Math.round(detailsWidthWideBase * sidebarScale)
+    readonly property real railWidthExpanded: 276
+    readonly property real railWidthCollapsed: 76
+    readonly property real detailsWidthNormal: 352
+    readonly property real detailsWidthWide: 520
 
     function pill(h: real): real {
         return Math.min(h / 2, radiusFull);
