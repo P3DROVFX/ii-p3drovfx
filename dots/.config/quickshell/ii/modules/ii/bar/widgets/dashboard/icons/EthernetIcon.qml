@@ -69,21 +69,41 @@ AnimatedIcon {
         disconnectAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         // A cue that interrupts another continues from the pose reached;
         // otherwise it rebuilds its own first frame, because the rest bindings
         // may have applied the end state while the icon was hidden or swapped in.
         const continuing = root.busy;
         root.stopAll();
-        root.busy = true;
-        switch (cue) {
-        case "connecting":
+        if (cue === "connecting") {
+            root.activeLoopCue = cue;
+            if (!root.animationsAllowed) {
+                root.busy = false;
+                root.applyRest();
+                return;
+            }
+            root.busy = true;
             root.hostLift = 0;
             root.clientDrop = 0;
             root.clientDrift = 0;
             root.withdrawnPose();
             connectingAnim.start();
-            break;
+            return;
+        }
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            root.applyRest();
+            return;
+        }
+        root.busy = true;
+        switch (cue) {
         case "connected":
             if (!continuing)
                 root.withdrawnPose();

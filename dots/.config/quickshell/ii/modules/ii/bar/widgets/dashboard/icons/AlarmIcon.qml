@@ -102,17 +102,37 @@ AnimatedIcon {
         removedAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         root.stopAll();
+        if (cue === "ringing") {
+            root.activeLoopCue = cue;
+            if (!root.animationsAllowed) {
+                root.busy = false;
+                root.applyRest();
+                return;
+            }
+            root.busy = true;
+            glyph.opacity = 1;
+            ringingAnim.start();
+            return;
+        }
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            root.applyRest();
+            return;
+        }
         root.busy = true;
         switch (cue) {
         case "open":
             glyph.opacity = 1;
             openAnim.start();
-            break;
-        case "ringing":
-            glyph.opacity = 1;
-            ringingAnim.start();
             break;
         case "stopped":
             stoppedAnim.start();

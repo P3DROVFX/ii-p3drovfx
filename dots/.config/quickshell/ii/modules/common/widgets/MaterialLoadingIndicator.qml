@@ -8,6 +8,8 @@ Rectangle {
     id: root
 
     property bool loading: true
+    property bool live: true
+    readonly property bool animating: root.loading && root.live && root.visible
     property double pullProgress: 0
 
     // Size, color
@@ -38,7 +40,7 @@ Rectangle {
     rotation: pullRotation + continuousRotation + leapRotation
 
     RotationAnimation on continuousRotation {
-        running: root.loading
+        running: root.animating
         duration: 12000
         easing.type: Easing.Linear
         loops: Animation.Infinite
@@ -47,9 +49,13 @@ Rectangle {
     }
     Timer {
         interval: 800
-        running: root.loading
+        running: root.animating
         repeat: true
         onTriggered: leapAnimation.start()
+    }
+    onAnimatingChanged: {
+        if (!root.animating)
+            leapAnimation.stop();
     }
     ParallelAnimation {
         id: leapAnimation

@@ -211,6 +211,10 @@ Scope {
                         thickness: Appearance.sizes.verticalBarWindowWidth
                         inset: 0
                     }
+                    readonly property bool hasFullscreenWindowOnMonitor:
+                        HyprlandData.monitorHasFullscreenWindow(barRoot.screen?.name ?? "")
+                    readonly property bool barLive: barRoot.visible && barMotion.shown && barMotion.alpha > 0.01
+                        && !barRoot.hasFullscreenWindowOnMonitor
                     property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
                     property real hiddenAmount: (Config.options.bar.autoHide.enable && !mustShow) ? Appearance.sizes.verticalBarWindowWidth : 0
                     Behavior on hiddenAmount {

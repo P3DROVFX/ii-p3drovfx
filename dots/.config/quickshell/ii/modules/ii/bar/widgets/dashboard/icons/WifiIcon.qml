@@ -84,14 +84,32 @@ AnimatedIcon {
         disableAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         root.stopAll();
         root.applyRest();
+        if (cue === "searching") {
+            root.activeLoopCue = cue;
+            if (!root.animationsAllowed) {
+                root.busy = false;
+                return;
+            }
+            root.busy = true;
+            searchAnim.start();
+            return;
+        }
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            return;
+        }
         root.busy = true;
         switch (cue) {
-        case "searching":
-            searchAnim.start();
-            break;
         case "connected":
             connectAnim.start();
             break;

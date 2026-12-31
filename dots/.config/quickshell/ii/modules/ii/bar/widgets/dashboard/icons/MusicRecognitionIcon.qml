@@ -67,14 +67,34 @@ AnimatedIcon {
         offAnim.stop();
     }
 
+    function pauseAnimations(): void {
+        root.stopAll();
+        root.busy = false;
+        root.applyRest();
+    }
+
     function play(cue: string): void {
         root.stopAll();
-        root.busy = true;
-        switch (cue) {
-        case "listening":
+        if (cue === "listening") {
+            root.activeLoopCue = cue;
+            if (!root.animationsAllowed) {
+                root.busy = false;
+                root.applyRest();
+                return;
+            }
+            root.busy = true;
             root.noteOpacity = 1;
             listenAnim.start();
-            break;
+            return;
+        }
+        root.activeLoopCue = "";
+        if (!root.animationsAllowed) {
+            root.busy = false;
+            root.applyRest();
+            return;
+        }
+        root.busy = true;
+        switch (cue) {
         case "found":
             foundAnim.start();
             break;

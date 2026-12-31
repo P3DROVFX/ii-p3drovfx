@@ -456,6 +456,9 @@ PanelWindow {
         thickness: Appearance.sizes.barHeight
         inset: 0
     }
+    // Read by dashboard icon drivers so looping animations pause while the bar
+    // is slid off-screen (auto-hide, fullscreen, MediaMode, lock or swap).
+    readonly property bool barLive: topPanel.visible && barMotion.shown && barMotion.alpha > 0.01
 
     // 1. Wrapped Frame Visuals
     Loader {

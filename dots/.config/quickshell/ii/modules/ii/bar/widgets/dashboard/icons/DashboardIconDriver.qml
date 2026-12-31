@@ -43,19 +43,98 @@ Item {
 
     visible: false
 
+    /**
+     * Whether the host surface is currently visible on screen. Auto-hidden bars
+     * and hidden docks stay mapped while slid off-screen; setting this to false
+     * stops continuous cues (such as Bluetooth scanning) and resumes active ones
+     * when the surface returns.
+     */
+    property bool live: true
+
     // Every binding below evaluates once at load. Without this gate the bar
     // would play half a dozen animations at startup for states that never
     // changed.
     property bool driverReady: false
 
+    function managedIcons(): var {
+        return [
+            root.wifiIcon,
+            root.ethernetIcon,
+            root.hotspotIcon,
+            root.bluetoothIcon,
+            root.volumeIcon,
+            root.micIcon,
+            root.notificationIcon,
+            root.caffeineIcon,
+            root.vpnIcon,
+            root.tailscaleIcon,
+            root.pomodoroIcon,
+            root.stopwatchIcon,
+            root.easyEffectsIcon,
+            root.dnsIcon,
+            root.gameModeIcon,
+            root.powerProfileIcon,
+            root.songRecIcon,
+            root.alarmIcon,
+            root.countdownIcon
+        ];
+    }
+
     function playIconCue(icon: Item, cue: string): void {
-        if (!icon || cue.length === 0)
+        if (!root.live || !icon || cue.length === 0)
             return;
         const controller = icon.presenceController;
         if (controller)
             controller.queueIconCue(icon, cue);
         else
             icon.play(cue);
+    }
+
+    function pauseAllIcons(): void {
+        networkSwapTimer.stop();
+        root.shownNetworkKind = root.networkKind;
+        const icons = root.managedIcons();
+        for (let i = 0; i < icons.length; i++) {
+            const icon = icons[i];
+            if (!icon)
+                continue;
+            if (icon.activeLoopCue !== undefined)
+                icon.activeLoopCue = "";
+            if (typeof icon.pauseAnimations === "function") {
+                icon.pauseAnimations();
+            } else {
+                if (typeof icon.stopAll === "function")
+                    icon.stopAll();
+                if (typeof icon.applyRest === "function")
+                    icon.applyRest();
+            }
+        }
+    }
+
+    function resumeOngoingActivities(): void {
+        if (!root.driverReady || !root.live)
+            return;
+        networkSwapTimer.stop();
+        root.shownNetworkKind = root.networkKind;
+        if (root.shownNetworkKind === "wifi" && root.wifiCue === "searching" && root.wifiIcon)
+            root.playIconCue(root.wifiIcon, "searching");
+        else if (root.shownNetworkKind === "ethernet" && root.wiredConnecting && !Network.ethernet && root.ethernetIcon)
+            root.playIconCue(root.ethernetIcon, "connecting");
+        if (root.bluetoothCue === "scanning" && root.bluetoothIcon)
+            root.playIconCue(root.bluetoothIcon, "scanning");
+        if (root.dnsCue === "switching" && root.dnsIcon)
+            root.playIconCue(root.dnsIcon, "switching");
+        if (root.songRecRunning && root.songRecIcon)
+            root.playIconCue(root.songRecIcon, "listening");
+        if (root.alarmRinging && root.alarmIcon)
+            root.playIconCue(root.alarmIcon, "ringing");
+    }
+
+    onLiveChanged: {
+        if (!root.live)
+            root.pauseAllIcons();
+        else
+            root.resumeOngoingActivities();
     }
 
     Timer {
@@ -66,12 +145,8 @@ Item {
             root.refreshCountdownState(false);
             root.shownNetworkKind = root.networkKind;
             root.driverReady = true;
-            if (GlobalStates.dashboardWifiDialogOpen && root.wifiIcon)
-                root.playIconCue(root.wifiIcon, "searching");
-            if (root.networkKind === "ethernet" && root.wiredConnecting)
-                root.playIconCue(root.ethernetIcon, "connecting");
-            if (GlobalStates.dashboardBluetoothDialogOpen && root.bluetoothIcon)
-                root.playIconCue(root.bluetoothIcon, "scanning");
+            if (root.live)
+                root.resumeOngoingActivities();
         }
     }
 
@@ -119,7 +194,8 @@ Item {
         onTriggered: root.swapNetworkKind()
     }
     onNetworkKindChanged: {
-        if (!root.driverReady) {
+        if (!root.driverReady || !root.live) {
+            networkSwapTimer.stop();
             root.shownNetworkKind = root.networkKind;
             return;
         }
