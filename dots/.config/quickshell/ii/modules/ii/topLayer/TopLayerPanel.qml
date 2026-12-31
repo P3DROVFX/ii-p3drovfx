@@ -11,6 +11,7 @@ import qs.modules.ii.dynamicIsland.core
 import qs.modules.common.widgets
 import qs.modules.ii.bar as Bar
 import qs.modules.ii.bar.shared
+import qs.modules.ii.bar.shared.popupMotion
 import qs.modules.ii.verticalBar as VBar
 // Register URL-loaded modules in the classic scanner. No visual type from these
 // imports is needed to compile this window.
@@ -585,6 +586,7 @@ PanelWindow {
 
                 property bool superShow: false
                 property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
+                    || PopupHandoff.coversBarOn(topPanel.screen?.name ?? "")
 
                 BarHoverArea {
                     id: hoverRegion
@@ -824,6 +826,7 @@ PanelWindow {
 
                 property bool superShow: false
                 property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
+                    || PopupHandoff.coversBarOn(topPanel.screen?.name ?? "")
 
                 BarHoverArea {
                     id: hoverRegion

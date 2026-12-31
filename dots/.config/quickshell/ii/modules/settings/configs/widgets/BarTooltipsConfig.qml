@@ -79,6 +79,22 @@ Item {
                 onCheckedChanged: Config.options.bar.tooltips.compactPopups = checked
             }
 
+            ContentSubsection {
+                enabled: Config.options.bar.tooltips.enableTooltips
+                title: Translation.tr("Bar popup animation")
+                tooltip: Translation.tr("Over the widget turns the widget into the popup and covers the bar while it is open. It works best with click to show.")
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.bar.tooltips.popupMotion
+                    onSelected: newValue => Config.options.bar.tooltips.popupMotion = String(newValue)
+                    options: [
+                        { displayName: Translation.tr("Flowing"), icon: "water_drop", value: "seamless" },
+                        { displayName: Translation.tr("Bouncy"), icon: "airware", value: "bounce" },
+                        { displayName: Translation.tr("Over the widget"), icon: "open_in_full", value: "morph" }
+                    ]
+                }
+            }
+
             ConfigSlider {
                 enabled: Config.options.bar.tooltips.enableTooltips
                 buttonIcon: "aspect_ratio"

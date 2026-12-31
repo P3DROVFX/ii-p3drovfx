@@ -12,6 +12,7 @@ import qs.modules.common.functions
 import qs.modules.ii.wrappedFrame
 import qs.modules.ii.bar.registry
 import qs.modules.ii.bar.shared
+import qs.modules.ii.bar.shared.popupMotion
 import qs.modules.ii.bar
 
 // Encapsulates the two PanelWindows (space-reserver + main bar)
@@ -213,6 +214,7 @@ Scope {
 
         property bool superShow: false
         property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+            || PopupHandoff.coversBarOn(root.screen?.name ?? "")
         // BarInteraction, not the stored flag: a touch-first family forces auto-hide off
         // without rewriting the preference the user has saved.
         property real hiddenAmount: (BarInteraction.autoHide && !mustShow) ? Appearance.sizes.barHeight : 0

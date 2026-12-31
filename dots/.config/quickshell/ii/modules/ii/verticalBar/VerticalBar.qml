@@ -12,6 +12,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.ii.bar as Bar
 import qs.modules.ii.bar.shared
+import qs.modules.ii.bar.shared.popupMotion
 import qs.modules.ii.wrappedFrame
 
 Scope {
@@ -212,6 +213,7 @@ Scope {
                         inset: 0
                     }
                     property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+                        || PopupHandoff.coversBarOn(barRoot.screen?.name ?? "")
                     property real hiddenAmount: (Config.options.bar.autoHide.enable && !mustShow) ? Appearance.sizes.verticalBarWindowWidth : 0
                     Behavior on hiddenAmount {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(barRoot)

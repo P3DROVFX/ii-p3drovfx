@@ -237,6 +237,8 @@ hl.layer_rule({ match = { namespace = "quickshell:editMode" }, ignore_alpha = 1}
 
 hl.layer_rule({ match = { namespace = "quickshell:osk" }, animation = "slide bottom"})
 hl.layer_rule({ match = { namespace = "quickshell:polkit" }, no_anim = true})
+-- Bar popups animate themselves (PopupMotion); layersIn on top of that moved them twice
+hl.layer_rule({ match = { namespace = "quickshell:popup" }, no_anim = true})
 hl.layer_rule({ match = { namespace = "quickshell:popup" }, xray = false})
 hl.layer_rule({ match = { namespace = "quickshell:popup" }, blur = true})
 hl.layer_rule({ match = { namespace = "quickshell:popup" }, ignore_alpha = 0.5})
