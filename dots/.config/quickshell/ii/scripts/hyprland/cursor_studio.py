@@ -1472,6 +1472,110 @@ def fetch_url_to_file(raw_url: str, dest_dir: Path, referer: str = "") -> Path:
         return _save_stream_to_file(resp, head, final_url, dest_dir, resp.headers.get("Content-Type") or "")
 
 
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_SWEEZY_NET_STROKE = 'stroke="#111" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"'
+_SWEEZY_NET_ARROW_D = "M4 2.5V25l5.6-5.2 3.8 8.4 3.8-1.6-3.7-8.2H21Z"
+
+
+def _sweezy_net_emblem(key: str, c0: str, c1: str) -> str | None:
+    S = _SWEEZY_NET_STROKE
+    if key == "star":
+        return f'<polygon points="16,3 19.8,11.5 29,12.3 22,18.4 24.2,27.5 16,22.7 7.8,27.5 10,18.4 3,12.3 12.2,11.5" fill="{c0}" {S}/><circle cx="13" cy="15" r="1.3" fill="#111"/><circle cx="19" cy="15" r="1.3" fill="#111"/><path d="M14.5 18q1.5 1.2 3 0" fill="none" {S}/>'
+    if key == "heart":
+        return f'<path d="M16 28C6 21 3 15 3 10.5 3 6.5 6 4 9.5 4c3 0 5.1 1.8 6.5 4 1.4-2.2 3.5-4 6.5-4C26 4 29 6.5 29 10.5 29 15 26 21 16 28Z" fill="{c0}" {S}/><rect x="7" y="8" width="3" height="3" fill="#fff"/><rect x="10" y="7" width="2" height="2" fill="#fff"/>'
+    if key == "paw":
+        return f'<ellipse cx="16" cy="21.5" rx="7.5" ry="6.2" fill="{c0}" {S}/><circle cx="7.5" cy="13" r="3.2" fill="{c0}" {S}/><circle cx="12.6" cy="7.6" r="3.2" fill="{c0}" {S}/><circle cx="19.4" cy="7.6" r="3.2" fill="{c0}" {S}/><circle cx="24.5" cy="13" r="3.2" fill="{c0}" {S}/><ellipse cx="16" cy="22" rx="4" ry="3" fill="{c1}"/>'
+    if key == "ghost":
+        return f'<path d="M7 28V14C7 8 11 4 16 4s9 4 9 10v14l-3-2.5-3 2.5-3-2.5-3 2.5-3-2.5Z" fill="{c1}" {S}/><circle cx="12.5" cy="14" r="1.9" fill="#111"/><circle cx="19.5" cy="14" r="1.9" fill="#111"/><ellipse cx="16" cy="19.5" rx="1.8" ry="1.3" fill="{c0}" stroke="#111" stroke-width="1"/>'
+    if key == "flame":
+        return f'<path d="M16 3c2 6 9 9 9 17 0 5.5-4 9-9 9s-9-3.5-9-9c0-5 3-7 4-11 2 3 3 4 4 4 0-4 0-7 1-10Z" fill="{c0}" {S}/><path d="M16 15c1.5 3 5 4.5 5 8.5 0 2.6-2.2 4.5-5 4.5s-5-1.9-5-4.5c0-2.5 2-3.5 2.5-5.5 1 1 1.6 1.5 2.5 1.5V15Z" fill="{c1}"/>'
+    if key == "bolt":
+        return f'<polygon points="19,2 6,18 14.5,18 12,30 26,12 17.5,12" fill="{c0}" {S}/><polygon points="17,7 11,15.5 15,15.5" fill="#fff" opacity=".7"/>'
+    if key == "rocket":
+        return f'<path d="M12 21 16 30 20 21Z" fill="#FFD23F" {S}/><path d="M10 15 4.5 22.5H10.5ZM22 15l5.5 7.5h-6Z" fill="{c1}" {S}/><path d="M16 2c5 4 7 10 6 19H10C9 12 11 6 16 2Z" fill="{c0}" {S}/><circle cx="16" cy="11.5" r="3.2" fill="#fff" {S}/>'
+    if key == "strawberry":
+        return f'<path d="M16 29C9 25 5 18 6 13c1-4 5-5 10-4 5-1 9 0 10 4 1 5-3 12-10 16Z" fill="{c0}" {S}/><path d="M9.5 10 12.5 4.5 16 8.5 19.5 4.5 22.5 10Z" fill="#2DC653" {S}/><g fill="{c1}"><circle cx="11" cy="15" r="1"/><circle cx="16" cy="14" r="1"/><circle cx="21" cy="15" r="1"/><circle cx="13" cy="20" r="1"/><circle cx="19" cy="20" r="1"/><circle cx="16" cy="24.5" r="1"/></g>'
+    if key == "sakura":
+        petals = "".join(
+            f'<path transform="rotate({a} 16 16)" d="M16 16C12 13 11.5 6.5 14 3.5l2 2 2-2c2.5 3 2 9.5-2 12.5Z" fill="{c0}" {S}/>'
+            for a in range(0, 360, 72)
+        )
+        return petals + f'<circle cx="16" cy="16" r="3" fill="{c1}" {S}/>'
+    if key == "pizza":
+        return f'<path d="M3.5 7C11 2.5 21 2.5 28.5 7L16 30Z" fill="#FFD166" {S}/><path d="M3.5 7C11 2.5 21 2.5 28.5 7l-1.6 3C20 6.2 12 6.2 5.1 10Z" fill="{c0}" {S}/><circle cx="12" cy="13" r="2.4" fill="{c1}" {S}/><circle cx="19.5" cy="14" r="2.2" fill="{c1}" {S}/><circle cx="16" cy="21" r="2" fill="{c1}" {S}/>'
+    if key == "planet":
+        return f'<circle cx="16" cy="16" r="8.5" fill="{c0}" {S}/><ellipse cx="16" cy="16" rx="14" ry="4.2" transform="rotate(-20 16 16)" fill="none" stroke="#111" stroke-width="4"/><ellipse cx="16" cy="16" rx="14" ry="4.2" transform="rotate(-20 16 16)" fill="none" stroke="{c1}" stroke-width="2"/><path d="M11 12a6 6 0 0 1 4-3" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>'
+    if key == "crown":
+        return f'<path d="M4 24 6 9l6 7 4-10 4 10 6-7 2 15Z" fill="{c0}" {S}/><rect x="4" y="24" width="24" height="4" rx="1" fill="{c1}" {S}/><circle cx="16" cy="19" r="2" fill="#FF4D6D" {S}/>'
+    if key == "moon":
+        return f'<path d="M21 3.5a12 12 0 1 0 7.5 19A10 10 0 0 1 21 3.5Z" fill="{c0}" {S}/><circle cx="11" cy="13" r="1.6" fill="{c1}"/><circle cx="14" cy="21" r="2.2" fill="{c1}"/><circle cx="8.5" cy="19" r="1" fill="{c1}"/>'
+    if key == "mushroom":
+        return f'<path d="M12 16h8v10.5c0 1.8-8 1.8-8 0Z" fill="#FFF1E6" {S}/><path d="M3.5 17C3.5 9 9.5 4 16 4s12.5 5 12.5 13Z" fill="{c0}" {S}/><circle cx="10" cy="11" r="2" fill="{c1}"/><circle cx="17" cy="8.5" r="1.8" fill="{c1}"/><circle cx="22.5" cy="13" r="2.2" fill="{c1}"/>'
+    if key == "gem":
+        return f'<polygon points="8,4 24,4 30,12 16,29 2,12" fill="{c0}" {S}/><polygon points="2,12 30,12 16,29" fill="{c1}" {S}/><path d="M8 4 12 12 16 4 20 12 24 4" fill="none" {S}/>'
+    if key == "leaf":
+        return f'<path d="M5 27C5 14 13 5 28 4c-1 15-10 23-23 23Z" fill="{c0}" {S}/><path d="M5 27 21 11M12 20h6M15 17v-5" fill="none" {S}/>'
+    if key == "cat":
+        return f'<path d="M6 13 7.5 3l6 5q2.5-.8 5 0l6-5L26 13c2 9-3 15-10 15S4 22 6 13Z" fill="{c0}" {S}/><path d="M9 7.5 9.6 11 12 9ZM23 7.5 22.4 11 20 9Z" fill="{c1}"/><circle cx="11.5" cy="17" r="1.6" fill="#111"/><circle cx="20.5" cy="17" r="1.6" fill="#111"/><path d="M14.5 20.5q1.5 1.3 3 0M2.5 17.5l5 1M2.5 21l5-.5M29.5 17.5l-5 1M29.5 21l-5-.5" fill="none" {S}/><ellipse cx="9" cy="21" rx="1.7" ry="1" fill="#FF8FC7"/><ellipse cx="23" cy="21" rx="1.7" ry="1" fill="#FF8FC7"/>'
+    if key == "note":
+        return f'<path d="M11.5 24V7.5L26 4v16.5" fill="none" stroke="#111" stroke-width="2.6" stroke-linejoin="round"/><path d="M11.5 10.5 26 7" stroke="#111" stroke-width="2.6"/><ellipse cx="8" cy="24.5" rx="4" ry="3.3" fill="{c0}" {S}/><ellipse cx="22.5" cy="21" rx="4" ry="3.3" fill="{c1}" {S}/>'
+    if key == "flake":
+        arms = "".join(
+            f'<g transform="rotate({a} 16 16)"><path d="M16 3v26M12 6.5l4 3.5 4-3.5M12 25.5l4-3.5 4 3.5"/></g>'
+            for a in range(0, 180, 60)
+        )
+        return f'<g stroke="#111" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" fill="none">{arms}</g><g stroke="{c0}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none">{arms}</g><circle cx="16" cy="16" r="3" fill="{c1}" {S}/>'
+    if key == "gift":
+        return f'<rect x="5" y="14" width="22" height="14" rx="1.5" fill="{c0}" {S}/><rect x="3" y="9.5" width="26" height="5" rx="1.5" fill="{c0}" {S}/><rect x="14" y="9.5" width="4" height="18.5" fill="{c1}" {S}/><path d="M16 9.5C13 4 8.5 4.5 9 7.5s5 2 7 2Zm0 0c3-5.5 7.5-5 7-2s-5 2-7 2Z" fill="{c1}" {S}/>'
+    if key == "window":
+        return f'<rect x="3" y="5" width="26" height="22" rx="2" fill="{c1}" {S}/><path d="M3 7a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v4H3Z" fill="{c0}" {S}/><rect x="22" y="7" width="4" height="2.4" fill="#fff" stroke="#111" stroke-width="1"/><path d="M7 16h12M7 20h8" {S}/><rect x="19" y="18" width="6" height="5" fill="{c0}" stroke="#111" stroke-width="1.2"/>'
+    if key == "coin":
+        return f'<circle cx="16" cy="16" r="12.5" fill="{c0}" {S}/><circle cx="16" cy="16" r="9" fill="none" stroke="{c1}" stroke-width="2"/><polygon points="16,9.5 17.9,13.8 22.5,14.2 19,17.2 20.1,21.7 16,19.3 11.9,21.7 13,17.2 9.5,14.2 14.1,13.8" fill="#fff" {S}/>'
+    if key == "slime":
+        return f'<path d="M3.5 27C3.5 16 9 6 16 6s12.5 10 12.5 21Z" fill="{c0}" {S}/><path d="M8.5 16q1.5-5 5-6.5" stroke="{c1}" stroke-width="2.4" fill="none" stroke-linecap="round"/><rect x="11" y="16" width="3" height="4" fill="#111"/><rect x="18" y="16" width="3" height="4" fill="#111"/><path d="M14 23h4" {S}/>'
+    if key == "mug":
+        return f'<path d="M11 7q-1.5-2 0-4M16 7q-1.5-2 0-4M21 7q-1.5-2 0-4" fill="none" {S}/><path d="M23 13h2.5a3.5 3.5 0 0 1 0 7H23" fill="none" stroke="#111" stroke-width="2.4"/><path d="M6 10h17v13a5 5 0 0 1-5 5h-7a5 5 0 0 1-5-5Z" fill="{c1}" {S}/><path d="M6 10h17v3H6Z" fill="{c0}" {S}/><path d="M12.5 19.5c-2-1.6-1-3.6.8-2.6.4.2.7.5.7.5s.3-.3.7-.5c1.8-1 2.8 1 .8 2.6l-1.5 1.2Z" fill="#FF4D6D"/>'
+    return None
+
+
+def _resolve_sweezycursors_net(html_text: str, original_url: str, dest_dir: Path) -> tuple[list[Path], str, str] | None:
+    """Safely render a sweezycursors.net/#cursor-<id> pack from its static metadata (zero JS eval)."""
+    frag = urlparse(original_url).fragment.strip()
+    m_frag = re.match(r"^cursor-([a-z0-9\-]+)$", frag, re.IGNORECASE)
+    if not m_frag:
+        return None
+    target_id = m_frag.group(1).lower()
+    m_pack = re.search(
+        r"\{id:'" + re.escape(target_id) + r"',n:'([^']+)',[^}]*?e:'([a-z]+)',c:\['(#[0-9a-fA-F]{3,8})','(#[0-9a-fA-F]{3,8})'\]",
+        html_text,
+    )
+    if not m_pack:
+        return None
+    title, emb_key, c0, c1 = m_pack.group(1), m_pack.group(2), m_pack.group(3), m_pack.group(4)
+    if not (_HEX_COLOR_RE.match(c0) and _HEX_COLOR_RE.match(c1)):
+        return None
+    emb_svg = _sweezy_net_emblem(emb_key, c0, c1)
+    if not emb_svg:
+        return None
+    safe_id = re.sub(r"[^a-z0-9\-]+", "-", target_id)
+    grad_id = f"g-{safe_id}"
+    arrow_svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">'
+        f'<defs><linearGradient id="{grad_id}" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0" stop-color="{c0}"/><stop offset="1" stop-color="{c1}"/></linearGradient></defs>'
+        f'<path d="{_SWEEZY_NET_ARROW_D}" fill="url(#{grad_id})" stroke="#111" stroke-width="1.7" stroke-linejoin="round"/>'
+        f'<g transform="translate(16.5 16.5) scale(.46)">{emb_svg}</g></svg>'
+    )
+    pointer_svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">{emb_svg}</svg>'
+    )
+    cursor_path = _unique_dest(dest_dir, f"{safe_id}--cursor", ".svg")
+    pointer_path = _unique_dest(dest_dir, f"{safe_id}--pointer", ".svg")
+    cursor_path.write_text(arrow_svg, encoding="utf-8")
+    pointer_path.write_text(pointer_svg, encoding="utf-8")
+    return [cursor_path, pointer_path], sanitize_theme_name(title), "Rendered vector SVGs from sweezycursors.net"
+
+
 def fetch_cursor_sources(raw_url: str, dest_dir: Path) -> tuple[list[Path], str, str]:
     """Fetch a direct cursor/archive URL OR resolve any HTML cursor webpage into local files.
 
@@ -1516,16 +1620,21 @@ def fetch_cursor_sources(raw_url: str, dest_dir: Path) -> tuple[list[Path], str,
             total += len(chunk)
         html_text = b"".join(chunks).decode("utf-8", errors="replace")
 
-    tier, candidates, page_title = extract_cursor_candidates(html_text, final_url)
     page_host = urlparse(final_url).hostname or host or "page"
+    if page_host.lower() in {"sweezycursors.net", "www.sweezycursors.net"}:
+        sweezy = _resolve_sweezycursors_net(html_text, original_url, dest_dir)
+        if sweezy is not None:
+            return sweezy
+
+    tier, candidates, page_title = extract_cursor_candidates(html_text, final_url)
     clean_title = re.sub(r"\s*[-|–—]\s*(?:RealWorld|Cursors-4U|Sweezy|Custom Cursor|GNOME-Look|KDE Store).*$", "", page_title, flags=re.IGNORECASE).strip()
 
     if tier == "none" or not candidates:
         page_host_l = page_host.lower()
         if page_host_l in {"sweezycursors.net", "www.sweezycursors.net"}:
             raise ValueError(
-                "sweezycursors.net generates cursor downloads in your browser with JavaScript (no direct file URL on the page). "
-                "Open the link, click Download (.zip or .cur), and use Import pack. (sweezy-cursors.com links can be fetched directly.)"
+                "Open a specific cursor on sweezycursors.net (e.g. #cursor-sakura-breeze) so it can be rendered, "
+                "or download the .zip/.cur in your browser and use Import pack."
             )
         if urlparse(original_url).fragment:
             raise ValueError(
@@ -1905,6 +2014,15 @@ def cmd_fetch(args: argparse.Namespace) -> dict:
     try:
         downloaded, label_hint, source_note = fetch_cursor_sources(args.url, session_dir)
         result = _inspect_resolved_paths([str(p) for p in downloaded], source_url=args.url, label_hint=label_hint)
+        if (urlparse(args.url.strip()).hostname or "").lower() in {"sweezycursors.net", "www.sweezycursors.net"}:
+            for item in result.get("items") or []:
+                if item.get("format") == "svg":
+                    if item.get("role") == "pointer":
+                        item["hotspotX"] = 0.375
+                        item["hotspotY"] = 0.1875
+                    else:
+                        item["hotspotX"] = 0.125
+                        item["hotspotY"] = 0.09375
         result["sourceNote"] = source_note
         return result
     except Exception:

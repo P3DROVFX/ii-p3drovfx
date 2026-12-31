@@ -485,6 +485,22 @@ class CursorStudioTests(unittest.TestCase):
         self.assertEqual(tier5, "none")
         self.assertEqual(urls5, [])
 
+        # 6. sweezycursors.net/#cursor-<id> renders real arrow & pointer SVGs safely from metadata.
+        fake_spa = """<script>const PACKS = [
+          {id:'sakura-breeze',n:'Sakura Breeze',cat:'Anime',e:'sakura',c:['#FFC4DD','#FF5D8F'],t:['trending'],col:'pastel',tg:['flower']}
+        ];</script>"""
+        out_dir = self.tmp / "sweezy_net"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        resolved = cs._resolve_sweezycursors_net(fake_spa, "https://sweezycursors.net/#cursor-sakura-breeze", out_dir)
+        self.assertIsNotNone(resolved)
+        paths, label, _note = resolved
+        self.assertEqual(label, "Sakura-Breeze")
+        self.assertEqual(len(paths), 2)
+        self.assertTrue(paths[0].name.endswith("--cursor.svg"))
+        self.assertTrue(paths[1].name.endswith("--pointer.svg"))
+        self.assertIn("#FFC4DD", paths[0].read_text(encoding="utf-8"))
+        self.assertIn("<svg", paths[1].read_text(encoding="utf-8"))
+
     def test_pling_ocs_resolver(self) -> None:
         from unittest import mock
 
