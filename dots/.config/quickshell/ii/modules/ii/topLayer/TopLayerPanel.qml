@@ -404,6 +404,7 @@ PanelWindow {
     }
     readonly property real shellHide: Math.max(shellHideProgress, GlobalStates.barPlacementSwapProgress)
     readonly property bool shellSeated: topPanel.shellHide < 0.999
+    readonly property bool shellFullySeated: topPanel.shellHide < 0.001
     // Loaders outlive the hide request by exactly one slide, so there is
     // something on screen to animate out.
     readonly property bool shellContentWanted: !topPanel.mediaModeHere || topPanel.shellSeated
@@ -1679,14 +1680,17 @@ PanelWindow {
     }
 
     // Mask region definitions
+    // Keep the bar masks empty until the translated shell is fully seated. Item-based
+    // regions observe local geometry rather than the ancestor Translate and would
+    // otherwise retain the off-screen coordinates captured when reloading after MediaMode.
     mask: Region {
         Region {
             // Bar horizontal
-            item: !topPanel.lockTransitionActive && (horizontalBarLoader.item && horizontalBarLoader.item.maskItem) ? horizontalBarLoader.item.maskItem : null
+            item: !topPanel.lockTransitionActive && !topPanel.shellHiddenWanted && topPanel.shellFullySeated && (horizontalBarLoader.item && horizontalBarLoader.item.maskItem) ? horizontalBarLoader.item.maskItem : null
         }
         Region {
             // Bar vertical
-            item: !topPanel.lockTransitionActive && (verticalBarLoader.item && verticalBarLoader.item.maskItem) ? verticalBarLoader.item.maskItem : null
+            item: !topPanel.lockTransitionActive && !topPanel.shellHiddenWanted && topPanel.shellFullySeated && (verticalBarLoader.item && verticalBarLoader.item.maskItem) ? verticalBarLoader.item.maskItem : null
         }
         Region {
             // Frame
