@@ -116,12 +116,12 @@ Item {
              * name the guesser cannot map, a theme still warming up after a reload — so the
              * fallback is a first-letter plate rather than an empty square.
              */
-            // Keep image://icon/ on the GUI thread under stock Quickshell
-            // (avoids QQuickPixmapReader racing KDE KIconLoader).
+            // Decoded off the GUI thread unless QT_QPA_PLATFORMTHEME activates KDE, where
+            // stock Quickshell's QQuickPixmapReader races KIconLoader (quickshell#1606).
             IconImage {
                 id: appIcon
                 anchors.fill: parent
-                asynchronous: false
+                asynchronous: !Appearance.kdePlatformTheme
                 visible: !root.isSystem && appIcon.status === Image.Ready
                 source: root.isSystem ? "" : Quickshell.iconPath(AppSearch.guessIcon(root.entry?.id ?? ""), "image-missing")
             }

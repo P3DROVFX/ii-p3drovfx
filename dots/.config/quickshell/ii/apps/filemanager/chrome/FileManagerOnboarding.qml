@@ -228,7 +228,7 @@ Item {
                             source: Config.appIconUrl("filemanager") || `file://${root.generatedLogoPath}`
                             sourceSize: Qt.size(96, 96)
                             fillMode: Image.PreserveAspectFit
-                            asynchronous: !source.toString().startsWith("image://")
+                            asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
                             cache: false
                             smooth: true
                             mipmap: true

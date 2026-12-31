@@ -151,7 +151,7 @@ Item {
                             width: Math.round(Math.min(96, parent.height * 0.45))
                             height: width
                             sourceSize: Qt.size(width, height)
-                            asynchronous: false
+                            asynchronous: !Appearance.kdePlatformTheme
                         }
                         // Neighbours sink back into the island.
                         Rectangle {

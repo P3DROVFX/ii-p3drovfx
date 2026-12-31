@@ -21,7 +21,7 @@ DST = ROOT / "apps/modules/common/Appearance.qml"
 # Token objects assigned on the root (`name: QtObject {`).
 BLOCKS = ["m3colors", "colors", "rounding", "font", "animationCurves", "animation", "sizes"]
 # Root properties copied as written (single line or `{ ... }` body).
-PROPS = ["windowRounding", "animMultiplier", "reducedMotion"]
+PROPS = ["windowRounding", "kdePlatformTheme", "animMultiplier", "reducedMotion"]
 # Shell-only singletons the tokens touch, pinned to "no bar, desktop-first".
 SUBSTITUTIONS = [
     (r"\bBarInteraction\.cornerStyle\b", "-1"),

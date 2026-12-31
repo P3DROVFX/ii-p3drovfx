@@ -216,9 +216,8 @@ RippleButton {
                 source: visible ? Quickshell.iconPath(root.entry?.iconName ?? "", "image-missing") : ""
                 implicitSize: 64
                 smooth: true
-                // Keep image://icon/ on the GUI thread under stock Quickshell
-                // (avoids QQuickPixmapReader racing KDE KIconLoader).
-                asynchronous: false
+                // Keep image://icon/ on the GUI thread under KDE's KIconLoader (quickshell#1606).
+                asynchronous: !Appearance.kdePlatformTheme
             }
 
             Rectangle {
