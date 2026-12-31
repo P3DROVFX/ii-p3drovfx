@@ -6,7 +6,10 @@ import QtQuick
 Canvas { // High-performance silky-smooth liquid wave visualizer
     id: root
     property list<var> points: []
-    property list<var> renderedPoints: []
+    // The frame loop reads plain JS arrays. Copy a QML sequence only when
+    // its producer delivers a new sample, even on a high refresh display.
+    readonly property var samples: live && visible ? points.slice() : []
+    property var renderedPoints: []
     property real maxVisualizerValue: 1000
     property int smoothing: 3
     property bool live: true
@@ -19,15 +22,15 @@ Canvas { // High-performance silky-smooth liquid wave visualizer
         running: root.live && root.visible
         onTriggered: {
             root.animTime += 0.04;
-            var n = root.points.length;
+            var n = root.samples.length;
             if (n > 0) {
                 if (root.renderedPoints.length !== n) {
-                    root.renderedPoints = root.points.slice();
+                    root.renderedPoints = root.samples.slice();
                 } else {
                     var lerpSpeed = 0.12; // Continuous smooth liquid LERP
                     var arr = root.renderedPoints.slice();
                     for (var i = 0; i < n; i++) {
-                        var target = root.live ? (root.points[i] || 0) : 0;
+                        var target = root.samples[i] || 0;
                         arr[i] += (target - arr[i]) * lerpSpeed;
                     }
                     root.renderedPoints = arr;

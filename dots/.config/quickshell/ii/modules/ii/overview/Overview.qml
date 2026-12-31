@@ -48,13 +48,35 @@ Scope {
                         || (screenName !== "" && focusedMonitorName !== "" && screenName === focusedMonitorName)
                     property bool contentKeepAlive: false
                     // Prepare only the focused monitor after startup. Debounce monitor
-                    // changes so crossing a screen doesn't construct a window in passing.
+                    // changes so crossing a screen doesn't construct a window in passing,
+                    // and hold a recently focused monitor's hidden window briefly so
+                    // moving focus back and forth between monitors does not tear down
+                    // and recreate its PanelWindow + GL context every time.
                     property bool warm: false
+                    property bool retained: false
                     property Timer warmTimer: Timer {
                         interval: 350
                         running: PanelSchedule.bootSettled && realOverviewLoader.monitorIsFocused
                             && !GlobalStates.screenLocked && !realOverviewLoader.warm
                         onTriggered: realOverviewLoader.warm = true
+                    }
+                    property Timer coolTimer: Timer {
+                        interval: 45000
+                        repeat: false
+                        onTriggered: {
+                            realOverviewLoader.retained = false;
+                            realOverviewLoader.warm = false;
+                        }
+                    }
+                    property Connections lockReleaseConn: Connections {
+                        target: GlobalStates
+                        function onScreenLockedChanged() {
+                            if (GlobalStates.screenLocked) {
+                                realOverviewLoader.coolTimer.stop();
+                                realOverviewLoader.retained = false;
+                                realOverviewLoader.warm = false;
+                            }
+                        }
                     }
                     property bool visualActive: false
 
@@ -73,14 +95,25 @@ Scope {
                     }
 
                     onMonitorIsFocusedChanged: {
-                        if (!monitorIsFocused) {
+                        if (monitorIsFocused) {
+                            coolTimer.stop();
+                            retained = false;
+                        } else {
                             visualActive = false;
-                            warm = false;
+                            if (warm && !GlobalStates.screenLocked) {
+                                retained = true;
+                                coolTimer.restart();
+                            } else {
+                                coolTimer.stop();
+                                retained = false;
+                                warm = false;
+                            }
                         }
                     }
 
-                    active: monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen
-                        || visualActive || (warm && !GlobalStates.screenLocked))
+                    active: (monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen
+                        || visualActive || (warm && !GlobalStates.screenLocked)))
+                        || (retained && !GlobalStates.screenLocked)
 
                     onItemChanged: {
                         // Close-time cleanup runs before the exit animation ends.
@@ -128,11 +161,45 @@ Scope {
                             interval: 32
                             onTriggered: root.publishRealGnomeArea()
                         }
-                        onRealGnomeChanged: realGnomeAreaTimer.restart()
+                        onRealGnomeChanged: {
+                            if (root.monitorIsFocused)
+                                realGnomeAreaTimer.restart();
+                        }
                         Connections {
                             target: searchWidgetWrapper
-                            function onHeightChanged() { realGnomeAreaTimer.restart(); }
-                            function onYChanged() { realGnomeAreaTimer.restart(); }
+                            function onHeightChanged() {
+                                if (root.monitorIsFocused)
+                                    realGnomeAreaTimer.restart();
+                            }
+                            function onYChanged() {
+                                if (root.monitorIsFocused)
+                                    realGnomeAreaTimer.restart();
+                            }
+                        }
+                        function resetUnfocusedVisualState() {
+                            overviewRevealAnim.stop();
+                            overviewExitAnim.stop();
+                            overviewReturnAnim.stop();
+                            slideInParallel.stop();
+                            slideOutParallel.stop();
+                            slideInStartTimer.stop();
+                            root.isClosing = false;
+                            root.overviewExitProgress = 0.0;
+                            root.overviewRevealProgress = 0.0;
+                            root.overviewFadeProgress = 0.0;
+                            searchWidgetWrapper.slideOpacity = 0.0;
+                            searchWidgetWrapper.slideY = searchWidgetWrapper.initialYOffset;
+                        }
+
+                        onMonitorIsFocusedChanged: {
+                            if (!root.monitorIsFocused) {
+                                realGnomeAreaTimer.stop();
+                                delayedGrabTimer.stop();
+                                grab.active = false;
+                                root.resetUnfocusedVisualState();
+                            } else if (GlobalStates.overviewOpen) {
+                                Qt.callLater(root.syncOverviewReveal);
+                            }
                         }
 
                         readonly property bool backgroundAnimating: backgroundController
@@ -219,7 +286,10 @@ Scope {
                         // own (search-only, centred search, suggestions, the overview
                         // toggle): the handler of a property always runs after that
                         // property holds its new value.
-                        onOverviewShouldShowChanged: root.syncOverviewReveal()
+                        onOverviewShouldShowChanged: {
+                            if (root.monitorIsFocused)
+                                root.syncOverviewReveal();
+                        }
                         property real overviewRevealProgress: 1.0
                         property real overviewFadeProgress: 1.0
                         property bool _overviewRevealInitialized: false
@@ -317,7 +387,7 @@ Scope {
                         }
 
                         function syncOverviewReveal() {
-                            if (!root._overviewRevealInitialized)
+                            if (!root._overviewRevealInitialized || !root.monitorIsFocused)
                                 return;
 
                             if (!GlobalStates.overviewOpen)
@@ -373,13 +443,13 @@ Scope {
                             root.overviewRevealProgress = 0.0;
                             root.overviewFadeProgress = 0.0;
                             Qt.callLater(() => {
-                                if (GlobalStates.overviewOpen && root.evaluateOverviewShouldShow())
+                                if (root.monitorIsFocused && GlobalStates.overviewOpen && root.evaluateOverviewShouldShow())
                                     overviewRevealAnim.start();
                             });
                         }
 
                         function consumePendingSearchQuery() {
-                            if (!GlobalStates.activeSearchQuery)
+                            if (!root.monitorIsFocused || !GlobalStates.activeSearchQuery)
                                 return;
                             root.setSearchingText(GlobalStates.activeSearchQuery);
                             GlobalStates.activeSearchQuery = "";
@@ -388,6 +458,8 @@ Scope {
                         Connections {
                             target: LauncherSearch
                             function onQueryChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                         }
@@ -395,9 +467,13 @@ Scope {
                         Connections {
                             target: searchWidget
                             function onIsAnySpecialModeChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onIsAiModeChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                         }
@@ -405,12 +481,20 @@ Scope {
                         Connections {
                             target: GlobalStates
                             function onSearchPanelActiveChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onActiveSearchQueryChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onOverviewOpenChanged() {
+                                if (!root.monitorIsFocused) {
+                                    root.resetUnfocusedVisualState();
+                                    return;
+                                }
                                 // A grid that left for the search last session must
                                 // enter with the window, not slide back from the bar
                                 // on top of the window's own entrance.
@@ -427,7 +511,7 @@ Scope {
                         }
 
                         Component.onCompleted: {
-                            if (GlobalStates.overviewOpen) {
+                            if (root.monitorIsFocused && GlobalStates.overviewOpen) {
                                 realOverviewLoader.setVisualActiveLater(true);
                                 root.consumePendingSearchQuery();
                                 delayedGrabTimer.start();
@@ -523,7 +607,7 @@ Scope {
                             interval: Config.options.hacks.arbitraryRaceConditionDelay
                             repeat: false
                             onTriggered: {
-                                if (!grab.canBeActive)
+                                if (!root.monitorIsFocused || !grab.canBeActive)
                                     return;
                                 grab.active = GlobalStates.overviewOpen;
                                 if (grab.active) {
@@ -535,9 +619,13 @@ Scope {
                         Connections {
                             target: overviewScope
                             function onSetSearchingTextRequested(text) {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.setSearchingText(text);
                             }
                             function onExitActivePanelRequested() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 searchWidget.handleEscape();
                             }
                         }
@@ -729,10 +817,19 @@ Scope {
                                 Connections {
                                     target: GlobalStates
                                     function onGestureDragProgressChanged() {
-                                        if (GlobalStates.overviewDragging)
+                                        if (root.monitorIsFocused && GlobalStates.overviewDragging)
                                             searchWidgetWrapper.applyGestureDrag();
                                     }
                                     function onOverviewOpenChanged() {
+                                        if (!root.monitorIsFocused) {
+                                            slideInParallel.stop();
+                                            slideOutParallel.stop();
+                                            slideInStartTimer.stop();
+                                            root.isClosing = false;
+                                            searchWidgetWrapper.slideOpacity = 0.0;
+                                            searchWidgetWrapper.slideY = searchWidgetWrapper.initialYOffset;
+                                            return;
+                                        }
                                         if (GlobalStates.overviewDragging) {
                                             searchWidgetWrapper.applyGestureDrag();
                                             return;

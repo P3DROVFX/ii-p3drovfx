@@ -14,6 +14,7 @@ QtObject {
     readonly property var widgetSizes: CF.WidgetPlacement.widgetSizes  // instanceId → {width, height} — mutated in-place by widgets
     property int widgetSizesVersion: 0  // bumped by widgets after mutating widgetSizes
     property int syncVersion: 0
+    property string _lastSurfaceSig: ""
     property bool staggerTransitionActive: false
     // True while a widget is being dragged on any monitor. Written by each
     // BackgroundWidgetsWindow from its canvas; BackgroundRoot reads it to dim
@@ -76,6 +77,7 @@ QtObject {
 
         let addCount = 0;
         let moveCount = 0;
+        let modelMutated = false;
 
         // 1. Remove items from ListModel that are no longer in Config
         for (let i = widgetListModel.count - 1; i >= 0; i--) {
@@ -93,10 +95,12 @@ QtObject {
                 // Flag it, let the widget animate itself out, and reap it after.
                 if (!widgetListModel.get(i).exiting) {
                     widgetListModel.setProperty(i, "exiting", true);
+                    modelMutated = true;
                     manager.scheduleReap();
                 } else if (manager.reapDue) {
                     delete manager.widgetSizes[modelId];
                     widgetListModel.remove(i);
+                    modelMutated = true;
                 }
             }
         }
@@ -105,8 +109,15 @@ QtObject {
         // so added and moved widgets share ONE synchronized stagger wave
         // instead of added widgets popping in first and moved widgets lagging behind.
         let changedIndices = [];
+        let surfaceSigParts = [];
         for (let j = 0; j < configList.length; j++) {
             let configItem = configList[j];
+            const nextStrategy = configItem.placementStrategy || "free";
+            const nextLockBehavior = configItem.lockBehavior || "hide";
+            const nextScale = configItem.scale ?? 1.0;
+            const mons = CF.WidgetPlacement.monitorsOf(configItem).join(",");
+            surfaceSigParts.push(configItem.id + "|" + nextLockBehavior + "|" + mons);
+
             let modelIndex = -1;
             for (let i = 0; i < widgetListModel.count; i++) {
                 if (widgetListModel.get(i).instanceId === configItem.id) {
@@ -121,14 +132,15 @@ QtObject {
                     "widgetId": configItem.widgetId,
                     "widgetX": configItem.x,
                     "widgetY": configItem.y,
-                    "placementStrategy": configItem.placementStrategy || "free",
-                    "lockBehavior": configItem.lockBehavior || "hide",
+                    "placementStrategy": nextStrategy,
+                    "lockBehavior": nextLockBehavior,
                     "staggerDelay": 0,
-                    "scale": configItem.scale ?? 1.0,
+                    "scale": nextScale,
                     "exiting": false
                 });
                 changedIndices.push(widgetListModel.count - 1);
                 addCount++;
+                modelMutated = true;
             } else {
                 let modelItem = widgetListModel.get(modelIndex);
                 let itemMoved = false;
@@ -138,30 +150,37 @@ QtObject {
                 if (modelItem.exiting) {
                     widgetListModel.setProperty(modelIndex, "exiting", false);
                     itemMoved = true;
+                    modelMutated = true;
                 }
                 if (modelItem.widgetId !== configItem.widgetId) {
                     modelItem.widgetId = configItem.widgetId;
                     itemMoved = true;
+                    modelMutated = true;
                 }
                 if (Math.abs(modelItem.widgetX - configItem.x) > 0.01) {
                     modelItem.widgetX = configItem.x;
                     moveCount++;
                     itemMoved = true;
+                    modelMutated = true;
                 }
                 if (Math.abs(modelItem.widgetY - configItem.y) > 0.01) {
                     modelItem.widgetY = configItem.y;
                     moveCount++;
                     itemMoved = true;
+                    modelMutated = true;
                 }
-                if (modelItem.placementStrategy !== configItem.placementStrategy) {
-                    modelItem.placementStrategy = configItem.placementStrategy || "free";
+                if (modelItem.placementStrategy !== nextStrategy) {
+                    modelItem.placementStrategy = nextStrategy;
+                    modelMutated = true;
                 }
-                if (modelItem.lockBehavior !== (configItem.lockBehavior || "hide")) {
-                    modelItem.lockBehavior = configItem.lockBehavior || "hide";
+                if (modelItem.lockBehavior !== nextLockBehavior) {
+                    modelItem.lockBehavior = nextLockBehavior;
+                    modelMutated = true;
                 }
-                if (Math.abs((modelItem.scale ?? 1.0) - (configItem.scale ?? 1.0)) > 0.001) {
-                    modelItem.scale = configItem.scale ?? 1.0;
+                if (Math.abs((modelItem.scale ?? 1.0) - nextScale) > 0.001) {
+                    modelItem.scale = nextScale;
                     itemMoved = true;
+                    modelMutated = true;
                 }
                 if (itemMoved)
                     changedIndices.push(modelIndex);
@@ -185,7 +204,11 @@ QtObject {
             manager.staggerTransitionActive = true;
             staggerTransitionReset.restart();
         }
-        manager.syncVersion++;
+        const surfaceSig = surfaceSigParts.join(";");
+        if (modelMutated || surfaceSig !== manager._lastSurfaceSig) {
+            manager._lastSurfaceSig = surfaceSig;
+            manager.syncVersion++;
+        }
     }
 
     function maybeMigrateWidgets() {

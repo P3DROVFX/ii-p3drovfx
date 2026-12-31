@@ -6,8 +6,10 @@ import QtQuick
 Canvas { // High-performance silky-smooth radial wave visualizer
     id: root
     property list<var> points: []
-    property list<var> renderedPoints: []
-    property list<var> smoothPoints: []
+    // The frame loop reads plain JS arrays. Copy a QML sequence only when
+    // its producer delivers a new sample, even on a high refresh display.
+    readonly property var samples: live && visible ? points.slice() : []
+    property var renderedPoints: []
     property real maxVisualizerValue: 800
     property int smoothing: 2
     property bool live: true
@@ -19,17 +21,17 @@ Canvas { // High-performance silky-smooth radial wave visualizer
     // Frame animation loop for organic LERP interpolation
     FrameAnimation {
         // A hidden canvas still repaints on the CPU: never animate one nobody sees.
-        running: root.live && root.visible && root.points.length > 0
+        running: root.live && root.visible && root.samples.length > 0
         onTriggered: {
-            var n = root.points.length;
+            var n = root.samples.length;
             if (n === 0) return;
             if (root.renderedPoints.length !== n) {
-                root.renderedPoints = root.points.slice();
+                root.renderedPoints = root.samples.slice();
             } else {
                 var lerpSpeed = 0.20;
                 var arr = root.renderedPoints.slice();
                 for (var i = 0; i < n; i++) {
-                    var target = root.live ? (root.points[i] || 0) : 0;
+                    var target = root.samples[i] || 0;
                     arr[i] += (target - arr[i]) * lerpSpeed;
                 }
                 root.renderedPoints = arr;
@@ -58,7 +60,7 @@ Canvas { // High-performance silky-smooth radial wave visualizer
         var inwardOffset = maxRadius * 0.8;
 
         var smoothWindow = root.smoothing; 
-        root.smoothPoints = [];
+        var plotPoints = [];
         for (var i = 0; i < n; ++i) {
             var sum = 0, count = 0;
             for (var j = -smoothWindow; j <= smoothWindow; ++j) {
@@ -66,12 +68,11 @@ Canvas { // High-performance silky-smooth radial wave visualizer
                 sum += points[idx];
                 count++;
             }
-            root.smoothPoints.push(sum / count);
+            plotPoints.push(sum / count);
         }
-        if (!root.live) root.smoothPoints.fill(0); 
+        if (!root.live) plotPoints.fill(0);
         
-        var plotPoints = root.smoothPoints.slice();
-        plotPoints.push(root.smoothPoints[0]);
+        plotPoints.push(plotPoints[0]);
         var visualN = plotPoints.length;
 
         ctx.beginPath();

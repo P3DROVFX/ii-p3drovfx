@@ -126,23 +126,22 @@ Item {
                 source: root.isSystem ? "" : Quickshell.iconPath(AppSearch.guessIcon(root.entry?.id ?? ""), "image-missing")
             }
 
-            // Only built for the tiles that need them; every tile used to carry both. The
-            // letter plate waits for a real failure, not a decode still in flight, or each
-            // icon would flash a letter on its way in.
-            Loader {
+            // Image.Null is also the initial state during delegate incubation.
+            // Do not construct and discard a nested Loader from that transient
+            // state; control visibility of the letter plate directly.
+            Rectangle {
+                id: fallbackPlate
                 anchors.fill: parent
-                active: !root.isSystem && (appIcon.status === Image.Error || appIcon.status === Image.Null)
-                sourceComponent: Rectangle {
-                    radius: width * 0.28
-                    color: Appearance.colors.colSecondaryContainer
+                visible: !root.isSystem && (appIcon.status === Image.Error || appIcon.status === Image.Null)
+                radius: width * 0.28
+                color: Appearance.colors.colSecondaryContainer
 
-                    StyledText {
-                        anchors.centerIn: parent
-                        text: (root.entry?.name ?? "?").trim().charAt(0).toLocaleUpperCase()
-                        font.pixelSize: Math.round(root.iconSize * 0.44)
-                        font.family: Appearance.font.family.title
-                        color: Appearance.colors.colOnSecondaryContainer
-                    }
+                StyledText {
+                    anchors.centerIn: parent
+                    text: fallbackPlate.visible ? (root.entry?.name ?? "?").trim().charAt(0).toLocaleUpperCase() : ""
+                    font.pixelSize: Math.round(root.iconSize * 0.44)
+                    font.family: Appearance.font.family.title
+                    color: Appearance.colors.colOnSecondaryContainer
                 }
             }
 

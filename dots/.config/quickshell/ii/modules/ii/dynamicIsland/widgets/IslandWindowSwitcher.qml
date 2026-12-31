@@ -114,13 +114,21 @@ Item {
         return [offset, velocity];
     }
 
+    // Wake for a retarget, then run only until the existing springs
+    // have actually settled. Capture and search updates are independent.
+    property bool springsActive: true
+    property bool anotherStep: false
+    onPairShiftChanged: springsActive = true
+
     FrameAnimation {
-        running: root.visible
+        running: root.visible && root.springsActive
         onTriggered: {
+            root.anotherStep = false;
             root.springFrame(frameTime);
             const step = root.springStep(root.flowShift - root.pairShift, root.flowShiftVelocity, frameTime);
             root.flowShift = root.pairShift + step[0];
             root.flowShiftVelocity = step[1];
+            root.springsActive = root.anotherStep || step[0] !== 0 || step[1] !== 0;
         }
     }
 
@@ -200,6 +208,7 @@ Item {
                         offset -= root.count * Math.round(offset / root.count);
                     cover.base = cover.goal;
                     cover.lag = offset;
+                    root.springsActive = true;
                 }
                 Connections {
                     target: root
@@ -209,6 +218,8 @@ Item {
                         const step = root.springStep(cover.lag, cover.velocity, dt);
                         cover.lag = step[0];
                         cover.velocity = step[1];
+                        if (step[0] !== 0 || step[1] !== 0)
+                            root.anotherStep = true;
                     }
                 }
 

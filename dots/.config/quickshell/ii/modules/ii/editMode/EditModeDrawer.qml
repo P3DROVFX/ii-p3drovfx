@@ -262,7 +262,25 @@ Item {
         && GlobalStates.editDrawerDropScreen === root.screenName
 
     // ── Catalogues ───────────────────────────────────────────────────────────
+    property bool _destroying: false
+    Component.onDestruction: root._destroying = true
     readonly property var activeWidgets: Config.options.background.activeWidgets ?? []
+    // Precomputed once per activeWidgets/lockTab change so catalogue cards and
+    // category rows do O(1) map reads instead of invoking VME methods during
+    // teardown or scanning all widgets per card.
+    readonly property var widgetCountsById: {
+        const counts = {};
+        if (root._destroying)
+            return counts;
+        for (const entry of root.activeWidgets) {
+            if (!entry || !entry.widgetId)
+                continue;
+            if (root.lockTab && (entry.lockBehavior || "hide") === "hide")
+                continue;
+            counts[entry.widgetId] = (counts[entry.widgetId] ?? 0) + 1;
+        }
+        return counts;
+    }
     readonly property var usedBarIds: {
         if (root.section !== "bar")
             return [];
@@ -297,15 +315,9 @@ Item {
     // A count rather than a boolean because a widget can be placed more than
     // once, which is also why the rows carry a number instead of a checkmark.
     function widgetCount(widgetId) {
-        let count = 0;
-        for (const entry of root.activeWidgets) {
-            if (!entry || entry.widgetId !== widgetId)
-                continue;
-            if (root.lockTab && (entry.lockBehavior || "hide") === "hide")
-                continue;
-            count++;
-        }
-        return count;
+        if (root._destroying || !widgetId)
+            return 0;
+        return root.widgetCountsById[widgetId] ?? 0;
     }
 
     // The catalogue's categories, named and ordered as Settings names and
@@ -365,12 +377,25 @@ Item {
     // How many KINDS in this category are placed, not how many copies: the
     // header reads "3/20", which is about the catalogue, and a copy count
     // there could exceed the number of rows below it.
+    readonly property var widgetGroupAddedByKey: {
+        const out = {};
+        if (root._destroying)
+            return out;
+        const counts = root.widgetCountsById;
+        for (const group of root.widgetGroups) {
+            let added = 0;
+            for (const widget of group.items)
+                if ((counts[widget.widgetId] ?? 0) > 0)
+                    added++;
+            out[group.key] = added;
+        }
+        return out;
+    }
+
     function widgetGroupAdded(group) {
-        let count = 0;
-        for (const widget of group.items)
-            if (root.widgetCount(widget.widgetId) > 0)
-                count++;
-        return count;
+        if (root._destroying || !group)
+            return 0;
+        return root.widgetGroupAddedByKey[group.key] ?? 0;
     }
 
     // The flattened list a query searches, prepared once per catalogue rather
@@ -1050,7 +1075,7 @@ Item {
             delegate: EditPanelRow {
                 required property var modelData
                 required property int index
-                readonly property int added: root.widgetGroupAdded(modelData)
+                readonly property int added: root.widgetGroupAddedByKey[modelData.key] ?? 0
                 width: categoryList.width
                 first: index === 0
                 last: index === root.widgetGroups.length - 1
@@ -1193,8 +1218,9 @@ Item {
             searching: root.searching
             lockTab: root.lockTab
             staggerStep: root.staggerStep
-            countOf: widgetId => root.widgetCount(widgetId)
-            captionOf: widget => root.widgetCategoryTitle(widget)
+            countsById: root.widgetCountsById
+            countOf: widgetId => (root && !root._destroying) ? (root.widgetCountsById[widgetId] ?? 0) : 0
+            captionOf: widget => (root && !root._destroying) ? root.widgetCategoryTitle(widget) : ""
 
             onAddOne: widgetId => root.addInstanceRequested(widgetId)
             onRemoveOne: widgetId => Config.removeLastWidgetInstance(widgetId)
