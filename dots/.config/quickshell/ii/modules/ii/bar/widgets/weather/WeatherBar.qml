@@ -36,7 +36,11 @@ MouseArea {
 
         Image {
             source: WeatherIcons.getWeatherIcon(Weather.data?.wCode ?? 113, false)
-            sourceSize: Qt.size(Appearance.font.pixelSize.large, Appearance.font.pixelSize.large)
+            Layout.preferredWidth: Appearance.font.pixelSize.large
+            Layout.preferredHeight: Appearance.font.pixelSize.large
+            sourceSize: Qt.size(Math.ceil(Appearance.font.pixelSize.large * 2), Math.ceil(Appearance.font.pixelSize.large * 2))
+            smooth: true
+            mipmap: true
             Layout.alignment: root.vertical ? Qt.AlignHCenter : Qt.AlignVCenter
         }
 

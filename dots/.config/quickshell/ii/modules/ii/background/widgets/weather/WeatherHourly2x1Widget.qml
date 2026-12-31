@@ -70,7 +70,11 @@ AbstractBackgroundWidget {
 
                     Image {
                         source: WeatherIcons.getWeatherIcon(root.currentData?.wCode ?? 113, false)
-                        sourceSize: Qt.size(34, 34)
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        sourceSize: Qt.size(34 * 2, 34 * 2)
+                        smooth: true
+                        mipmap: true
                     }
 
                     StyledText {
@@ -158,7 +162,11 @@ AbstractBackgroundWidget {
                                 Image {
                                     Layout.alignment: Qt.AlignHCenter
                                     source: WeatherIcons.getWeatherIcon(modelData.code ?? 113, false)
-                                    sourceSize: Qt.size(24, 24)
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    sourceSize: Qt.size(24 * 2, 24 * 2)
+                                    smooth: true
+                                    mipmap: true
                                 }
 
                                 StyledText {
@@ -219,7 +227,11 @@ AbstractBackgroundWidget {
 
                             Image {
                                 source: WeatherIcons.getWeatherIcon(dayFcRow.fcItem?.code ?? 113, false)
-                                sourceSize: Qt.size(22, 22)
+                                Layout.preferredWidth: 22
+                                Layout.preferredHeight: 22
+                                sourceSize: Qt.size(22 * 2, 22 * 2)
+                                smooth: true
+                                mipmap: true
                             }
 
                             Item { Layout.preferredWidth: 12 }

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
@@ -98,13 +99,16 @@ Item {
             color: Appearance.colors.colLayer2
             clip: true
 
+            readonly property real textureScale: Math.max(2, Screen.devicePixelRatio || 1)
             layer.enabled: true
             layer.smooth: true
+            layer.textureSize: Qt.size(Math.max(1, Math.ceil(card.width * card.textureScale)),
+                                       Math.max(1, Math.ceil(card.height * card.textureScale)))
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
-                    width: card.width
-                    height: card.height
-                    radius: card.radius
+                    width: Math.max(1, Math.ceil(card.width * card.textureScale))
+                    height: Math.max(1, Math.ceil(card.height * card.textureScale))
+                    radius: card.radius * card.textureScale
                     antialiasing: true
                 }
             }
@@ -161,8 +165,9 @@ Item {
                 }
             }
 
-            // Right side weather/day-night info inside the circle
+            // Keep a gap even at the overshoot of the icon animation.
             ColumnLayout {
+                id: dayNight
                 anchors {
                     horizontalCenter: parent.right
                     horizontalCenterOffset: -card.height * 0.66
@@ -170,7 +175,7 @@ Item {
                 }
                 spacing: 2
 
-                MaterialSymbol {
+                CrescentSymbol {
                     Layout.alignment: Qt.AlignHCenter
                     text: {
                         try {
@@ -185,7 +190,7 @@ Item {
                     }
                     iconSize: card.height * 0.58
                     fill: 1
-                    color: text === "light_mode" ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+                    symbolColor: text === "light_mode" ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
                     scale: card.iconScale
                     rotation: card.iconRotation
                 }
@@ -203,11 +208,14 @@ Item {
                 anchors {
                     left: parent.left
                     leftMargin: 20
+                    right: dayNight.left
+                    rightMargin: 12
                     verticalCenter: parent.verticalCenter
                 }
                 spacing: 6
 
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: 8
 
                     // Offset pill badge
@@ -233,7 +241,12 @@ Item {
                     }
 
                     StyledText {
-                        text: card.modelData.name || card.modelData.tz || Translation.tr("Unnamed")
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: WorldClockService.displayName(card.modelData) || Translation.tr("Unnamed")
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        Accessible.name: text + " (" + (card.modelData.tz ?? "") + ")"
                         font.pixelSize: Appearance.font.pixelSize.normal
                         font.weight: Font.DemiBold
                         color: Appearance.colors.colOnSurface
@@ -241,6 +254,10 @@ Item {
                 }
 
                 StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 12
                     text: root.getFormattedTime(card.modelData.tz, DateTime.clock.date)
                     font.pixelSize: Math.min(42, card.width * 0.11)
                     font.family: Appearance.font.family.title

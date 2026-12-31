@@ -146,10 +146,10 @@ RippleButton {
         }
     }
 
-    contentItem: MaterialSymbol {
+    contentItem: CrescentSymbol {
         id: icon
         anchors.fill: parent
-        color: button.colText
+        symbolColor: button.colText
         horizontalAlignment: Text.AlignHCenter
         iconSize: button.iconSize
         text: buttonIcon

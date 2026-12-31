@@ -187,10 +187,24 @@ Rectangle {
         }
 
         EasyEffectsBadge {
+            id: presetBadge
             visible: root.art === "shape"
             anchors.centerIn: parent
             size: art.big * EasyEffectsStyle.heroShapeCore / EasyEffectsStyle.heroShape
-            text: root.loaded ? EasyEffects.iconFor(root.preset) : "graphic_eq"
+            readonly property string glyph: root.loaded ? EasyEffects.iconFor(root.preset) : "graphic_eq"
+            text: glyph === "bedtime" ? "" : glyph
+
+            // Keep the badge, its shape animation and the original half-size glyph.
+            Loader {
+                anchors.centerIn: parent
+                active: presetBadge.visible && presetBadge.glyph === "bedtime"
+                sourceComponent: CrescentSymbol {
+                    text: presetBadge.glyph
+                    iconSize: presetBadge.iconSize
+                    fill: presetBadge.fill
+                    symbolColor: presetBadge.colSymbol
+                }
+            }
             shape: EasyEffectsStyle.shapeFor(root.preset)
             color: root.colCore
             colSymbol: root.colOnCore
