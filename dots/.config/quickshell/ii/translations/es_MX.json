@@ -14818,8 +14818,6 @@
     "Varied blends with echoes, risers and drops, like a DJ set.": "Mezclas variadas con ecos, subidas y drops, como un set de DJ.",
     "Playback": "Reproducción",
     "When the queue ends, continues with similar songs. The same control is in the Queue.": "Cuando termina la cola, continúa con canciones parecidas. El mismo control está en la Cola.",
-    "Keep playing when the window closes": "Seguir reproduciendo al cerrar la ventana",
-    "The app stays in the system tray and frees the memory of its interface.": "La app se queda en la bandeja del sistema y libera la memoria de su interfaz.",
     "Level the volume": "Nivelar el volumen",
     "Keeps songs at a similar loudness, on every source. Uses ReplayGain tags when the file has them.": "Mantiene las canciones a un volumen parecido, en todas las fuentes. Usa las etiquetas ReplayGain cuando el archivo las tiene.",
     "Podcast speed": "Velocidad de los podcasts",

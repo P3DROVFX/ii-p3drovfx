@@ -373,7 +373,7 @@ class AudioCache:
 
     def _resolve_stream_url(self, video_id: str, flag: str) -> str | None:
         """Resolve a stream URL with the app's own worker (--audio / --audio-signed)."""
-        if not self.worker_script.is_file():
+        if self._closed or not self.worker_script.is_file():
             return None
         try:
             proc = subprocess.run(
@@ -412,6 +412,8 @@ class AudioCache:
 
     def _download_via_ytdlp(self, video_id: str, dest_part: Path) -> str:
         """Fallback direct download via yt-dlp when raw HTTP URL fails or expires."""
+        if self._closed:
+            raise RuntimeError("cache_closed")
         ytdlp = shutil.which("yt-dlp")
         if not ytdlp:
             raise RuntimeError("yt_dlp_missing")

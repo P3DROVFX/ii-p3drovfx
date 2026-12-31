@@ -73,6 +73,9 @@ Singleton {
         root.backend.turnOff();
     }
     readonly property bool editorOpen: editor.opened
+    // Something of the mixer would be lost with this process (MusicSwap).
+    readonly property bool busy: playback.active || playback.preparing || editor.opened
+        || files.exportActive || files.choosingAudioFolder
 
     function notifyUnavailable(): void { root.backend.notifyUnavailable(); }
     function closeEditor(): void { root.editor.close(); }

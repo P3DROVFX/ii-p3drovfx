@@ -13,8 +13,11 @@ import argparse
 import gc
 import json
 import os
+import signal
 import sys
 import threading
+import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -220,6 +223,15 @@ class MixDaemon:
                 sys.stdout.flush()
             except Exception:
                 pass
+
+    def cancel_exports(self, wait: float) -> None:
+        """Stop the sets being written and give them `wait` seconds to remove their files."""
+        with self._export_lock:
+            for cancel in self._export_cancels.values():
+                cancel.set()
+        end = time.monotonic() + wait
+        while self._export_cancels and time.monotonic() < end:
+            time.sleep(0.02)
 
     def close(self) -> None:
         self._cancel_order.set()
@@ -691,7 +703,19 @@ class MixDaemon:
                     continue
                 self.dispatch(req)
         finally:
+            self.engine.close()     # the sound first
+            self.cache.close()      # nor another way to fetch a song when this one is ended
+            end_children()
+            self.cancel_exports(1.0)
             self.close()
+
+
+def end_children() -> None:
+    """End what this process started (ffmpeg, yt-dlp and its node). They share its group."""
+    if os.getpgrp() != os.getpid():
+        return
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    os.killpg(0, signal.SIGTERM)
 
 
 def main() -> None:
@@ -722,7 +746,19 @@ def main() -> None:
         playlists_dir=args.playlists_dir,
         deps=deps,
     )
-    daemon.serve()
+    # The app closes the pipe when it quits and waits a moment (MixBackend.shutdown). Not through
+    # the interpreter's own exit: that waits for the pools, which may be on a long download.
+    if os.getpgrp() != os.getpid():
+        os.setpgid(0, 0)
+    code = 1
+    try:
+        daemon.serve()
+        code = 0
+    except Exception:
+        traceback.print_exc()
+    finally:
+        end_children()      # what a thread was starting meanwhile
+        os._exit(code)
 
 
 if __name__ == "__main__":

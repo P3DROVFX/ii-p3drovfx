@@ -11,7 +11,7 @@ import qs.music
 // interface knew travels in a file of the runtime folder, deleted as it is read (MusicHandoff).
 Scope {
     id: root
-    property bool leaving: false
+    readonly property bool leaving: MusicHandoff.leaving
     property var pendingFallback: null
     readonly property bool possible: MusicHandoff.folder.length > 0 && !MusicStore.backend.fake
 
@@ -24,14 +24,16 @@ Scope {
         atomicWrites: true
     }
 
-    // Hands everything over; `fallback` runs when the other process does not show up.
+    // Hands everything over; `fallback` runs when the other process does not show up. Also when
+    // something here has to go on: the downloads and the mixer are children of this process, and
+    // only the backend can change hands.
     function leave(extra, fallback): void {
         if (root.leaving) return;
-        if (MusicDownloads.busy || MusicDownloads.queuedCount > 0) {
+        if (MusicDownloads.busy || MusicDownloads.queuedCount > 0 || MusicMix.busy) {
             if (fallback) fallback();
             return;
         }
-        root.leaving = true;
+        MusicHandoff.leaving = true;
         root.pendingFallback = fallback;
         giveUp.restart();
         MusicStore.backend.call({ op: "detach" }, result => {
@@ -53,7 +55,7 @@ Scope {
     }
     function fail(): void {
         giveUp.stop();
-        root.leaving = false;
+        MusicHandoff.leaving = false;
         const back = root.pendingFallback;
         root.pendingFallback = null;
         if (back) back();

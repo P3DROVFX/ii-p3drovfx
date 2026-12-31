@@ -49,7 +49,6 @@ Singleton {
     property alias miniCorner: prefs.miniCorner        // topLeft | topRight | bottomLeft | bottomRight
     property bool miniOpen: false
     property bool background: false                     // no window: playing from the system tray
-    property alias closeToTray: prefs.closeToTray
     property bool ambientOpen: false
     property alias episodeSpeed: prefs.episodeSpeed    // podcasts only
     // Lyrics source for Now playing: "auto" or one provider of LyricsService.
@@ -1772,7 +1771,6 @@ Singleton {
             property bool mixLyricsPage: true
             property real episodeSpeed: 1
             property string miniCorner: "bottomRight"
-            property bool closeToTray: false
             property var recentSearches: []
             property string lyricsProvider: "auto"
             property string lyricsTranslation: ""

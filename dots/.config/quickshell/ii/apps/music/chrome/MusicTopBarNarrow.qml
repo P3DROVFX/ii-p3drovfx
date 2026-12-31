@@ -65,13 +65,19 @@ Item {
             onClicked: root.toggleRail()
         }
 
+        // The page's name gives way (…) before the buttons leave the window.
         Column {
             visible: !(root.compact && root.searchActive)
+            Layout.fillWidth: true
+            Layout.minimumWidth: titleText.implicitWidth
+            Layout.preferredWidth: Layout.maximumWidth
+            Layout.maximumWidth: Math.ceil(Math.max(titleText.implicitWidth, subtitleText.implicitWidth))
             Layout.leftMargin: MusicStyle.gapTiny / 2
             Layout.rightMargin: MusicStyle.topBarNarrowGap
             Layout.alignment: Qt.AlignVCenter
 
             MusicText {
+                id: titleText
                 text: Translation.tr("Music")
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.topBarTitleNarrowSize
@@ -85,6 +91,7 @@ Item {
                 id: subtitleText
                 readonly property bool subtitleActive: root.subtitleClickable && (subtitleHover.hovered || subtitleTap.pressed || activeFocus)
                 text: root.subtitle
+                width: Math.min(implicitWidth, parent.width)
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.textSmallSize
                 font.weight: MusicStyle.textSmallWeight
@@ -281,6 +288,15 @@ Item {
             }
         }
 
+        MusicIconButton {
+            symbol: "minimize"
+            label: Translation.tr("Minimize to the tray")
+            kind: root.floating ? "tonal" : "text"
+            scheme: root.scheme
+            size: MusicStyle.iconButton
+            iconPx: MusicStyle.iconNormal
+            onClicked: MusicStore.background = true
+        }
         MusicIconButton {
             symbol: "close"
             label: Translation.tr("Close")

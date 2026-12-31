@@ -24,6 +24,7 @@ QtObject {
     property var catalog: null
     signal received(var message)
     signal disconnected()
+    signal closed()                 // it ended after shutdown()
 
     // ── Daemon Process (lazy-started on first request) ───────────────────────
     readonly property Process daemon: Process {
@@ -45,7 +46,7 @@ QtObject {
         }
         onExited: {
             root.daemonReady = false;
-            if (root.closing) return;
+            if (root.closing) return root.closed();
             for (const id of Object.keys(root._pending)) {
                 root._finish(id, { ok: false, error: "mix_daemon_exited" });
             }
@@ -85,6 +86,7 @@ QtObject {
     }
 
     function _receive(line: string): void {
+        if (root.closing) return;
         let msg;
         try { msg = JSON.parse(line); } catch (_) { return; }
         if (!msg || typeof msg !== "object") return;
