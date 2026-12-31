@@ -176,18 +176,27 @@ Scope {
                                     realGnomeAreaTimer.restart();
                             }
                         }
+                        function resetUnfocusedVisualState() {
+                            overviewRevealAnim.stop();
+                            overviewExitAnim.stop();
+                            overviewReturnAnim.stop();
+                            slideInParallel.stop();
+                            slideOutParallel.stop();
+                            slideInStartTimer.stop();
+                            root.isClosing = false;
+                            root.overviewExitProgress = 0.0;
+                            root.overviewRevealProgress = 0.0;
+                            root.overviewFadeProgress = 0.0;
+                            searchWidgetWrapper.slideOpacity = 0.0;
+                            searchWidgetWrapper.slideY = searchWidgetWrapper.initialYOffset;
+                        }
+
                         onMonitorIsFocusedChanged: {
                             if (!root.monitorIsFocused) {
                                 realGnomeAreaTimer.stop();
-                                overviewRevealAnim.stop();
-                                overviewExitAnim.stop();
-                                overviewReturnAnim.stop();
                                 delayedGrabTimer.stop();
                                 grab.active = false;
-                                slideInParallel.stop();
-                                slideOutParallel.stop();
-                                slideInStartTimer.stop();
-                                searchWidgetWrapper.slideOpacity = 0.0;
+                                root.resetUnfocusedVisualState();
                             } else if (GlobalStates.overviewOpen) {
                                 Qt.callLater(root.syncOverviewReveal);
                             }
@@ -483,9 +492,7 @@ Scope {
                             }
                             function onOverviewOpenChanged() {
                                 if (!root.monitorIsFocused) {
-                                    overviewRevealAnim.stop();
-                                    overviewExitAnim.stop();
-                                    overviewReturnAnim.stop();
+                                    root.resetUnfocusedVisualState();
                                     return;
                                 }
                                 // A grid that left for the search last session must
@@ -818,7 +825,9 @@ Scope {
                                             slideInParallel.stop();
                                             slideOutParallel.stop();
                                             slideInStartTimer.stop();
+                                            root.isClosing = false;
                                             searchWidgetWrapper.slideOpacity = 0.0;
+                                            searchWidgetWrapper.slideY = searchWidgetWrapper.initialYOffset;
                                             return;
                                         }
                                         if (GlobalStates.overviewDragging) {

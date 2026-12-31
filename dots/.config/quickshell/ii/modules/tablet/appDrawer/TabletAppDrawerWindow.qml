@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 
 import qs
@@ -27,6 +28,9 @@ PanelWindow {
 
     /// Forwarded from the drawer's content; see TabletAppDrawer.
     signal appHeld(string appId)
+
+    /// Unload cooldown for unfocused monitors once their drawer closes.
+    property int unfocusedUnloadCooldownMs: 45000
 
     readonly property string screenName: root.screen?.name ?? ""
     readonly property bool wantOpen: GlobalStates.appDrawerOpen
@@ -349,41 +353,49 @@ PanelWindow {
             anchors.fill: parent
             // Load on demand per monitor instead of preloading every screen after
             // first paint (avoids multimonitor RAM duplication and upfront GUI-thread
-            // icon decodes under KDE / #266). Keep a recently used monitor warm briefly
-            // across closes and lock edges so lock/unlock never stalls rebuilding it,
-            // then unload once idle and closed to reclaim memory.
+            // icon decodes under KDE / #266). Keep the currently focused monitor
+            // resident once loaded so long idles never re-trigger recreation and
+            // synchronous icon decodes, and apply the 45 s unload cooldown only on
+            // unfocused monitors.
             readonly property bool trackingThisScreen: TabletAppDrawerGestureController.tracking
                 && (Quickshell.screens.length <= 1
                     || TabletAppDrawerGestureController.activeScreenName === root.screenName)
+            readonly property string focusedMonitorName: Hyprland.focusedMonitor?.name ?? ""
+            readonly property bool monitorIsFocused: Quickshell.screens.length <= 1
+                || (root.screenName !== "" && contentLoader.focusedMonitorName !== ""
+                    && root.screenName === contentLoader.focusedMonitorName)
             readonly property bool requestedOnMonitor: root.visible && (root.wantOpen
                 || root.openProgress > 0
                 || dragLaunch.active
                 || contentLoader.trackingThisScreen)
+            readonly property bool keepResident: contentLoader.requestedOnMonitor || contentLoader.monitorIsFocused
             property bool retained: false
             active: contentLoader.requestedOnMonitor || contentLoader.retained
 
+            function syncCooldown(): void {
+                if (contentLoader.requestedOnMonitor) {
+                    drawerCoolTimer.stop();
+                    contentLoader.retained = true;
+                } else if (!contentLoader.retained || contentLoader.keepResident) {
+                    drawerCoolTimer.stop();
+                } else {
+                    drawerCoolTimer.restart();
+                }
+            }
+
             Timer {
                 id: drawerCoolTimer
-                interval: 45000
+                interval: Math.max(0, root.unfocusedUnloadCooldownMs)
                 repeat: false
                 onTriggered: {
-                    if (!contentLoader.requestedOnMonitor)
+                    if (!contentLoader.keepResident)
                         contentLoader.retained = false;
                 }
             }
 
-            onRequestedOnMonitorChanged: {
-                if (contentLoader.requestedOnMonitor) {
-                    drawerCoolTimer.stop();
-                    contentLoader.retained = true;
-                } else if (contentLoader.retained) {
-                    drawerCoolTimer.restart();
-                }
-            }
-            Component.onCompleted: {
-                if (contentLoader.requestedOnMonitor)
-                    contentLoader.retained = true;
-            }
+            onRequestedOnMonitorChanged: contentLoader.syncCooldown()
+            onKeepResidentChanged: contentLoader.syncCooldown()
+            Component.onCompleted: contentLoader.syncCooldown()
             sourceComponent: root.contentComponent
             // Opacity, never `visible`, for the drag: the tile carrying it lives in here, and
             // an invisible item loses its grab — the drag would be cancelled as it started.
