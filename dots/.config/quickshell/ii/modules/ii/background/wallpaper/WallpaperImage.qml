@@ -764,7 +764,10 @@ Item {
         lockAnimationActive: wallpaperImageRoot.lockAnimationActive
         wallpaperIsVideo: wallpaperImageRoot.wallpaperIsVideo || Config.options.background.useWallpaperEngine
         sourceDynamic: overviewBackingImage.transitioning || wallpaperImageRoot.wallpaperSettling
-        sourceRevision: String(overviewBackingImage.imageSource) + "|" + overviewBackingImage.status
+        sourceRevision: String(overviewBackingImage.imageSource)
+            + "|" + overviewBackingImage.status
+            + "|" + (wallpaperImageRoot.wallpaperSafetyTriggered ? "1" : "0")
+            + "|" + (Appearance.m3colors.darkmode ? "1" : "0")
     }
     LockDesaturate {
         lockLook: wallpaperImageRoot.lockLook
@@ -1378,7 +1381,17 @@ Item {
                         || wallpaperImageRoot.overviewController.useColorAdjustments
                     sourceRevision: String(wallpaperImageRoot.committedWallpaperSource)
                         + "|" + String(wallpaperImageRoot.committedFramingKey)
-                        + "|" + (wallpaperImageRoot.framed ? (wallpaperImageRoot.framingAngle + "," + wallpaperImageRoot.framingCentering) : "0")
+                        + "|" + (wallpaperImageRoot.framed
+                            ? (framedContent.x + "," + framedContent.y + "," + framedContent.width + "," + framedContent.height
+                                + "," + framedContent.rotation + "," + framedScaleTransform.xScale + "," + framedScaleTransform.yScale
+                                + "," + wallpaperImageRoot.framingCentering)
+                            : "0")
+                        + "|" + String(wallpaperImageRoot.centeredBackdrop)
+                        + "|" + (wallpaperImageRoot.overviewController.useColorAdjustments
+                            ? ("1:" + wallpaperImageRoot.overviewController.saturation + ":" + wallpaperImageRoot.overviewController.brightness)
+                            : "0")
+                        + "|" + (Appearance.m3colors.darkmode ? "1" : "0")
+                        + "|" + (wallpaperImageRoot.wallpaperSafetyTriggered ? "1" : "0")
                         + "|" + wallpaper.status
                         + "|" + (lockscreenWallpaper.isActive
                             ? (String(lockscreenWallpaper.imageSource) + "|" + lockscreenWallpaper.status
