@@ -21294,5 +21294,7 @@
     "ii tools is in every app launcher. Click to remove its .desktop file.": "O ii tools está em todos os lançadores de apps. Clique para remover o arquivo .desktop.",
     "Create a .desktop file, so ii tools shows in every app launcher.": "Cria um arquivo .desktop, para o ii tools aparecer em todos os lançadores de apps.",
     "Toggle ii tools": "Abrir ou fechar o ii tools",
-    "Choose the keys that open and close ii tools.": "Escolha as teclas que abrem e fecham o ii tools."
+    "Choose the keys that open and close ii tools.": "Escolha as teclas que abrem e fecham o ii tools.",
+    "Send copy": "Enviar cópia",
+    "%1 contacts · %2 hidden": "%1 contatos · %2 ocultos"
 }

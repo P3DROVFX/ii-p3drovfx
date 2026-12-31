@@ -37,7 +37,7 @@ RowLayout {
             screen: `${ToolsStore.mirrorState === "live" ? Translation.tr("Mirror on") : ToolsStore.mirrorState === "busy" ? Translation.tr("Connecting…") : Translation.tr("Mirror off")} · ${PhoneLink.apps.running.length === 1 ? Translation.tr("1 app open") : Translation.tr("%1 apps open").arg(PhoneLink.apps.running.length)}`,
             camera: `${ToolsStore.cameraOn ? Translation.tr("Camera on") : Translation.tr("Camera off")} · ${ToolsStore.micOn ? Translation.tr("microphone on") : Translation.tr("microphone off")}`,
             gallery: PhoneLink.gallery.state === "setup" ? Translation.tr("Still to be turned on, on the phone") : count >= 0 ? Translation.tr("%1 photos and videos").arg(ToolsFormat.number(count)) : Translation.tr("Photos and videos"),
-            people: !PhoneLink.contacts.enabled ? Translation.tr("Sync is off") : PhoneLink.contacts.hidden > 0 ? Translation.tr("%1 found · %2 hidden").arg(PhoneLink.contacts.list.length).arg(PhoneLink.contacts.hidden) : Translation.tr("%1 found").arg(PhoneLink.contacts.list.length)
+            people: !PhoneLink.contacts.enabled ? Translation.tr("Sync is off") : PhoneLink.contacts.hidden > 0 ? Translation.tr("%1 contacts · %2 hidden").arg(PhoneLink.contacts.list.length).arg(PhoneLink.contacts.hidden) : Translation.tr("%1 contacts").arg(PhoneLink.contacts.list.length)
         })[ToolsStore.page] ?? "";
     }
     readonly property string deviceLine: ToolsStore.connected ? ToolsStore.linkLabel

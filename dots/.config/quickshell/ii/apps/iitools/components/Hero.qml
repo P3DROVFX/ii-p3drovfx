@@ -37,9 +37,9 @@ NeuralCard {
         return (root.phone?.can ?? []).includes(`kdeconnect_${plugin}`);
     }
     readonly property var quick: [
-        { icon: PhoneLink.device.ringing ? "notifications_off" : "phone_in_talk", label: PhoneLink.device.ringing ? Translation.tr("Stop ringing") : Translation.tr("Ring phone"), tip: Translation.tr("Make the phone ring"), on: PhoneLink.device.ringing, ok: root.can("findmyphone"), run: () => PhoneLink.ask("device.ring") },
+        { icon: PhoneLink.device.ringing ? "notifications_off" : "phone_in_talk", label: PhoneLink.device.ringing ? Translation.tr("Stop ringing") : Translation.tr("Ring it"), tip: Translation.tr("Make the phone ring"), on: PhoneLink.device.ringing, ok: root.can("findmyphone"), run: () => PhoneLink.ask("device.ring") },
         { icon: "notifications_active", label: Translation.tr("Ping"), tip: Translation.tr("Send a ping"), ok: root.can("ping"), run: () => PhoneLink.ask("device.ping") },
-        { icon: "content_paste", label: Translation.tr("Send clipboard"), tip: Translation.tr("Send what is copied on this PC to the phone"), ok: root.can("clipboard"), run: () => PhoneLink.ask("device.sendClipboard") },
+        { icon: "content_paste", label: Translation.tr("Send copy"), tip: Translation.tr("Send what is copied on this PC to the phone"), ok: root.can("clipboard"), run: () => PhoneLink.ask("device.sendClipboard") },
         { icon: "upload_file", label: Translation.tr("Send file"), tip: Translation.tr("Choose a file, or drop one on this window"), ok: root.can("share"), run: () => PhoneLink.ask("device.pickFile") },
         { icon: "link", label: Translation.tr("Link or text"), tip: Translation.tr("Share what is copied as a link or text"), ok: root.can("share"), run: () => PhoneLink.ask("device.shareClipboard") },
         { icon: "folder_shared", label: Translation.tr("Files"), tip: Translation.tr("Browse the phone's files"), ok: root.can("sftp"), run: () => PhoneLink.ask("device.files") }
@@ -117,7 +117,7 @@ NeuralCard {
             MText {
                 id: digits
                 text: root.phone?.charge ?? ""
-                size: root.big ? 176 : root.tight ? 100 : root.form === "side" || root.form === "band" ? 104 : 132
+                size: root.big ? 176 : root.tight ? 100 : root.form === "band" ? 88 : root.form === "side" ? 104 : 132
                 leading: size * 0.9
                 axes: MonitorStyle.axesDigits
             }
