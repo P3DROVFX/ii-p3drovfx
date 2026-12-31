@@ -26,6 +26,15 @@ Item {
     readonly property Item searchField: searchInput
     readonly property Item searchFrame: searchBox
     readonly property bool compactNav: root.width < 1120
+    // The five buttons on the right come first. What is in the middle moves left to clear them,
+    // and the title and then the logo give up their place to it.
+    readonly property bool tight: root.width < 500
+    readonly property int buttonSize: root.tight ? MusicStyle.iconButtonSmall : MusicStyle.iconButtonMedium
+    readonly property int searchMinWidth: 260
+    readonly property int titleMinWidth: 140
+    readonly property real middleEnd: rightGroup.x - (root.tight ? 0 : MusicStyle.gapSmall)
+    readonly property real spare: root.middleEnd - MusicStyle.gapSmall
+        - (root.searchOpen ? root.searchMinWidth : MusicStore.nowPlayingOpen ? 0 : navPill.width)
 
     implicitHeight: MusicStyle.immersiveHeaderHeight
 
@@ -68,7 +77,7 @@ Item {
         }
 
         MusicShapeIcon {
-            visible: !MusicStore.nowPlayingOpen
+            visible: !MusicStore.nowPlayingOpen && root.spare >= MusicStyle.dockLogo
             size: MusicStyle.dockLogo
             shape: "Cookie9Sided"
             symbol: "music_note"
@@ -90,8 +99,9 @@ Item {
         }
 
         Column {
+            visible: root.spare >= MusicStyle.dockLogo + MusicStyle.gapSmall + 4 + root.titleMinWidth
             Layout.leftMargin: 4
-            Layout.preferredWidth: Math.max(140, Math.min(240, (root.width - navPill.width) / 2 - 72))
+            Layout.preferredWidth: Math.max(root.titleMinWidth, Math.min(240, (root.width - navPill.width) / 2 - 72))
             Layout.maximumWidth: Layout.preferredWidth
             Layout.alignment: Qt.AlignVCenter
 
@@ -138,9 +148,10 @@ Item {
     Rectangle {
         id: navPill
         visible: !root.searchOpen && !MusicStore.nowPlayingOpen
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.max(0, Math.min((root.width - width) / 2, root.middleEnd - width))
         height: MusicStyle.immersiveNavHeight
-        width: navRow.implicitWidth + 12
+        width: navRow.implicitWidth + (root.tight ? MusicStyle.gapTiny : 12)
         radius: height / 2
         color: MusicStyle.sc(root.scheme, "colLayer1")
 
@@ -155,7 +166,7 @@ Item {
                     id: navTab
                     required property var modelData
                     readonly property bool selected: MusicNav.currentPage === modelData.id
-                    height: MusicStyle.immersiveNavItemHeight
+                    height: root.tight ? MusicStyle.iconButtonSmall - MusicStyle.gapTiny : MusicStyle.immersiveNavItemHeight
                     width: root.compactNav ? height : tabContent.implicitWidth + MusicStyle.immersiveNavItemPad * 2
                     radius: height / 2
                     scale: tabTap.pressed ? 0.95 : (tabHover.hovered && !selected ? 1.03 : 1.0)
@@ -208,8 +219,10 @@ Item {
     Rectangle {
         id: searchBox
         visible: root.searchOpen
-        anchors.centerIn: parent
-        width: Math.max(260, Math.min(MusicStyle.searchMaxWidth, root.width - leftGroup.width - rightGroup.width - 48))
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.max(0, Math.min((root.width - width) / 2, root.middleEnd - width))
+        width: Math.min(root.middleEnd, Math.max(root.searchMinWidth,
+            Math.min(MusicStyle.searchMaxWidth, root.width - leftGroup.width - rightGroup.width - 48)))
         height: MusicStyle.searchHeight
         radius: height / 2
         color: MusicStyle.sc(root.scheme, "colSurfaceHigh")
@@ -270,18 +283,6 @@ Item {
             }
 
             MusicIconButton {
-                symbol: "minimize"
-                label: Translation.tr("Minimize to the tray")
-                kind: "text-neutral"
-                scheme: root.scheme
-                size: MusicStyle.iconButtonSmall
-                iconPx: MusicStyle.iconSmall
-                onClicked: {
-                    searchInput.text = "";
-                    root.searchOpen = false;
-                }
-            }
-            MusicIconButton {
                 symbol: "close"
                 label: Translation.tr("Close")
                 kind: "text-neutral"
@@ -301,14 +302,14 @@ Item {
         id: rightGroup
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        spacing: MusicStyle.gapSmall
+        spacing: root.tight ? MusicStyle.gapTiny : MusicStyle.gapSmall
 
         MusicIconButton {
             symbol: "search"
             label: Translation.tr("Search") + " (Ctrl+F)"
             kind: root.searchOpen ? "filled" : "tonal"
             scheme: root.scheme
-            size: MusicStyle.iconButtonMedium
+            size: root.buttonSize
             iconPx: MusicStyle.iconMedium
             onClicked: {
                 if (root.searchOpen) {
@@ -327,7 +328,7 @@ Item {
             label: Translation.tr("Switch source (%1)").arg(MusicSources.name)
             kind: MusicSources.currentOffline ? "error" : "tonal"
             scheme: root.scheme
-            size: MusicStyle.iconButtonMedium
+            size: root.buttonSize
             iconPx: MusicStyle.iconMedium
             onClicked: MusicSources.openSourceMenu(sourceBtn)
         }
@@ -337,7 +338,7 @@ Item {
             label: MusicStore.signedIn ? Translation.tr("Account") : Translation.tr("Preferences")
             kind: "tertiary-container"
             scheme: root.scheme
-            size: MusicStyle.iconButtonMedium
+            size: root.buttonSize
             iconPx: MusicStyle.iconMedium
             onClicked: MusicNav.go(MusicStore.signedIn ? "account" : "preferences")
             MusicCover {
@@ -351,11 +352,20 @@ Item {
         }
 
         MusicIconButton {
+            symbol: "minimize"
+            label: Translation.tr("Minimize to the tray")
+            kind: "tonal"
+            scheme: root.scheme
+            size: root.buttonSize
+            iconPx: MusicStyle.iconNormal
+            onClicked: MusicStore.background = true
+        }
+        MusicIconButton {
             symbol: "close"
             label: Translation.tr("Close")
             kind: "tonal"
             scheme: root.scheme
-            size: MusicStyle.iconButtonMedium
+            size: root.buttonSize
             iconPx: MusicStyle.iconNormal
             onClicked: root.closeRequested()
         }

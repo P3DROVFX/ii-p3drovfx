@@ -473,6 +473,7 @@ QtObject {
     }
 
     function request(payload, cb) {
+        if (closing) return;    // or it would start a backend again
         const id = ++serial;
         payload.id = id;
         // The endless home goes one request at a time: a lost one must not hold the page for long.
@@ -513,6 +514,7 @@ QtObject {
     }
 
     function receive(line) {
+        if (closing) return;
         let msg;
         try {
             msg = JSON.parse(line);

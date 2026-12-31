@@ -64,10 +64,11 @@ Scope {
     MusicSwap { id: swapper }
     Component {
         id: windowComponent
-        MusicWindow { onCloseWanted: Qt.callLater(root.closeWindow) }
+        MusicWindow { onCloseWanted: Qt.callLater(root.quitApp) }
     }
     function makeWindow(): void { if (!root.window) root.window = windowComponent.createObject(root); }
     function dropWindow(): void {
+        MusicMix.preview.stop();        // its controls go with the window; the set goes on
         const old = root.window;
         root.window = null;
         if (old) old.destroy();
@@ -86,13 +87,8 @@ Scope {
     property string placement: ""       // where the window was, for the next one
     property bool quitting: false
     readonly property string appName: Qt.application.name
-    function closeWindow(): void {
-        if (root.quitting) return;      // quitting closes the window too
-        if (MusicStore.closeToTray && MusicPlayer.hasTrack) MusicStore.background = true;
-        else root.quitApp();
-    }
     function openWindow(): void {
-        if (swapper.leaving) return;
+        if (swapper.leaving || root.quitting) return;
         root.lean = false;
         MusicStore.background = false;
         MusicStore.miniOpen = false;
@@ -113,6 +109,7 @@ Scope {
     }
     // To the tray in a fresh process; in this one if that fails.
     function swap(): void {
+        if (root.quitting) return;
         Qt.callLater(root.dropFaces);
         swapper.leave({ placement: root.placement }, () => {
             if (!root.leaveWindow(trayLoader, "MusicTray.qml", Translation.tr("Could not keep the app in the system tray")))
@@ -199,12 +196,23 @@ Scope {
         target: MusicMpris
         function onRaiseRequested() { root.openWindow(); }
     }
+    // Closing the window ends the app: the music and every process it started. What keeps the
+    // music without a window is minimizing (MusicStore.background).
     function quitApp(): void {
-        if (root.quitting) return;
+        if (root.quitting) return;      // quitting closes the window too
         root.quitting = true;
         MusicMix.shutdown();
         MusicStore.shutdown();
-        Qt.quit();
+        if (!MusicMix.backend.daemon.running) return Qt.quit();
+        // Quitting kills the mixer outright and leaves what it started behind (a yt-dlp, an
+        // ffmpeg writing a set), so it gets a moment to end them.
+        if (root.window) root.window.visible = false;
+        lastWait.start();
+    }
+    Timer { id: lastWait; interval: 3000; onTriggered: Qt.quit() }
+    Connections {
+        target: MusicMix.backend
+        function onClosed() { Qt.quit(); }
     }
     IpcHandler {
         target: "music"

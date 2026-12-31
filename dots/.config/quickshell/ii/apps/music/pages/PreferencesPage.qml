@@ -520,16 +520,6 @@ MusicPage {
                     Layout.fillWidth: true
                     first: false
                     last: false
-                    symbol: "tab_close"
-                    title: Translation.tr("Keep playing when the window closes")
-                    description: Translation.tr("The app stays in the system tray and frees the memory of its interface.")
-                    checked: MusicStore.closeToTray
-                    onToggled: value => MusicStore.closeToTray = value
-                }
-                MusicSwitchRow {
-                    Layout.fillWidth: true
-                    first: false
-                    last: false
                     symbol: "graphic_eq"
                     title: Translation.tr("Level the volume")
                     description: Translation.tr("Keeps songs at a similar loudness, on every source. Uses ReplayGain tags when the file has them.")

@@ -1589,7 +1589,7 @@ Singleton {
     // player and the mixer takes over when it has it.
     property string _mixRefused: ""
     property bool _mixByItself: false       // started without a click: a song it cannot get just plays on
-    readonly property bool wantsMix: MusicMix.enabled && MusicStore.mixAlways && MusicMix.available
+    readonly property bool wantsMix: MusicMix.enabled && MusicStore.mixAlways && MusicMix.available && !MusicHandoff.leaving
         && !MusicMix.playback.active && !MusicMix.playback.preparing
         && root.state === "playing" && root.positionMs > 0 && root.hasTrack
         && !root.current?.isEpisode && root.durationMs > 30000 && root.durationMs < 900000
