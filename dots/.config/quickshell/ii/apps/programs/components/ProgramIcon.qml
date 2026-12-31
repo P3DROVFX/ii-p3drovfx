@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Widgets
 import qs.clock.components
+import qs.modules.common
 import qs.modules.common.widgets
 
 /** A program's own icon, or its install type in a shape when the theme has none. */
@@ -26,7 +27,7 @@ Item {
         id: image
         anchors.fill: parent
         visible: !root.missing
-        asynchronous: true
+        asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
         source: root.source
     }
 

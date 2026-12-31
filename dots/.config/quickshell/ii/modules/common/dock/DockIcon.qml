@@ -191,7 +191,7 @@ Item {
             Math.max(64, Math.ceil(height * root.renderScale)) + TaskbarApps.iconThemeRevision
         )
         fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
         cache: false
         smooth: true
         mipmap: true

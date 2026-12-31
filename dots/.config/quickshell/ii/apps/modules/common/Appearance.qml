@@ -67,6 +67,13 @@ Singleton {
             return 0;
         return Math.round(18 * rv / 24.0);
     }
+    readonly property bool kdePlatformTheme: {
+        const raw = String(Quickshell.env("QT_QPA_PLATFORMTHEME") ?? "");
+        return raw.split(/[:,]/).some(token => {
+            const name = token.trim().toLowerCase();
+            return name === "kde" || name === "kde6";
+        });
+    }
     readonly property real animMultiplier: Config.options?.appearance?.animationMultiplier ?? 1.0
     readonly property bool reducedMotion: root.animMultiplier <= 0.25
 

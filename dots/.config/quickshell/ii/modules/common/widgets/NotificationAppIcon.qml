@@ -103,7 +103,7 @@ MaterialShape { // App icon
                 // decoded surface bounded to this icon as well.
                 cache: false
                 antialiasing: true
-                asynchronous: !source.toString().startsWith("image://icon/")
+                asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
                 // A photo (a sender's avatar) takes the icon's round shape, not a square.
                 layer.enabled: true
                 layer.effect: OpacityMask {

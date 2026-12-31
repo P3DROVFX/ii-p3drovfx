@@ -40,7 +40,7 @@ Item {
                 return Quickshell.iconPath(AppSearch.guessIcon(line.entry?.appClass ?? ""), "image-missing");
             }
             sourceSize: Qt.size(18, 18)
-            asynchronous: true
+            asynchronous: !Appearance.kdePlatformTheme
         }
         StyledText {
             id: appText

@@ -510,7 +510,7 @@ AbstractBackgroundWidget {
                                 height: 20
                                 sourceSize: Qt.size(40, 40)
                                 fillMode: Image.PreserveAspectFit
-                                asynchronous: true
+                                asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
                             }
                             MaterialSymbol {
                                 anchors.verticalCenter: parent.verticalCenter

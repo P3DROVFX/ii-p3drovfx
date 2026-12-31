@@ -529,7 +529,7 @@ Scope {
                         width: Math.round(Math.min(128, parent.height * 0.3))
                         height: width
                         sourceSize: Qt.size(width, height)
-                        asynchronous: true
+                        asynchronous: !Appearance.kdePlatformTheme
                     }
                 }
             }

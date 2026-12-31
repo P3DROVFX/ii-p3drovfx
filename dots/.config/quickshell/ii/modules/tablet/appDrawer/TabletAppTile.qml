@@ -116,13 +116,12 @@ Item {
              * name the guesser cannot map, a theme still warming up after a reload — so the
              * fallback is a first-letter plate rather than an empty square.
              */
-            // Decoded off the GUI thread: a synchronous decode per delegate is what made a
-            // fast scroll or a rebuilt grid stall. The pixmap cache makes a reopened drawer
-            // instant anyway, so the only visible cost is the first sight of an icon.
+            // Decoded off the GUI thread unless QT_QPA_PLATFORMTHEME activates KDE, where
+            // stock Quickshell's QQuickPixmapReader races KIconLoader (quickshell#1606).
             IconImage {
                 id: appIcon
                 anchors.fill: parent
-                asynchronous: true
+                asynchronous: !Appearance.kdePlatformTheme
                 visible: !root.isSystem && appIcon.status === Image.Ready
                 source: root.isSystem ? "" : Quickshell.iconPath(AppSearch.guessIcon(root.entry?.id ?? ""), "image-missing")
             }

@@ -216,7 +216,8 @@ RippleButton {
                 source: visible ? Quickshell.iconPath(root.entry?.iconName ?? "", "image-missing") : ""
                 implicitSize: 64
                 smooth: true
-                asynchronous: true
+                // Keep image://icon/ on the GUI thread under KDE's KIconLoader (quickshell#1606).
+                asynchronous: !Appearance.kdePlatformTheme
             }
 
             Rectangle {
@@ -268,7 +269,6 @@ RippleButton {
                         sourceSize.height: 144
                         source: root.iconType === LauncherSearchResult.IconType.Image ? heroImageFrame.iconSource : ""
                         fillMode: heroImageFrame.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
-                        asynchronous: true
                         cache: !heroImageFrame.isShellLogoImage
                         layer.enabled: heroImageFrame.isShellMonoLogo && root.isSelected
                         layer.effect: ColorOverlay {

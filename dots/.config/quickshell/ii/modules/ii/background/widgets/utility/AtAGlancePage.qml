@@ -80,7 +80,7 @@ Item {
             height: width
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit
-            asynchronous: true
+            asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
         }
         MaterialSymbol {
             anchors.verticalCenter: parent.verticalCenter
@@ -164,7 +164,7 @@ Item {
                     Layout.preferredHeight: root.iconSize * 1.2
                     sourceSize: Qt.size(root.iconSize * 2.4, root.iconSize * 2.4)
                     fillMode: Image.PreserveAspectFit
-                    asynchronous: true
+                    asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
                 }
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter

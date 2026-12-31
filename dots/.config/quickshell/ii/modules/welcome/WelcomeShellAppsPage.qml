@@ -408,7 +408,7 @@ Item {
                                     source: String(card.modelData.customLogo ?? "")
                                     sourceSize: Qt.size(72, 72)
                                     fillMode: Image.PreserveAspectFit
-                                    asynchronous: true
+                                    asynchronous: !Appearance.kdePlatformTheme || !source.toString().startsWith("image://")
                                     cache: false
                                     smooth: true
                                     mipmap: true
