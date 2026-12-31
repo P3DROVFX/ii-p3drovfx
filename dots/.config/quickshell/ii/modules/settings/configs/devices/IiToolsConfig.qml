@@ -568,6 +568,42 @@ fi`]
             }
 
             AppToggleRow {
+                id: phoneWallRow
+                Layout.topMargin: 4
+                symbol: "phone_android"
+                title: Translation.tr("Show the phone's wallpaper")
+                description: phoneWallRow.blockedPhone !== ""
+                    ? Translation.tr("%1 needs \"All files access\" to share its wallpaper: allow it in ii tools on the phone").arg(phoneWallRow.blockedPhone)
+                    : Translation.tr("A phone that turns \"Show my wallpaper on the PC\" on is drawn with its own home and lock screen")
+                help: Translation.tr("Off, the PC never asks for it and deletes the images it kept. They stay in the shell's state folder and go when the phone is unpaired or stops sharing. Live wallpapers have no image to send.")
+                checked: Config.options.iiTools.phoneWall.enable
+                onToggled: value => Config.options.iiTools.phoneWall.enable = value
+
+                /// Peer id -> its index.json says it lost the permission to read the wallpaper.
+                property var blocked: ({})
+                readonly property string blockedPhone: {
+                    const peer = IiLinkService.peers.find(p => phoneWallRow.blocked[p.id]);
+                    return peer ? (peer.name || peer.model) : "";
+                }
+                function setBlocked(id, on): void {
+                    phoneWallRow.blocked = Object.assign({}, phoneWallRow.blocked, { [id]: on });
+                }
+                Instantiator {
+                    model: IiLinkService.peers
+                    delegate: FileView {
+                        id: phoneWallIndex
+                        required property var modelData
+                        path: `${PhoneWallService.dir}/${phoneWallIndex.modelData.id}/index.json`
+                        watchChanges: true
+                        printErrors: false
+                        onFileChanged: phoneWallIndex.reload()
+                        onLoaded: phoneWallRow.setBlocked(phoneWallIndex.modelData.id, phoneWallIndex.text().includes('"why":"permission"'))
+                        onLoadFailed: phoneWallRow.setBlocked(phoneWallIndex.modelData.id, false)
+                    }
+                }
+            }
+
+            AppToggleRow {
                 Layout.topMargin: 4
                 visible: Config.options.iiTools.pcMedia.enable
                 symbol: "smartphone"

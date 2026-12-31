@@ -3210,6 +3210,11 @@ Singleton {
                 property JsonObject wallSync: JsonObject {
                     property bool enable: true
                 }
+                // The phone's own wallpaper wherever the shell draws the phone, for a phone that
+                // turned "Show my wallpaper on the PC" on.
+                property JsonObject phoneWall: JsonObject {
+                    property bool enable: true
+                }
                 // The desktop wallpaper behind the phone's PC card (a 1080 px JPEG, once per image).
                 property JsonObject look: JsonObject {
                     property bool enable: true
