@@ -767,6 +767,7 @@ Singleton {
         .concat(root.deckEnabled ? ["deck", "appIcons", "deckFocus"] : [])
         .concat(root.wallpaperEnabled ? ["wallpaper"] : [])
         .concat(root.wallSyncEnabled ? ["wallSave"] : [])
+        .concat(PhoneWallService.enabled ? ["phoneWall"] : [])
         .concat(root.callsEnabled ? ["calls"] : [])
         .concat(root.notifsEnabled ? ["notifs", "notifFilter"] : [])
         .concat(root.shareEnabled ? ["share"] : [])
@@ -5070,6 +5071,8 @@ Singleton {
             root.sendTo(dev, { t: "ok", id: id });
             return;
         }
+        if (ev.purpose === "phoneWall")
+            return PhoneWallService.handleFile(dev, id, path, name, refuse);
         // A launcher icon for the Android Apps page, into the cache that page reads.
         if (ev.purpose === "launcherIcon") {
             const pkg = name.replace(/\.png$/, "");
@@ -5890,7 +5893,7 @@ Singleton {
 
     // ── Web protocol: filtered hello, theme topic and message allowlist ──
     readonly property var _webExcludedCaps: [
-        "calls", "notifs", "notifFilter", "phoneData", "dnd", "media", "files", "gallery",
+        "calls", "notifs", "notifFilter", "phoneData", "phoneWall", "dnd", "media", "files", "gallery",
         "usage", "vitals", "wallSave", "pcLink", "wakeRelay", "shots", "mirrorRadio",
         "unlockBio", "screenUdp", "fileLane", "fileLaneUdp"
     ]
@@ -6173,6 +6176,9 @@ Singleton {
             if (root.usageEnabled)
                 root._savePhoneUsage(dev, m);
             return;
+        case "phoneWall":
+            PhoneWallService.handleMessage(dev, m);
+            return;
         case "vitals":
         case "vitalsRoute":
             if (dev === root.vitalsDev)
@@ -6191,6 +6197,7 @@ Singleton {
             const next = Object.assign({}, root.phoneCaps);
             next[dev] = Array.isArray(m.caps) ? m.caps.map(String) : [];
             root.phoneCaps = next;
+            PhoneWallService.handleCaps(dev, prevCaps, next[dev]);
             if (root.pcLiveEnabled && !prevCaps.includes("pcLive") && next[dev].includes("pcLive")) {
                 if (dev !== root.liveDev || (wasPcLiveActive && (!livePush.running || root._liveKey === (root._sentKeys["pcLive"] ?? ""))))
                     root.sendTo(dev, root._pcLive());

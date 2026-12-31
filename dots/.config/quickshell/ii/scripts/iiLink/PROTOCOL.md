@@ -97,6 +97,7 @@ After `authOk` every frame is a JSON object with a `t` field:
 | shell → phone | file, purpose `wallSync` (name = hash of the wallpaper path) | Cap `wallSync` (phone, off by default: "Use the PC's wallpaper"). The desktop wallpaper as a JPEG of at most 3840 px (a video's first frame), made once per image (`<state>/wallsync/`), sent when the wallpaper changes and when such a phone connects. The phone keeps it and hands it to its own wallpaper app (One UI's *Set as wallpaper*, else the launcher's or the system's cropper), whose dialog crops it and sets home, lock or both: at once with the app on screen, else from a notification. It does not ask twice for the same name, and lists the one it keeps in `caps.have.wallSync`, which the shell does not send again. `iiTools.wallSync.enable` turns the sending off. |
 | phone → shell | `media` gains `"url":"https://…"` | Only when the phone's app gives the track a web page (an http(s) `METADATA_KEY_MEDIA_URI`/`MEDIA_ID`, or a Spotify track/episode URI turned into its open.spotify.com page). The helper publishes it as `xesam:url` on the phone's MPRIS player; the phone tab's media card then shows *Continue on PC*, which opens the page at the playing position (`IiLinkService.continueOnPc`) and pauses the phone. |
 | phone → shell | `{"t":"get","what":"wallpaper"}` → file, purpose `wallSave` | Cap `wallSave` (shell, with `iiTools.wallSync.enable`). The app's *Save the PC's wallpaper* button: the same 3840 px JPEG as `wallSync`, uncropped, filed by the phone in Pictures/ii tools so the user can crop or move it. `{"t":"err","code":"unavailable"}` when it cannot be made. |
+| phone → shell | `phoneWall`, and files of that purpose | Cap `phoneWall` on both sides. The phone's own home and lock wallpaper, for the PC's drawing of the phone: see *Phone wallpaper*. |
 | shell → phone | `{"t":"display","monitor","brightness":0–1\|-1,"floor","night":bool,"temp":K,"auto":bool}` | cap `display` (with `remote`). The focused monitor's brightness (`Brightness`: backlight or DDC/CI; -1 when it cannot be read; `floor` is the lowest the shell allows) and the night light. Pushed whole on change (≤ 16/s) only after `sub display`, which the phone sends while the remote screen is open. Commands: `cmd brightness` (arg 0–1), `cmd night` (arg bool, a manual toggle like the quick toggle), `cmd nightTemp` (arg 1200–6500 K, writes `light.night.colorTemperature`). |
 | phone → shell | `{"t":"caps","caps":["calls"],"have":{"look":["<md5>"],"wallSync":["<md5>"],"pcMediaArt":["<md5>"],"voiceAvatar":["<id>_<hash>"]}}` | What this phone does for the PC. Sent on connect and when it changes. `have` (shell cap `have`) lists the images the phone kept from earlier connections: the shell sends only the topic for those, not the file again (a reconnect used to cost the 3840 px wallpaper each time). Older phones send no `have` and get every file. |
 | phone → shell | `{"t":"quiet","on":bool}` | Shell cap `quiet`. The phone's screen went off (`true`) or on (`false`); also sent right after `hello` when it connects with the screen off. While quiet, the shell holds `workspaces`, `modes`, `presets`, `audio`, `deck`, `state`, `clip`, `look`, `display`, `focus` and `voiceSummary` (an answer with an `id` excepted), keeps only the latest of each, and sends them when the screen comes on. Everything else (calls, notifications, `pcLive`, `pcMedia`, `act`, answers, files) goes at once. Cleared when the phone disconnects. |
@@ -683,6 +684,27 @@ is on and it holds `READ_MEDIA_IMAGES` or `READ_MEDIA_VISUAL_USER_SELECTED`; wit
 `> 0`, else `DATE_MODIFIED * 1000`); `dur` is ms (`0` for images); `w`/`h` are display
 dimensions (swapped when `ORIENTATION` is 90 or 270); `album` is `<bucket id>`; `path` is
 the phone's absolute path (`DATA`), used to open videos through the SFTP mount.
+
+## Phone wallpaper
+
+The phone's own wallpaper, for whatever on the PC draws the phone (cap `phoneWall` on both
+sides: the shell puts it in `hello.caps` while `iiTools.phoneWall.enable` is on, and the
+phone puts it in `caps` while its *Show my wallpaper on the PC* switch is on, off by
+default). The phone names its images and the PC asks only for the ones it lacks.
+
+| Direction | Message | |
+| --- | --- | --- |
+| shell → phone | `{"t":"get","what":"phoneWall"}` | When a phone that has the cap connects, or gains it. |
+| phone → shell | `{"t":"phoneWall","home":"<md5>"\|"","lock":"<md5>"\|"","why":""\|"permission"\|"live"}` | The answer, and again when the wallpaper changes while connected. `lock` is `""` when the lock screen shows the home image (or has a live wallpaper of its own). `home` is `""` when there is no image to send, and `why` says so: `live` (a live wallpaper has none) or `permission` (Android 13+ lets only an app with *All files access* read it); the shell keeps the last images then. |
+| shell → phone | `{"t":"get","what":"phoneWallImage","keys":["<md5>",…]}` | The images this PC does not have. |
+| phone → shell | file, purpose `phoneWall`, name `<md5>.jpg` | One per key, to the PC that asked: a JPEG of at most 1440 px in height, named by the md5 of its bytes. Refused with `bad_arg` when it was not the one asked for or its bytes are not those of its name, `too_large` over 8 MiB, `disabled`. |
+
+The shell (`PhoneWallService`, `phone_wall.sh`) keeps them in `<state>/phonewall/<dev>/`
+(0700), so they are there while the phone is away, and says which are in use in
+`index.json` beside them: `{"home":"<file>"\|"","lock":"<file>"\|"","why":""}`. Readers, in
+any process, watch that file: it is replaced in one step and only once every image it names
+is there. The images go when the wallpaper changes, the phone stops sharing or is unpaired,
+or the shell's switch goes off.
 
 ## Webcam
 
