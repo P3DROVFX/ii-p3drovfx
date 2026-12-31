@@ -146,14 +146,14 @@ Item {
     }
 
     Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
+        running: root.visible && activePlayer?.playbackState == MprisPlaybackState.Playing
         interval: Config.options.resources.updateInterval
         repeat: true
         onTriggered: activePlayer.positionChanged()
     }
 
-    // Real Cava Visualizer integration
-    property var visualizerPoints: CavaService.visualizerPoints
+    // Real Cava Visualizer integration (paused while the bar is hidden)
+    property var visualizerPoints: root.visible ? CavaService.visualizerPoints : []
 
     readonly property real bar0Val: visualizerPoints.length > 5 ? visualizerPoints[3] / 1000.0 : 0
     readonly property real bar1Val: visualizerPoints.length > 11 ? visualizerPoints[9] / 1000.0 : 0

@@ -642,6 +642,9 @@ PanelWindow {
         if (!bgRoot.mediaModeRegistered)
             return;
 
+        // Video is shared. Stop only after the last committed close.
+        if (GlobalStates.mediaModeCount === 1)
+            MusicVideoService.stopVideo();
         const screenName = bgRoot.registeredMediaModeScreenName;
         bgRoot.mediaModeRegistered = false;
         bgRoot.registeredMediaModeScreenName = "";
@@ -651,6 +654,12 @@ PanelWindow {
     }
 
     function openMediaMode() {
+        // A second toggle can arrive during the existing focus handoff.
+        if (mediaModeTeardown.running) {
+            mediaModeTeardown.stop();
+            if (mediaModeLoader.item)
+                mediaModeLoader.item.releasingFocus = false;
+        }
         if (mediaModeLoader.active)
             return;
         mediaModeLoader.active = true;
@@ -659,7 +668,7 @@ PanelWindow {
     function toggleMediaMode() {
         if (!bgRoot.isMonitorFocused && Config.options.background.mediaMode.togglePerMonitor)
             return;
-        if (mediaModeLoader.active)
+        if (mediaModeLoader.active && !mediaModeTeardown.running)
             bgRoot.closeMediaMode();
         else
             bgRoot.openMediaMode();
@@ -688,7 +697,6 @@ PanelWindow {
     }
 
     function closeMediaMode() {
-        MusicVideoService.stopVideo();
         if (!mediaModeLoader.active) {
             // Idempotent: teardown also has to work while a monitor is
             // disappearing, when the loader is already gone.
@@ -778,15 +786,6 @@ PanelWindow {
             mediaModeEnterFade.stop();
             bgRoot.mediaModeContentFade = 1;
         }
-        if (!mediaModeOpen) {
-            // Force widgets window to re-stack after our layer transition from
-            // WlrLayer.Overlay → WlrLayer.Bottom. Without this, the compositor
-            // re-stacks us at the top of the Bottom layer, covering the widgets
-            // PanelWindow with the wallpaper image.
-            Qt.callLater(function() {
-                GlobalStates.widgetReStackTrigger++;
-            });
-        }
     }
 
     Component.onCompleted: {
@@ -817,8 +816,6 @@ PanelWindow {
     }
 
     Component.onDestruction: {
-        if (bgRoot.mediaModeRegistered)
-            MusicVideoService.stopVideo();
         bgRoot.releaseMediaModeRegistration();
         GlobalStates.unregisterOverviewBackgroundController(bgRoot.screen ? bgRoot.screen.name : "", overviewController);
         DepthEffect.unregisterPlane(bgRoot.screen ? bgRoot.screen.name : "", wallpaperImage);
@@ -1011,7 +1008,7 @@ PanelWindow {
                     return;
                 bgRoot._lastMediaModeRequestSerial = GlobalStates.mediaModeRequestSerial;
                 if (GlobalStates.mediaModeRequestedAction === "open") {
-                    if (!bgRoot.mediaModeOpen && (bgRoot.isMonitorFocused || !Config.options.background.mediaMode.togglePerMonitor))
+                    if ((!bgRoot.mediaModeOpen || bgRoot.mediaModeTeardown.running) && (bgRoot.isMonitorFocused || !Config.options.background.mediaMode.togglePerMonitor))
                         bgRoot.openMediaMode();
                 } else if (GlobalStates.mediaModeRequestedAction === "close") {
                     bgRoot.closeMediaMode();

@@ -48,7 +48,6 @@ Singleton {
     property string mediaModeRequestedAction: ""
     // Immersive Media Mode's player options sheet; a global flag so IPC can open it for testing.
     property bool mediaModeImmersiveOptionsOpen: false
-    property int widgetReStackTrigger: 0
 
     /// Every lock says where it came from, with the QML call stack: an unexpected lock is
     /// then traceable in the log (`qs log -c ii --log-times | grep -A12 "\[Lock\]"`).

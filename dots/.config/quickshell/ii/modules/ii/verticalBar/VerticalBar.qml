@@ -31,10 +31,12 @@ Scope {
             required property ShellScreen modelData
             property var monitorIndex: barVariant.variantModel.indexOf(barLoader.modelData)
 
-            // Preserve the mapped PanelWindow through lock entry so the
-            // compositor does not reflow the screen while WlSessionLock appears.
+            // Preserve the mapped PanelWindow through lock entry and MediaMode so
+            // the compositor does not reflow the screen or race MediaMode's teardown
+            // with GL context recreation. shellHide slides the bar off-screen and
+            // clears its input mask via GlobalStates.mediaEdgeHideFor().
             // Edit Mode holds the bar mapped and revealed, as Bar.qml does.
-            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive && GlobalStates.mediaEdgeHideFor(barLoader.modelData?.name ?? "") < 1
+            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive
             component: Scope {
                 id: barScope
 
@@ -108,8 +110,10 @@ Scope {
                     QtObject {
                         id: visibleWidthPublisher
                         readonly property string screenName: barLoader.modelData ? barLoader.modelData.name : ""
-                        readonly property real visibleWidth: Math.max(0, Appearance.sizes.verticalBarWindowWidth
-                            + (Config.options.bar.bottom ? barContent.anchors.rightMargin : barContent.anchors.leftMargin))
+                        readonly property real visibleWidth: barRoot.shellSeated
+                            ? Math.max(0, Appearance.sizes.verticalBarWindowWidth
+                                + (Config.options.bar.bottom ? barContent.anchors.rightMargin : barContent.anchors.leftMargin))
+                            : 0
                         onVisibleWidthChanged: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, visibleWidthPublisher.visibleWidth)
                         Component.onCompleted: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, visibleWidthPublisher.visibleWidth)
                         Component.onDestruction: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, 0)
@@ -124,16 +128,17 @@ Scope {
                     }
                     property var activeTheme: barThemes.getTheme(Config.options.bar.expressiveColorTheme)
 
+                    function updateHasActiveWindows() {
+                        const monitor = HyprlandData.monitors.find(m => m.name === barRoot.screen.name);
+                        const wsId = monitor ? (monitor.activeWorkspace ? monitor.activeWorkspace.id : undefined) : undefined;
+                        barRoot.hasActiveWindows = wsId ? HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating) : false;
+                    }
+
                     Connections {
-                        enabled: Config.options.bar.barBackgroundStyle === 2 || Config.options.bar.barBackgroundStyle === 3
+                        enabled: !barRoot.mediaCovered && (Config.options.bar.barBackgroundStyle === 2 || Config.options.bar.barBackgroundStyle === 3)
                         target: HyprlandData
                         function onWindowListChanged() {
-                            const monitor = HyprlandData.monitors.find(m => m.name === barRoot.screen.name);
-                            const wsId = monitor ? (monitor.activeWorkspace ? monitor.activeWorkspace.id : undefined) : undefined;
-
-                            const hasWindow = wsId ? HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating) : false;
-
-                            barRoot.hasActiveWindows = hasWindow;
+                            barRoot.updateHasActiveWindows();
                         }
                     }
 
@@ -146,6 +151,7 @@ Scope {
                         }
                     }
                     Connections {
+                        enabled: !barRoot.mediaCovered
                         target: GlobalStates
                         function onSuperDownChanged() {
                             if (!Config.options.bar.autoHide.showWhenPressingSuper.enable)
@@ -164,10 +170,22 @@ Scope {
                     // (see the note on barRoot above). The direction comes from
                     // the live config, so the bar exits through the edge it is
                     // on and the horizontal bar takes over from the other side.
+                    readonly property bool mediaCovered: GlobalStates.mediaEdgeHideFor(barRoot.screen?.name ?? "") >= 1
+                    onMediaCoveredChanged: {
+                        if (mediaCovered) {
+                            showBarTimer.stop();
+                            hoverOpenTimer.stop();
+                            barRoot.superShow = false;
+                            barRoot.hoverTriggered = false;
+                        } else if (Config.options.bar.barBackgroundStyle === 2 || Config.options.bar.barBackgroundStyle === 3) {
+                            barRoot.updateHasActiveWindows();
+                        }
+                    }
                     readonly property real shellHide: Math.max(GlobalStates.barPlacementSwapProgress, GlobalStates.mediaEdgeHideFor(barRoot.screen?.name ?? ""))
                     readonly property real shellSlideX: (Config.options.bar.bottom ? 1 : -1)
                         * shellHide * (Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding)
                     readonly property bool shellSeated: shellHide < 0.999
+                    readonly property bool shellFullySeated: shellHide < 0.001
 
                     // ── Hover delay trigger ───────────────────────────────────────
                     property bool hoverTriggered: false
@@ -206,6 +224,7 @@ Scope {
                         previewFade: bar.lockUsesFade
                         bottom: false
                         aligned: false
+                        available: !barRoot.mediaCovered
                         shown: barRoot.shellSeated && barRoot.hiddenAmount < Appearance.sizes.verticalBarWindowWidth - 1
                         span: barRoot.height
                         thickness: Appearance.sizes.verticalBarWindowWidth
@@ -225,7 +244,7 @@ Scope {
                     // WlrLayershell.layer: WlrLayer.Overlay // TODO: enable this when bar can reliably hide when fullscreen without crashing
 
                     mask: Region {
-                        item: barRoot.lockTransitionActive ? null : hoverMaskRegion
+                        item: barRoot.lockTransitionActive || !barRoot.shellFullySeated ? null : hoverMaskRegion
                     }
                     color: "transparent"
 
