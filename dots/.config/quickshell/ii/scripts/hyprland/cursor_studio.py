@@ -1049,7 +1049,7 @@ _CURSOR_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 _CHROME_IMAGE_RE = re.compile(
-    r"(?:favicon|logo|avatar|profile|sprite|banner|sponsor|advert|ads?[/_.\-]|social|share|badge|flag|emoji|pixel|tracking|analytics|gravatar|placeholder)",
+    r"(?:favicon|apple[-_]?touch|mask[-_]?icon|og[-_]?image|twitter[-_]?image|icon[-_]?\d+|manifest|logo|avatar|profile|sprite|banner|sponsor|advert|ads?[/_.\-]|social|share|badge|flag|emoji|pixel|tracking|analytics|gravatar|placeholder)",
     re.IGNORECASE,
 )
 
@@ -1257,7 +1257,12 @@ class _CursorPageParser(HTMLParser):
             for data_key in ("data-download-url", "data-download", "data-href", "data-url"):
                 if attrs.get(data_key):
                     self._classify_link(attrs[data_key], hint=hint, explicit_download=True)
-        elif t in ("link", "source"):
+        elif t == "link":
+            href = attrs.get("href", "")
+            low_href = href.lower()
+            if _ARCHIVE_URL_RE.search(low_href) or _CURSOR_FILE_URL_RE.search(low_href) or "cursor-extern.php" in low_href or "cursor-download.php" in low_href:
+                self._classify_link(href)
+        elif t == "source":
             self._classify_link(attrs.get("href") or attrs.get("src", ""))
         elif t == "img":
             hint = f"{attrs.get('alt', '')} {attrs.get('title', '')} {attrs.get('class', '')}"
@@ -1268,10 +1273,6 @@ class _CursorPageParser(HTMLParser):
             if srcset:
                 first = srcset.split(",")[0].strip().split()[0]
                 self._classify_link(first, hint=hint)
-        elif t == "meta":
-            prop = (attrs.get("property") or attrs.get("name") or "").lower()
-            if prop in {"og:image", "twitter:image"} and attrs.get("content"):
-                self._classify_link(attrs["content"], hint="preview")
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -1520,6 +1521,17 @@ def fetch_cursor_sources(raw_url: str, dest_dir: Path) -> tuple[list[Path], str,
     clean_title = re.sub(r"\s*[-|–—]\s*(?:RealWorld|Cursors-4U|Sweezy|Custom Cursor|GNOME-Look|KDE Store).*$", "", page_title, flags=re.IGNORECASE).strip()
 
     if tier == "none" or not candidates:
+        page_host_l = page_host.lower()
+        if page_host_l in {"sweezycursors.net", "www.sweezycursors.net"}:
+            raise ValueError(
+                "sweezycursors.net generates cursor downloads in your browser with JavaScript (no direct file URL on the page). "
+                "Open the link, click Download (.zip or .cur), and use Import pack. (sweezy-cursors.com links can be fetched directly.)"
+            )
+        if urlparse(original_url).fragment:
+            raise ValueError(
+                f"No downloadable cursor files found on {page_host}. "
+                "This link uses a client-side JavaScript view (#...) — download the .zip or .cur in your browser and use Import pack."
+            )
         raise ValueError(
             f"No downloadable cursor files found on {page_host}. "
             "The site may require logging in or a browser download button — download the file manually and use Import pack."

@@ -350,8 +350,26 @@ HyprPane {
         maker.readyTheme = null;
         const items = Array.from(data.items ?? []);
 
-        // Auto-route 2-cursor pack directly into "2 images" mode
+        // Auto-route 2-cursor pack directly into "2 images" mode (unless user is already building a Full pack).
         if (autoRoute && data.detectedMode === "two") {
+            if (maker.mode === "pack") {
+                const nextSlots = Object.assign({}, maker.packSlots);
+                for (const info of items) {
+                    const roleId = info.role === "pointer" ? "pointer" : "default";
+                    nextSlots[roleId] = info;
+                }
+                maker.packSlots = nextSlots;
+                maker.setStatus(
+                    (items.length === 2
+                        ? Translation.tr("%1 2 cursors into Full pack (normal & hover). Add more roles or click Create & apply.").arg(prefix)
+                        : (items.length === 1 && items[0].role === "pointer"
+                            ? Translation.tr("%1 hover / link pointer into Full pack.").arg(prefix)
+                            : Translation.tr("%1 normal pointer into Full pack.").arg(prefix))) + noteSuffix,
+                    "check_circle",
+                    false
+                );
+                return;
+            }
             maker.mode = "two";
             maker.clearSlot("normal");
             maker.clearSlot("pointer");
@@ -414,7 +432,7 @@ HyprPane {
         // Complete Windows / multi-file pack
         maker.winItems = items;
         maker.winInfFound = data.infFound === true;
-        if (autoRoute) maker.mode = "win";
+        if (autoRoute && maker.mode !== "pack") maker.mode = "win";
         // Also populate Full pack slots from auto-mapped items so users can tweak or export as pack
         const mapped = {};
         let hasExtra = false;

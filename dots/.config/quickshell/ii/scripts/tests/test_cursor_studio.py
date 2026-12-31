@@ -473,6 +473,18 @@ class CursorStudioTests(unittest.TestCase):
         self.assertEqual(tier4, "none")
         self.assertEqual(urls4, [])
 
+        # 5. Social meta og:image, apple-touch-icon, and icon-512 are ignored (no bogus 2-image pack).
+        spa_html = """
+        <html><head>
+          <meta property="og:image" content="https://sweezycursors.net/og-image.png" />
+          <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+          <img src="/icon-512.png" alt="Sweezy icon" />
+        </head><body></body></html>
+        """
+        tier5, urls5, _ = cs.extract_cursor_candidates(spa_html, "https://sweezycursors.net/#cursor-sakura-breeze")
+        self.assertEqual(tier5, "none")
+        self.assertEqual(urls5, [])
+
     def test_pling_ocs_resolver(self) -> None:
         from unittest import mock
 
