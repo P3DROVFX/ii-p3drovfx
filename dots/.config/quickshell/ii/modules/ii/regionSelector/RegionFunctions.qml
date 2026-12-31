@@ -86,4 +86,59 @@ Singleton {
         // Remove overlapping image regions, keep only the smaller one
         return filterOverlappingImageRegions(filtered);
     }
+
+    function computeCaptureScale(captureSize, logicalSize, monitorScale) {
+        if (captureSize > 0 && logicalSize > 0)
+            return captureSize / logicalSize;
+        // grim defaults to scale >= 1 even when the output's compositor scale is < 1.
+        return monitorScale > 0 ? Math.max(1, monitorScale) : 1;
+    }
+
+    function mapLogicalToCaptureRect(x, y, width, height, scaleX, scaleY, captureWidth = 0, captureHeight = 0) {
+        const sx = scaleX > 0 ? scaleX : 1;
+        const sy = scaleY > 0 ? scaleY : 1;
+        let x1 = Math.max(0, Math.round(x * sx));
+        let y1 = Math.max(0, Math.round(y * sy));
+        let x2 = Math.max(x1, Math.round((x + width) * sx));
+        let y2 = Math.max(y1, Math.round((y + height) * sy));
+        if (captureWidth > 0) {
+            x1 = Math.min(x1, captureWidth);
+            x2 = Math.min(x2, captureWidth);
+            if (width > 0 && x2 === x1) {
+                if (x2 < captureWidth)
+                    x2 += 1;
+                else if (x1 > 0)
+                    x1 -= 1;
+            }
+        }
+        if (captureHeight > 0) {
+            y1 = Math.min(y1, captureHeight);
+            y2 = Math.min(y2, captureHeight);
+            if (height > 0 && y2 === y1) {
+                if (y2 < captureHeight)
+                    y2 += 1;
+                else if (y1 > 0)
+                    y1 -= 1;
+            }
+        }
+        return {
+            x: x1,
+            y: y1,
+            width: Math.max(0, x2 - x1),
+            height: Math.max(0, y2 - y1)
+        };
+    }
+
+    function mapCaptureRegionsToLogical(regions, scaleX, scaleY) {
+        if (!regions || regions.length === 0)
+            return [];
+        const sx = scaleX > 0 ? scaleX : 1;
+        const sy = scaleY > 0 ? scaleY : 1;
+        if (sx === 1 && sy === 1)
+            return regions;
+        return regions.map(region => ({
+            at: [region.at[0] / sx, region.at[1] / sy],
+            size: [region.size[0] / sx, region.size[1] / sy]
+        }));
+    }
 }

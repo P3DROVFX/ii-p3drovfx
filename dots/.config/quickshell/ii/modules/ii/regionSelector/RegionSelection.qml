@@ -82,19 +82,16 @@ PanelWindow {
     property real editorRegionY: 0
     property real editorRegionW: 0
     property real editorRegionH: 0
-    // Ratio between the frozen screenshot's native pixels and logical screen
-    // coords (== display scale). Derived from the actual captured file so
-    // exports stay full-resolution even if HyprlandMonitor.scale is unreliable.
-    // Falls back to monitorScale until the probe loads.
-    readonly property real captureScale: (captureProbe.implicitWidth > 0 && root.screen.width > 0) ? (captureProbe.implicitWidth / root.screen.width) : (root.monitorScale > 0 ? root.monitorScale : 1)
-    Image {
-        id: captureProbe
-        source: root.inlineEditorActive ? `file://${root.screenshotPath}` : ""
-        width: 0
-        height: 0
-        visible: false
-        asynchronous: true
-        cache: false
+    // Ratio between the frozen screenshot's pixels and logical screen coords.
+    // Derived from freezeFrame (loaded synchronously before mapping) so crops,
+    // overlays, pixelate and exports match grim's actual output buffer even
+    // when scale < 1 (where grim captures at >= 1x logical) or across mixed-DPI
+    // outputs.
+    readonly property real captureScaleX: RegionFunctions.computeCaptureScale(freezeFrame.implicitWidth, root.screen.width, root.monitorScale)
+    readonly property real captureScaleY: RegionFunctions.computeCaptureScale(freezeFrame.implicitHeight, root.screen.height, root.monitorScale)
+    readonly property real captureScale: root.captureScaleX
+    function mapToCaptureRect(x, y, w, h) {
+        return RegionFunctions.mapLogicalToCaptureRect(x, y, w, h, root.captureScaleX, root.captureScaleY, freezeFrame.implicitWidth, freezeFrame.implicitHeight);
     }
     property bool shapePopupVisible: false
     property bool colorPopupVisible: false
@@ -428,8 +425,9 @@ PanelWindow {
             root.exporting = false;
             return;
         }
-        const targetW = Math.round(root.editorRegionW * root.captureScale);
-        const targetH = Math.round(root.editorRegionH * root.captureScale);
+        const captureRect = root.mapToCaptureRect(root.editorRegionX, root.editorRegionY, root.editorRegionW, root.editorRegionH);
+        const targetW = Math.max(1, captureRect.width);
+        const targetH = Math.max(1, captureRect.height);
         root.exporting = true;
         // grabToImage returns false when the item can't be rendered; without
         // this, exporting sticks true and hides the toolbar for every later run.
@@ -508,10 +506,11 @@ PanelWindow {
         // through the same fast native crop the non-editor Copy path uses.
         if (root.annotations.length === 0) {
             const screenshotDir = saveToFile ? root.defaultSaveDir() : "";
-            const command = ScreenshotAction.getCommand(root.editorRegionX * root.monitorScale //
-            , root.editorRegionY * root.monitorScale //
-            , root.editorRegionW * root.monitorScale //
-            , root.editorRegionH * root.monitorScale //
+            const captureRect = root.mapToCaptureRect(root.editorRegionX, root.editorRegionY, root.editorRegionW, root.editorRegionH);
+            const command = ScreenshotAction.getCommand(captureRect.x //
+            , captureRect.y //
+            , captureRect.width //
+            , captureRect.height //
             , root.screenshotPath //
             , ScreenshotAction.Action.Copy //
             , screenshotDir);
@@ -519,10 +518,10 @@ PanelWindow {
             if (Config.options.regionSelector.enableOverlay ?? true) {
                 GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? ""
                 GlobalStates.screenshotOverlayImagePath = root.screenshotPath;
-                GlobalStates.screenshotOverlayRegionX = root.editorRegionX * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionY = root.editorRegionY * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionW = root.editorRegionW * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionH = root.editorRegionH * root.monitorScale;
+                GlobalStates.screenshotOverlayRegionX = captureRect.x;
+                GlobalStates.screenshotOverlayRegionY = captureRect.y;
+                GlobalStates.screenshotOverlayRegionW = captureRect.width;
+                GlobalStates.screenshotOverlayRegionH = captureRect.height;
                 GlobalStates.screenshotOverlayOpen = true;
             }
             root.dismiss();
@@ -815,14 +814,15 @@ PanelWindow {
             root.dismiss();
             return;
         }
+        // Load synchronously before mapping so the first painted frame already
+        // has the frozen screen (and captureScaleX/Y reflect the real buffer
+        // before content-region detection starts). Cache-bust because
+        // screenshotPath is reused across activations.
+        freezeFrame.source = `file://${root.screenshotPath}`;
         if (root.enableContentRegions) {
             imageDetectionProcess.running = false;
             imageDetectionProcess.running = true;
         }
-        // Load synchronously before mapping so the first painted frame already
-        // has the frozen screen; an async load could flash an empty window.
-        // Cache-bust because screenshotPath is reused across activations.
-        freezeFrame.source = `file://${root.screenshotPath}`;
         root.preparationDone = true;
     }
 
@@ -879,11 +879,12 @@ PanelWindow {
 
     Process {
         id: imageDetectionProcess
-        command: ["bash", "-c", `${Directories.scriptPath}/images/find-regions-venv.sh ` + `--hyprctl ` + `--image '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' ` + `--max-width ${Math.round(root.screen.width * root.falsePositivePreventionRatio)} ` + `--max-height ${Math.round(root.screen.height * root.falsePositivePreventionRatio)} `]
+        command: ["bash", "-c", `${Directories.scriptPath}/images/find-regions-venv.sh ` + `--hyprctl ` + `--image '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' ` + `--max-width ${Math.round(root.screen.width * root.captureScaleX * root.falsePositivePreventionRatio)} ` + `--max-height ${Math.round(root.screen.height * root.captureScaleY * root.falsePositivePreventionRatio)} `]
         stdout: StdioCollector {
             id: imageDimensionCollector
             onStreamFinished: {
-                imageRegions = RegionFunctions.filterImageRegions(JSON.parse(imageDimensionCollector.text), root.windowRegions);
+                const logicalRegions = RegionFunctions.mapCaptureRegionsToLogical(JSON.parse(imageDimensionCollector.text), root.captureScaleX, root.captureScaleY);
+                imageRegions = RegionFunctions.filterImageRegions(logicalRegions, root.windowRegions);
             }
         }
     }
@@ -960,10 +961,11 @@ PanelWindow {
             width: rw,
             height: rh
         } : null;
-        const command = ScreenshotAction.getCommand(rx * root.monitorScale //
-        , ry * root.monitorScale //
-        , rw * root.monitorScale//
-        , rh * root.monitorScale //
+        const captureRect = root.mapToCaptureRect(rx, ry, rw, rh);
+        const command = ScreenshotAction.getCommand(captureRect.x //
+        , captureRect.y //
+        , captureRect.width //
+        , captureRect.height //
         , root.screenshotPath //
         , screenshotAction //
         , screenshotDir //
@@ -987,10 +989,10 @@ PanelWindow {
         if (!isRecording && !isHandoff && (Config.options.regionSelector.enableOverlay ?? true)) {
             GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? ""
             GlobalStates.screenshotOverlayImagePath = root.screenshotPath;
-            GlobalStates.screenshotOverlayRegionX = rx * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionY = ry * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionW = rw * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionH = rh * root.monitorScale;
+            GlobalStates.screenshotOverlayRegionX = captureRect.x;
+            GlobalStates.screenshotOverlayRegionY = captureRect.y;
+            GlobalStates.screenshotOverlayRegionW = captureRect.width;
+            GlobalStates.screenshotOverlayRegionH = captureRect.height;
             GlobalStates.screenshotOverlayOpen = true;
         }
         root.dismiss();
@@ -1537,9 +1539,11 @@ PanelWindow {
                         return;
 
                     // Downscaled screenshot region, shared by both groups.
+                    // Context2D.drawImage(Image, ...) samples native image pixels.
+                    var captureRect = root.mapToCaptureRect(root.editorRegionX, root.editorRegionY, width, height);
                     var smallCtx = smallCanvas.getContext("2d");
                     smallCtx.clearRect(0, 0, smallCanvas.width, smallCanvas.height);
-                    smallCtx.drawImage(editorImage, root.editorRegionX, root.editorRegionY, width, height, 0, 0, smallCanvas.width, smallCanvas.height);
+                    smallCtx.drawImage(editorImage, captureRect.x, captureRect.y, captureRect.width, captureRect.height, 0, 0, smallCanvas.width, smallCanvas.height);
 
                     paintMaskedGroup(pixelateAnns, false);
                 }
@@ -2620,8 +2624,8 @@ PanelWindow {
             id: actionBar
             z: 9999
             menuParent: editorOverlay
-            physW: Math.round(root.editorRegionW * root.captureScale)
-            physH: Math.round(root.editorRegionH * root.captureScale)
+            physW: Math.round(root.editorRegionW * root.captureScaleX)
+            physH: Math.round(root.editorRegionH * root.captureScaleY)
             visible: root.inlineEditorActive && !root.exporting && root.currentTool !== "recrop" && root.editingTextId === null && root.editorRegionW > 0 && root.editorRegionH > 0
             x: Math.max(8, Math.min(root.editorRegionX + root.editorRegionW / 2 - width / 2, root.screen.width - width - 8))
             y: {
