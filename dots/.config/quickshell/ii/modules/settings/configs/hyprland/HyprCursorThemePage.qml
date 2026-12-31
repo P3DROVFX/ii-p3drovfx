@@ -161,10 +161,15 @@ HyprSubPage {
                     colBackground: "transparent"
                     colBackgroundHover: Appearance.colors.colLayer3Hover
                     onClicked: {
+                        const baseDir = String(tile.theme.dir ?? "").replace(/\/+$/, "");
+                        const tName = String(tile.theme.name ?? "");
+                        const fullPath = (baseDir !== "" && tName !== "" && !baseDir.endsWith("/" + tName))
+                            ? `${baseDir}/${tName}`
+                            : baseDir;
                         CursorStore.pendingPublishTheme = {
-                            "dir": String(tile.theme.dir ?? ""),
-                            "name": String(tile.theme.name ?? ""),
-                            "title": String(tile.theme.title ?? tile.theme.name ?? "")
+                            "dir": fullPath,
+                            "name": tName,
+                            "title": String(tile.theme.title ?? tName)
                         };
                         HyprNavigation.open(page, Qt.resolvedUrl("HyprCursorStorePage.qml"));
                     }

@@ -59,11 +59,19 @@ HyprSubPage {
         return rows;
     }
 
+    function themeFullPath(theme: var): string {
+        const dir = String(theme?.dir ?? "").replace(/\/+$/, "");
+        const name = String(theme?.name ?? "");
+        if (dir === "" || name === "") return dir;
+        if (dir.endsWith("/" + name)) return dir;
+        return `${dir}/${name}`;
+    }
+
     function prefillFromTheme(theme: var) {
         if (!theme || !theme.dir) return;
         const name = String(theme.name ?? "");
         const title = String(theme.title ?? name);
-        page.publishPackPath = String(theme.dir);
+        page.publishPackPath = page.themeFullPath(theme);
         page.publishRepoName = name
             .toLowerCase()
             .replace(/[^a-z0-9._\-]+/g, "-")
@@ -425,7 +433,7 @@ HyprSubPage {
 
                     delegate: HyprPill {
                         required property var modelData
-                        readonly property bool picked: page.publishPackPath === String(modelData.dir ?? "")
+                        readonly property bool picked: page.publishPackPath === page.themeFullPath(modelData)
                         prominent: picked
                         materialIcon: picked ? "check" : "arrow_selector_tool"
                         mainText: String(modelData.title ?? modelData.name ?? "")
