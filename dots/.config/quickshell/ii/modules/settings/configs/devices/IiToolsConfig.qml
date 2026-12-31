@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -156,6 +157,11 @@ Item {
                                     : Appearance.colors.colSubtext
                             }
 
+                            HeroBadge {
+                                visible: Config.options.iiToolsApp?.enable ?? true
+                                text: Translation.tr("Open in a window")
+                                onClicked: GlobalStates.openIiToolsApp("")
+                            }
                             HeroBadge {
                                 text: Translation.tr("Android app")
                                 onClicked: Qt.openUrlExternally("https://github.com/P3DROVFX/ii-tools/releases/latest")

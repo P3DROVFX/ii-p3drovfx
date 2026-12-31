@@ -92,12 +92,16 @@ Singleton {
             && (Config.options.fileManagerApp?.enable ?? true);
         const hideTextEditorDesktop = (Config.options.search?.modules?.shellActions ?? true)
             && (Config.options.textEditorApp?.enable ?? true);
+        const hideIiToolsDesktop = (Config.options.search?.modules?.shellActions ?? true)
+            && (Config.options.iiToolsApp?.enable ?? true);
         for (const app of DesktopEntries.applications.values) {
             if (hideMusicDesktop && (app.id === "ii-music" || app.id === "ii-music.desktop"))
                 continue;
             if (hideFileManagerDesktop && (app.id === "ii-filemanager" || app.id === "ii-filemanager.desktop"))
                 continue;
             if (hideTextEditorDesktop && (app.id === "ii-texteditor" || app.id === "ii-texteditor.desktop"))
+                continue;
+            if (hideIiToolsDesktop && (app.id === "ii-iitools" || app.id === "ii-iitools.desktop"))
                 continue;
             if (seen.has(app.id))
                 continue;

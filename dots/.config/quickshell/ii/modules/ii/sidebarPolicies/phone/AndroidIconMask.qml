@@ -100,7 +100,7 @@ Shape {
         return "C" + c1 + " " + c2 + " " + end;
     }
 
-    function _pathFor(name: string, width: real, height: real): string {
+    function pathFor(name: string, width: real, height: real): string {
         const corners = root.shapes[name] ?? root.shapes["circle"];
         const size = Math.min(width, height);
         const half = size / 2;
@@ -125,7 +125,7 @@ Shape {
         fillColor: root.fillColor
 
         PathSvg {
-            path: root._pathFor(root.shapeName, root.width, root.height)
+            path: root.pathFor(root.shapeName, root.width, root.height)
         }
     }
 }

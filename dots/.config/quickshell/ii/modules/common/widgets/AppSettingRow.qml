@@ -20,6 +20,9 @@ Rectangle {
     /// No surface and no side padding: for a setting that sits directly on a pane.
     property bool bare: false
     property bool clickable: navigation
+    /// For rows on something lighter than a page, like a side sheet.
+    property color colSurface: Appearance.colors.colLayer1
+    property color colSurfaceHover: Appearance.colors.colLayer1Hover
     readonly property bool navigationHover: navigation && clickable && enabled && rowHover.hovered
     default property alias control: controlHolder.data
     property alias below: belowHolder.data
@@ -45,7 +48,7 @@ Rectangle {
     bottomRightRadius: row.last ? row._outer : row._inner
     color: row.bare ? "transparent"
         : row.navigationHover ? Appearance.colors.colSecondaryContainer
-        : row.clickable && row.enabled && rowHover.hovered ? Appearance.colors.colLayer1Hover : Appearance.colors.colLayer1
+        : row.clickable && row.enabled && rowHover.hovered ? row.colSurfaceHover : row.colSurface
     opacity: row.enabled ? 1 : 0.45
 
     Behavior on color {

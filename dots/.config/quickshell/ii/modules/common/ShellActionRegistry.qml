@@ -40,6 +40,7 @@ Singleton {
             calculator: ["calculator", "calculadora", "calc", "math", "convert", "units", "conversor"],
             programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes"],
             monitor: ["system monitor", "monitor do sistema", "task manager", "gerenciador de tarefas", "processes", "processos", "cpu", "processor", "processador", "memory", "memória", "ram", "gpu", "npu", "disk", "disco", "network usage", "uso de rede", "battery", "bateria", "resources", "recursos", "hardware", "fastfetch", "neofetch", "services", "serviços", "startup", "inicialização", "htop", "btop"],
+            iitools: ["ii tools", "phone", "celular", "telefone", "android", "smartphone", "mirror phone", "espelhar", "scrcpy", "kde connect", "webcam", "phone apps", "apps do celular", "phone photos", "fotos do celular", "contacts", "contatos"],
             weather: ["weather", "clima", "tempo", "previsao", "previsão", "forecast", "chuva", "rain", "air quality", "qualidade do ar"]
         };
         return base.concat(extras[action.id] ?? []);
@@ -219,6 +220,19 @@ Singleton {
             enabled: () => Config.options.monitorApp?.enable ?? true
         },
         {
+            id: "iitools",
+            name: "ii tools",
+            icon: "phonelink_ring",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-iitools.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-iitools.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-iitools-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-iitools-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-iitools-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.iiToolsApp?.enable ?? true
+        },
+        {
             id: "weather",
             name: "Weather",
             icon: "partly_cloudy_day",
@@ -234,7 +248,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "video", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator", "programs", "monitor"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "video", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator", "programs", "monitor", "iitools"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -320,6 +334,10 @@ Singleton {
         }
         if (actionId === "monitor") {
             GlobalStates.openMonitorApp("");
+            return;
+        }
+        if (actionId === "iitools") {
+            GlobalStates.openIiToolsApp("");
             return;
         }
 

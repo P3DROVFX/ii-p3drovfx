@@ -81,6 +81,8 @@ Scope {
             MonitorHistory.enabled; // One reading a minute for the System Monitor app's 1 h and 24 h charts
         if (Config.options?.iiTools?.enable ?? true)
             IiLinkService.enabled; // ii tools phone link: reads peers.json, runs ii_link only with a paired phone
+        if (Config.options?.iiToolsApp?.enable ?? true)
+            PhoneAppLink.enabled; // The ii tools app's socket; nothing else runs until the app connects
         const timetable = Config.options?.calendar?.timetable;
         const hasCalendarSubscriptions = (timetable?.imports?.enable ?? false) || ((timetable?.subscriptions ?? []).length > 0);
         if (hasCalendarSubscriptions)

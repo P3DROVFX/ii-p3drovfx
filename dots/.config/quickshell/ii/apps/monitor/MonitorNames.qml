@@ -66,13 +66,13 @@ Singleton {
         return entry || root._known[name] ? root._themed([entry?.icon, name]) : "";
     }
     // The shell and its apps are all one program, `qs`; what they were started with tells them apart.
-    readonly property var _apps: ({ "calculator": "calculate", "calendar": "calendar_month", "camera": "photo_camera", "clock": "schedule", "email": "mail", "filemanager": "folder", "gallery": "photo_library", "monitor": "monitoring", "music": "music_note", "notes": "sticky_note_2", "programs": "apps", "settings": "settings", "texteditor": "edit_note", "vitals": "cardiology", "weather": "partly_cloudy_day" })
-    readonly property var _drawn: ["calculator", "calendar", "camera", "clock", "email", "filemanager", "gallery", "monitor", "music", "notes", "programs", "texteditor", "weather"]
+    readonly property var _apps: ({ "calculator": "calculate", "calendar": "calendar_month", "camera": "photo_camera", "clock": "schedule", "email": "mail", "filemanager": "folder", "gallery": "photo_library", "iitools": "phonelink_ring", "monitor": "monitoring", "music": "music_note", "notes": "sticky_note_2", "programs": "apps", "settings": "settings", "texteditor": "edit_note", "vitals": "cardiology", "weather": "partly_cloudy_day" })
+    readonly property var _drawn: ["calculator", "calendar", "camera", "clock", "email", "filemanager", "gallery", "iitools", "monitor", "music", "notes", "programs", "texteditor", "weather"]
     function _quickshell(cmd: string): var {
         const file = cmd.match(/([^\/\s]+)\/([^\/\s]+)\.qml(?:\s|$)/), shape = s => Shapes.SHAPES[Shapes.CYCLE[root._hash(s) % Shapes.CYCLE.length]];
         const id = file && file[2] !== "shell" ? file[2].replace(/-picker$/, "") : "";
         if (id && (id in root._apps || file[1] === "apps"))
-            return { name: "ii " + (id === "filemanager" ? "Files" : id === "texteditor" ? "Text Editor" : id === "monitor" ? "System Monitor" : id[0].toUpperCase() + id.slice(1)), icon: root._apps[id] ?? "widgets", image: root._drawn.includes(id) ? `file://${Directories.assetsPath}/icons/ii-${id}.svg` : "", shape: shape(id), entry: null };
+            return { name: "ii " + (id === "filemanager" ? "Files" : id === "texteditor" ? "Text Editor" : id === "monitor" ? "System Monitor" : id === "iitools" ? "tools" : id[0].toUpperCase() + id.slice(1)), icon: root._apps[id] ?? "widgets", image: root._drawn.includes(id) ? `file://${Directories.assetsPath}/icons/ii-${id}.svg` : "", shape: shape(id), entry: null };
         const config = (cmd.match(/\s(?:-c|--config)[ =](\S+)/)?.[1] ?? (file?.[2] === "shell" ? file[1] : cmd.match(/\s(?:-p|--path)[ =]\S*?([^\/\s]+)\/?(?:\s|$)/)?.[1] ?? ""));
         if (config === "ii" || config === "")
             return { name: "ii Shell", icon: "widgets", image: `file://${Directories.assetsPath}/icons/ii-p3drovfx.png`, shape: shape("shell"), entry: null };

@@ -60,6 +60,20 @@ Singleton {
     property rect touchRect: Qt.rect(0, 0, 0, 0)
     property string layerNamespace: ""
     property string screenName: ""
+    /** The ii tools app holding the mirror instead of the sidebar, or null:
+     *  { pid, rect, settled, radius }, the rectangle in its window's own
+     *  coordinates. A window of its own cannot cut a hole in its input region
+     *  for the scrcpy window beneath, so there the real window sits on top of
+     *  the picture's place, moving with the app. The sidebar, while it asks
+     *  for the mirror, comes first. */
+    property var host: null
+    readonly property bool hosted: !root.wanted && root.host !== null
+    readonly property bool _needed: root.wanted || root.hosted
+    readonly property bool _settled: root.hosted ? root.host.settled === true : root.touchWanted
+    readonly property rect _rect: root.hosted ? root.host.rect : root.touchRect
+    readonly property int _radius: root.hosted ? root.host.radius : root.cornerRadius
+    onHostedChanged: root._placedAttached = false
+
     /** Matched to the frame's corner radius. The window sits exactly under the
      *  frame, so square corners would poke past the rounded picture and smear
      *  through the panel's blur; rounding it is what lets the frame do without
@@ -135,11 +149,11 @@ Singleton {
         id: stopGrace
         interval: Math.max(1000, root.keepWarmMs)
         repeat: false
-        onTriggered: if (!root.wanted) root._stopNow()
+        onTriggered: if (!root._needed) root._stopNow()
     }
 
-    onWantedChanged: {
-        if (root.wanted) {
+    on_NeededChanged: {
+        if (root._needed) {
             stopGrace.stop();
             root._start();
         } else {
@@ -172,9 +186,9 @@ Singleton {
         interval: 220
         repeat: false
         onTriggered: {
-            if (!root.wanted || root.running || root.launching)
+            if (!root._needed || root.running || root.launching)
                 return;
-            if (root.touchRect.height <= 0)
+            if (root._rect.height <= 0)
                 return;
             root._launchNow();
         }
@@ -201,7 +215,7 @@ Singleton {
         id: startFallback
         interval: 600
         repeat: false
-        onTriggered: if (root.wanted && !root.running && !root.launching) root._launchNow()
+        onTriggered: if (root._needed && !root.running && !root.launching) root._launchNow()
     }
 
     // The manager outlives a config reload with this session still running,
@@ -214,7 +228,7 @@ Singleton {
         repeat: true
         // Also while the session is only being kept warm: the manager drops
         // anything that stops asking for itself, page or no page.
-        running: root.running && (root.wanted || stopGrace.running)
+        running: root.running && (root._needed || stopGrace.running)
         triggeredOnStart: true
         onTriggered: PhoneScrcpyService.keepEmbedAlive()
     }
@@ -237,7 +251,7 @@ Singleton {
     function _streamSize(): int {
         // scrcpy caps the longer side, which is the height for a phone held
         // upright and the width once it is turned over.
-        const side = Math.round(Math.max(root.touchRect.width, root.touchRect.height));
+        const side = Math.round(Math.max(root._rect.width, root._rect.height));
         if (side <= 0)
             return 1024;
         return Math.max(480, Math.min(1440, Math.round(side * root._screenScale())));
@@ -268,15 +282,15 @@ Singleton {
         placementDebounce.restart();
     }
 
-    onTouchRectChanged: {
+    on_RectChanged: {
         root._schedulePlacement();
         // Every change pushes the launch back, so it lands on the size the
         // frame settles at rather than on one it passes through.
-        if (root.wanted && !root.running && !root.launching)
+        if (root._needed && !root.running && !root.launching)
             launchDebounce.restart();
     }
-    onTouchWantedChanged: root._schedulePlacement()
-    onCornerRadiusChanged: {
+    on_SettledChanged: root._schedulePlacement()
+    on_RadiusChanged: {
         root._placedAttached = false;
         root._schedulePlacement();
     }
@@ -285,7 +299,7 @@ Singleton {
             pointerFix.pass = 0;
             pointerFix.restart();
             root._schedulePlacement();
-            if (!root.wanted)
+            if (!root._needed)
                 strayCheck.restart();
         } else {
             root.attached = false;
@@ -304,7 +318,7 @@ Singleton {
         interval: 1500
         repeat: false
         onTriggered: {
-            if (root.wanted || root.running || root.launching || !root.toplevel)
+            if (root._needed || root.running || root.launching || !root.toplevel)
                 return;
             // Told to the manager for its bookkeeping, and asked of the window
             // itself in case this engine inherited neither.
@@ -321,12 +335,12 @@ Singleton {
         if (!root.toplevel)
             return;
 
-        if (!root.touchWanted || !root.wanted) {
+        if (!root._settled || !root._needed) {
             root._park();
             return;
         }
 
-        const r = root.touchRect;
+        const r = root._rect;
         const rw = Math.round(r.width);
         const rh = Math.round(r.height);
         const rx = Math.round(r.x);
@@ -343,12 +357,11 @@ Singleton {
         // the size has to land before the position, or the move would correct
         // a rectangle that is about to shift again.
         const ops = root._luaFindWindow()
-            + root._luaFindPanel()
-            + root._luaAttachToPanelScreen()
+            + (root.hosted ? root._luaFindHost() : root._luaFindPanel() + root._luaAttachToPanelScreen())
             + `hl.dispatch(hl.dsp.window.resize({window=w,x=${rw},y=${rh},exact=true})) `
             + `hl.dispatch(hl.dsp.window.move({window=w,x=lx+${rx},y=ly+${ry},exact=true})) `
-            + `if not w.pinned then hl.dispatch(hl.dsp.window.pin({window=w})) end `
-            + `hl.dispatch(hl.dsp.window.set_prop({window=w,rounding=${Math.max(0, root.cornerRadius)}})) `;
+            + (root.hosted ? `hl.dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"})) ` : `if not w.pinned then hl.dispatch(hl.dsp.window.pin({window=w})) end `)
+            + `hl.dispatch(hl.dsp.window.set_prop({window=w,rounding=${Math.max(0, root._radius)}})) `;
         Hyprland.dispatch(root._luaWrap(ops));
 
         root._placedRect = Qt.rect(rx, ry, rw, rh);
@@ -407,12 +420,35 @@ Singleton {
             + `if not lx then return hl.dsp.no_op() end `;
     }
 
+    /** The app's window, by its process: where it is, and on its workspace. The
+     *  mirror is not pinned there, so it stays behind with the app when the
+     *  workspace changes. */
+    function _luaFindHost(): string {
+        return `local a for _,v in ipairs(hl.get_windows()) do if v.pid==${root.host.pid} or (not a and v.title=="ii tools") then a=v end end `
+            + `if not a then return hl.dsp.no_op() end local lx,ly=a.at.x,a.at.y `
+            + `if w.pinned then hl.dispatch(hl.dsp.window.pin({window=w})) end `
+            + `if a.workspace and (not w.workspace or w.workspace.id~=a.workspace.id) then `
+            + `hl.dispatch(hl.dsp.window.move({window=w,workspace=a.workspace,follow=false})) end `;
+    }
+
     /** Pinned windows belong to one monitor, so the window has to reach the
      *  panel's monitor before it is pinned to it. */
     function _luaAttachToPanelScreen(): string {
         return `local ws=mon and mon.active_workspace or hl.get_active_workspace() `
             + `if ws and (not w.workspace or w.workspace.id~=ws.id) then `
             + `hl.dispatch(hl.dsp.window.move({window=w,workspace=ws,follow=false})) end `;
+    }
+
+    // Hyprland says nothing while a window is dragged or resized, so while the mirror sits on
+    // the app its place is compared there twice a second, and moved only when it is off.
+    Timer {
+        interval: 500
+        repeat: true
+        running: root.attached && root.hosted
+        onTriggered: Hyprland.dispatch(root._luaWrap(root._luaFindWindow() + root._luaFindHost()
+            + `local x,y=lx+${root._placedRect.x},ly+${root._placedRect.y} `
+            + `if w.at and (math.abs(w.at.x-x)>1 or math.abs(w.at.y-y)>1) then `
+            + `hl.dispatch(hl.dsp.window.move({window=w,x=x,y=y,exact=true})) end `))
     }
 
     // A pinned window follows the workspace, but it lands wherever it was left
@@ -431,6 +467,16 @@ Singleton {
             case "monitorremoved":
                 root._placedAttached = false;
                 root._schedulePlacement();
+                break;
+            // Under an app the window has to follow it, and stay above it.
+            case "activewindowv2":
+            case "movewindowv2":
+            case "changefloatingmode":
+            case "fullscreen":
+                if (root.hosted) {
+                    root._placedAttached = false;
+                    root._schedulePlacement();
+                }
             }
         }
     }

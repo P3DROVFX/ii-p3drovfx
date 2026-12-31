@@ -71,6 +71,8 @@ HyprSubPage {
           "globals": ["programsAppToggle", "programsAppOpen"], "about": "Shell: Toggle Programs" },
         { "key": "H", "icon": "monitoring", "name": Translation.tr("System Monitor"),
           "globals": ["monitorAppToggle", "monitorAppOpen"], "about": "Shell: Toggle System Monitor" },
+        { "key": "J", "icon": "phonelink_ring", "name": "ii tools",
+          "globals": ["iiToolsAppToggle", "iiToolsAppOpen"], "about": "Shell: Toggle ii tools" },
         { "key": "W", "icon": "partly_cloudy_day", "name": Translation.tr("Weather"),
           "globals": ["weatherAppToggle", "weatherAppOpen"], "about": "Shell: Toggle Weather" },
         { "key": "T", "icon": "alarm", "name": Translation.tr("Clock"),

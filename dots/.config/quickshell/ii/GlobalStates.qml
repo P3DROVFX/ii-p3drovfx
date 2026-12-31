@@ -569,6 +569,25 @@ Singleton {
         ]);
     }
 
+    /// Standalone ii tools (apps/iitools.qml): the phone in a window of its own. Runs in its own
+    /// qs -p process; what it shows comes from this shell through PhoneAppLink. `page` is home,
+    /// screen, camera, gallery, people or settings.
+    function openIiToolsApp(page = ""): void {
+        if (!(Config.options?.iiToolsApp?.enable ?? true))
+            return;
+        const floating = Config.options?.iiToolsApp?.openFloating ?? true;
+        Quickshell.execDetached([Quickshell.shellPath("scripts/iitools/launch.sh"), floating ? "--floating" : "--tiling", String(page ?? "")]);
+    }
+
+    function closeIiToolsApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/iitools.qml"), "ipc", "call", "iitools", "quit"]);
+    }
+
+    function toggleIiToolsApp(): void {
+        if (Config.options?.iiToolsApp?.enable ?? true)
+            Quickshell.execDetached([Quickshell.shellPath("scripts/iitools/launch.sh"), "--toggle"]);
+    }
+
     /// Standalone ii Weather app (apps/weather.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS.
     property bool weatherAppOpen: false
@@ -3225,6 +3244,42 @@ Singleton {
         name: "monitorAppToggle"
         description: "Toggles the standalone ii System Monitor app"
         onPressed: root.toggleMonitorApp()
+    }
+
+    IpcHandler {
+        target: "iiToolsApp"
+
+        function open(): void {
+            root.openIiToolsApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openIiToolsApp(page);
+        }
+
+        function close(): void {
+            root.closeIiToolsApp();
+        }
+
+        function quit(): void {
+            root.closeIiToolsApp();
+        }
+
+        function toggle(): void {
+            root.toggleIiToolsApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "iiToolsAppOpen"
+        description: "Opens the standalone ii tools app"
+        onPressed: root.openIiToolsApp("")
+    }
+
+    GlobalShortcut {
+        name: "iiToolsAppToggle"
+        description: "Toggles the standalone ii tools app"
+        onPressed: root.toggleIiToolsApp()
     }
 
     IpcHandler {

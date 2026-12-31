@@ -245,6 +245,11 @@ Singleton {
         root._shellIpc(p ? ["monitorApp", "openPage", p] : ["monitorApp", "open"]);
     }
 
+    function openIiToolsApp(page = ""): void {
+        const p = String(page ?? "");
+        root._shellIpc(p ? ["iiToolsApp", "openPage", p] : ["iiToolsApp", "open"]);
+    }
+
     function openWeatherApp(page = ""): void {
         const p = String(page ?? "");
         root._shellIpc(p ? ["weatherApp", "openPage", p] : ["weatherApp", "open"]);
