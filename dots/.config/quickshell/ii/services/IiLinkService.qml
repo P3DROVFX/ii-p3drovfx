@@ -711,6 +711,9 @@ Singleton {
     /// [{ iface, mac, broadcast, wifi }] from the helper: what a phone needs to wake this PC.
     property var wakeTargets: []
     property bool discovery: false
+    /// The running helper takes files over UDP. An update can replace this file before its
+    /// binary, and a phone told so by the shell alone would open a lane the old one refuses.
+    property bool laneUdp: false
     /// "" or what last went wrong (a port in use, a broken state dir).
     property string lastError: ""
 
@@ -791,6 +794,7 @@ Singleton {
         .concat(root.usageEnabled ? ["usage"] : [])
         .concat(root.vitalsEnabled ? ["vitals"] : [])
         .concat(["mirrorRadio", "quiet", "have", "fileLane"])
+        .concat(root.laneUdp ? ["fileLaneUdp"] : [])
 
     /// True while at least one wireless scrcpy session is active on the shell.
     property bool mirrorActive: false
@@ -5888,7 +5892,7 @@ Singleton {
     readonly property var _webExcludedCaps: [
         "calls", "notifs", "notifFilter", "phoneData", "dnd", "media", "files", "gallery",
         "usage", "vitals", "wallSave", "pcLink", "wakeRelay", "shots", "mirrorRadio",
-        "unlockBio", "screenUdp", "fileLane"
+        "unlockBio", "screenUdp", "fileLane", "fileLaneUdp"
     ]
     readonly property var _webAllowedTypes: ["cmd", "ping", "sub", "unsub", "get", "present", "draw", "screen", "camera", "mic", "caps"]
     readonly property var _webAllowedCmds: [
@@ -6349,6 +6353,7 @@ Singleton {
             root.wakeTargets = ev.wake ?? [];
             root.send({ op: "config", media: root.mediaEnabled, touchpad: root.touchpadEnabled, present: root.presentEnabled, pcLink: root.pcLinkEnabled });
             root.discovery = ev.discovery === true;
+            root.laneUdp = ev.laneUdp === true;
             if (root.pairingRequested && !root.pairing)
                 root.send({ op: "pair" });
             IiWebService.onHelperReady();

@@ -14,10 +14,16 @@
 //! byte back from us once it is on disk (0 landed, 1 failed): the phone closes only then.
 //! Closing right after its last write, with our TLS session ticket still unread, made its
 //! kernel answer with a reset, and a reset throws away what we had not read yet.
+//!
+//! [`MAGIC_UDP`] opens the same lane for a file that comes beside it in datagrams
+//! (lane_udp.rs); TCP then only carries what UDP could not.
 
 use std::fs::{self, File};
 use std::io::Read;
+use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ring::rand::{SecureRandom, SystemRandom};
@@ -30,9 +36,12 @@ use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::files;
+use crate::lane_udp;
 use crate::{emit, State};
 
 pub const MAGIC: &[u8; 4] = b"IIL1";
+/// The same first byte: the caller peeks only that one.
+const MAGIC_UDP: &[u8; 4] = b"IIU1";
 const TOKEN: usize = 32;
 /// Large videos are what the lane is for; the phone checks its own free space.
 pub const MAX_SIZE: u64 = 16 << 30;
@@ -43,6 +52,8 @@ const HANDSHAKE: Duration = Duration::from_secs(10);
 /// No byte for this long: the phone walked out of the Wi-Fi.
 const STALL: Duration = Duration::from_secs(20);
 const BLOCK: usize = 1 << 20;
+/// How often a file on its way in datagrams is looked at for its progress.
+const LOOK: Duration = Duration::from_millis(150);
 /// Blocks read ahead of the socket: the disk never waits for the network or the other way.
 const AHEAD: usize = 4;
 
@@ -132,11 +143,16 @@ pub async fn serve(stream: TcpStream, acceptor: TlsAcceptor, state: State) {
 
 async fn serve_with(mut stream: TcpStream, acceptor: TlsAcceptor, claim: impl FnOnce(&[u8; TOKEN]) -> Option<Job>) {
     let mut magic = [0u8; 4];
-    if !matches!(timeout(HANDSHAKE, stream.read_exact(&mut magic)).await, Ok(Ok(_))) || &magic != MAGIC {
+    if !matches!(timeout(HANDSHAKE, stream.read_exact(&mut magic)).await, Ok(Ok(_))) || !matches!(&magic, MAGIC | MAGIC_UDP) {
         return;
     }
-    // Bulk data: Nagle's coalescing is what we want here.
-    let _ = stream.set_nodelay(false);
+    let udp = match stream.peer_addr() {
+        Ok(phone) if &magic == MAGIC_UDP => Some(phone.ip()),
+        _ => None,
+    };
+    // Bulk data: Nagle's coalescing is what we want here. Beside datagrams the lane only has
+    // small messages both ways, which it would hold back.
+    let _ = stream.set_nodelay(udp.is_some());
     let Ok(Ok(mut tls)) = timeout(HANDSHAKE, acceptor.accept(stream)).await else { return };
     let mut token = [0u8; TOKEN];
     if !matches!(timeout(HANDSHAKE, tls.read_exact(&mut token)).await, Ok(Ok(_))) {
@@ -144,26 +160,34 @@ async fn serve_with(mut stream: TcpStream, acceptor: TlsAcceptor, claim: impl Fn
     }
     let Some(job) = claim(&token) else { return };
     match job {
-        Job::Up { dev, inc, tx } => receive(tls, dev, inc, tx).await,
+        Job::Up { dev, inc, tx } => receive(tls, dev, inc, tx, udp).await,
         Job::Down { dev, id, path, size, delete, .. } => send(tls, dev, id, path, size, delete).await,
     }
 }
 
-async fn receive<S: AsyncRead + AsyncWrite + Unpin>(mut tls: S, dev: String, mut inc: files::Incoming, tx: mpsc::UnboundedSender<Message>) {
+/// [udp] is the phone's address when the file comes in datagrams.
+async fn receive<S: AsyncRead + AsyncWrite + Unpin>(
+    mut tls: S,
+    dev: String,
+    mut inc: files::Incoming,
+    tx: mpsc::UnboundedSender<Message>,
+    udp: Option<IpAddr>,
+) {
     let mut buf = vec![0u8; BLOCK];
+    let mut step = match udp {
+        Some(phone) => datagrams(&mut tls, phone, &mut inc, &dev).await,
+        None => Some(files::Step::More),
+    };
     loop {
-        let n = match timeout(STALL, tls.read(&mut buf)).await {
-            Ok(Ok(n)) if n > 0 => n,
-            _ => {
-                inc.discard();
-                if let Some(ev) = inc.aborted(&dev) {
-                    emit(ev);
-                }
-                let _ = tx.send(Message::text(json!({"t": "err", "id": inc.id, "code": "write"}).to_string()));
-                return;
+        let Some(now) = step else {
+            inc.discard();
+            if let Some(ev) = inc.aborted(&dev) {
+                emit(ev);
             }
+            let _ = tx.send(Message::text(json!({"t": "err", "id": inc.id, "code": "write"}).to_string()));
+            return;
         };
-        match inc.write(&buf[..n], &dev) {
+        match now {
             files::Step::More => {}
             files::Step::Progress(ev) => emit(ev),
             files::Step::Done(done) => {
@@ -191,7 +215,87 @@ async fn receive<S: AsyncRead + AsyncWrite + Unpin>(mut tls: S, dev: String, mut
                 return;
             }
         }
+        step = match timeout(STALL, tls.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => Some(inc.write(&buf[..n], &dev)),
+            _ => None,
+        };
     }
+}
+
+/// Stops the datagrams' thread when its lane ends first.
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// `IIU1`: the phone's UDP port, ours and the keys, then the file in datagrams. If the phone
+/// gives up on UDP it says from which byte the rest follows on the lane, where the caller
+/// reads on. None when the lane broke.
+async fn datagrams<S: AsyncRead + AsyncWrite + Unpin>(tls: &mut S, phone: IpAddr, inc: &mut files::Incoming, dev: &str) -> Option<files::Step> {
+    let mut port = [0u8; 2];
+    timeout(STALL, tls.read_exact(&mut port)).await.ok()?.ok()?;
+    let lane = lane_udp::Lane::open(phone, u16::from_be_bytes(port)).and_then(|lane| Ok((lane.offer()?, lane, inc.handle()?)));
+    // Port 0: no UDP here, the phone sends everything on the lane.
+    let offer = lane.as_ref().map_or([0; lane_udp::OFFER_LEN], |l| l.0);
+    tls.write_all(&offer).await.ok()?;
+    tls.flush().await.ok()?;
+
+    let mut resume = [0u8; 8];
+    let mut resumed = 0;
+    let mut written = 0;
+    if let Ok((_, lane, file)) = lane {
+        let watched = inc.handle().ok()?;
+        let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+        let receiving = lane.receive(file, inc.size(), stop.0.clone());
+        tokio::pin!(receiving);
+        let mut look = tokio::time::interval(LOOK);
+        let landed = loop {
+            tokio::select! {
+                landed = &mut receiving => break landed.ok()?,
+                _ = look.tick() => {
+                    // Short of the last byte: the file is whole when its thread says so.
+                    let there = watched.metadata().map_or(0, |m| m.len()).min(inc.size() - 1);
+                    if let files::Step::Progress(ev) = inc.wrote(there - written, dev) {
+                        emit(ev);
+                    }
+                    written = there;
+                }
+                read = tls.read(&mut resume[resumed..]), if resumed < resume.len() => match read {
+                    Ok(n) if n > 0 => {
+                        resumed += n;
+                        if resumed == resume.len() {
+                            stop.0.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    // The phone closed: nothing more will come either way.
+                    _ => return None,
+                },
+            }
+        };
+        // Its handle goes, and ours shares the position it stopped at.
+        drop(landed.file);
+        let step = inc.wrote(landed.written - written, dev);
+        written = landed.written;
+        if written == inc.size() {
+            return Some(step);
+        }
+    }
+
+    timeout(STALL, tls.read_exact(&mut resume[resumed..])).await.ok()?.ok()?;
+    // The phone resumes from the last answer it heard, so some of it is here already.
+    let mut known = written.checked_sub(u64::from_be_bytes(resume))?;
+    let mut skipped = vec![0u8; 64 << 10];
+    while known > 0 {
+        let len = skipped.len().min(known as usize);
+        match timeout(STALL, tls.read(&mut skipped[..len])).await {
+            Ok(Ok(n)) if n > 0 => known -= n as u64,
+            _ => return None,
+        }
+    }
+    Some(files::Step::More)
 }
 
 /// The phone's go-ahead to close (its outcome comes over the link, as `ok`/`err`).
@@ -288,8 +392,12 @@ mod tests {
 
     /// What the phone does: the magic, TLS, the token.
     async fn dial(port: u16, token: [u8; TOKEN]) -> tokio_rustls::client::TlsStream<TcpStream> {
+        dial_with(port, token, MAGIC).await
+    }
+
+    async fn dial_with(port: u16, token: [u8; TOKEN], magic: &[u8; 4]) -> tokio_rustls::client::TlsStream<TcpStream> {
         let mut tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        tcp.write_all(MAGIC).await.unwrap();
+        tcp.write_all(magic).await.unwrap();
         let cfg = rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(Arc::new(AnyCert)).with_no_client_auth();
         let mut tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(ServerName::try_from("ii").unwrap(), tcp).await.unwrap();
         tls.write_all(&token).await.unwrap();
@@ -367,6 +475,90 @@ mod tests {
         let _ = phone.read_to_end(&mut got).await;
         server.await.unwrap();
         assert!(got.is_empty());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+    /// `IIU1`: a file whole in datagrams, then one whose datagrams stop half way and whose rest
+    /// comes on the lane, from a point before what is already here.
+    #[tokio::test(flavor = "current_thread")]
+    async fn datagrams_land_and_the_lane_finishes_what_they_could_not() {
+        let base = std::env::temp_dir().join(format!("ii_lane_udp_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let acceptor = acceptor();
+        let token = [7u8; TOKEN];
+        let chunk = 1200;
+        let payload = data(chunk * 700 + 77);
+        let total = 701;
+
+        for (id, sent) in [(1u64, total), (2, 600)] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let header = json!({"id": id, "name": "big.mp4", "size": payload.len(), "purpose": "share"});
+            let inc = files::start(&base, "dev", &header, MAX_SIZE).unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let server = {
+                let acceptor = acceptor.clone();
+                let mut job = Some(Job::Up { dev: "dev".into(), inc, tx });
+                tokio::spawn(async move {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    serve_with(stream, acceptor, |t| if *t == token { job.take() } else { None }).await;
+                })
+            };
+            let mut tls = dial_with(port, token, MAGIC_UDP).await;
+            let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            tls.write_all(&socket.local_addr().unwrap().port().to_be_bytes()).await.unwrap();
+            tls.flush().await.unwrap();
+            let mut offer = [0u8; lane_udp::OFFER_LEN];
+            tls.read_exact(&mut offer).await.unwrap();
+
+            let bytes = payload.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut phone = lane_udp::testing::Phone::new(socket, &offer);
+                let mut whole = 0;
+                while whole < sent {
+                    for index in whole..sent.min(whole + 32) {
+                        let packet = phone.data(&bytes, chunk, index);
+                        phone.socket.send(&packet).unwrap();
+                    }
+                    whole = phone.answer().map_or(whole, |a| whole.max(a.1));
+                }
+            })
+            .await
+            .unwrap();
+            if sent < total {
+                let from = chunk * 500;
+                tls.write_all(&(from as u64).to_be_bytes()).await.unwrap();
+                tls.write_all(&payload[from..]).await.unwrap();
+                tls.flush().await.unwrap();
+            }
+            let mut landed = [9u8; 1];
+            tls.read_exact(&mut landed).await.unwrap();
+            assert_eq!(landed, [0]);
+            server.await.unwrap();
+            assert!(fs::read(base.join(format!("incoming/dev-{id}-big.mp4"))).unwrap() == payload);
+            assert!(rx.try_recv().is_err(), "the shell answers for a shared file, not the lane");
+        }
+
+        // A phone that goes away leaves nothing behind.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let inc = files::start(&base, "dev", &json!({"id": 3, "name": "a", "size": 9999, "purpose": "share"}), MAX_SIZE).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut job = Some(Job::Up { dev: "dev".into(), inc, tx });
+        let phone = async {
+            let mut tls = dial_with(port, token, MAGIC_UDP).await;
+            tls.write_all(&[0, 9]).await.unwrap();
+            tls.flush().await.unwrap();
+            tls.read_exact(&mut [0u8; lane_udp::OFFER_LEN]).await.unwrap();
+        };
+        let pc = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            serve_with(stream, acceptor, |_| job.take()).await;
+        };
+        tokio::join!(phone, pc);
+        assert!(rx.try_recv().unwrap().to_text().unwrap().contains("write"));
+        assert!(!base.join("incoming/dev-3.part").exists());
 
         let _ = fs::remove_dir_all(&base);
     }

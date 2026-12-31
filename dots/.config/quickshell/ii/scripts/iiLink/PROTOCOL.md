@@ -758,6 +758,43 @@ instead of the WebSocket, at the network's speed and up to 16 GiB (lane.rs, File
   WebSocket (up to 64 MiB), else `fileSendFailed`. The phone answers `ok`/`err` as before,
   `too_large` too when its storage cannot hold the file.
 
+### Fast lane over UDP
+
+TCP takes every lost packet for a full network and slows down. To a PC with the cap
+`fileLaneUdp` the phone sends the file as UDP datagrams beside the lane instead (UdpLane.kt,
+lane_udp.rs), at the rate the PC confirms, and sends again only what is missing. Phone → PC
+only; over USB the lane stays TCP, as `adb reverse` carries nothing else. The header, the
+token and the `ok`/`err` are those of the fast lane. The helper says it can (`laneUdp` in
+`ready`) and the shell turns that into the cap.
+
+The lane opens with `IIU1` instead of `IIL1`, then TLS and the token as above. Then:
+
+1. Phone → PC: `u16`, the phone's UDP port.
+2. PC → phone: `u16`, a port of the PC's for this file, then 16 bytes of key for the data and
+   16 for the answers. Port 0: no UDP here, step 4 from byte 0.
+3. The file goes over UDP while the lane stays open.
+4. Only if UDP stops, phone → PC: `u64`, the position it goes on from, then the rest of the
+   file on the lane. The position is never past what the PC has in order; what it already has
+   is skipped.
+5. PC → phone: one byte, `0` landed or `1` failed.
+
+The phone gives up on UDP when no datagram is answered in 700 ms, or nothing is confirmed for
+2 s. Until it hears the phone, the PC sends it empty answers, which opens the PC's firewall for
+the way back without a rule of its own.
+
+Numbers are big-endian. A datagram is `[u8 0xA8][u8 type][u64 number]`, the AEAD's associated
+data, then the content sealed with AES-128-GCM and its tag. The nonce is four zero bytes and the
+number, never used twice under one key: what is sent again takes a new number.
+
+| Type | Way | Content |
+| --- | --- | --- |
+| 1 data | phone → PC | `[u32 chunk][u16 chunk size]`, then the bytes. Chunk `n` starts at `n × size`. |
+| 2 probe | phone → PC | Zeros up to the size being tried: 1472 bytes (1452 on IPv6, or a VPN's MTU), then 1200. |
+| 3 answer | PC → phone | `[u16 largest probe][u32 chunks in order from the start][u32 first chunk without room yet, 0 before any][u32 µs since the last datagram][u64 one past the highest number][u64 base]`, then one bit per number from the base, high bit first. Every number before the base arrived, or is older than the last 8192. |
+
+An answer goes every 2 ms while data comes and every 50 ms otherwise. A lost one does not
+matter: the next says all it did.
+
 | `purpose` | Needs | The shell |
 | --- | --- | --- |
 | `share` | `iiTools.share.enable` | moves it to `~/Downloads` under its own name (`name (1).ext` when taken, mode 0644), then `target` `downloads` says so in a notification (Open / Show in folder), `shelf` adds it to the FileShelf, `ai` (images only) attaches it to the AI chat and opens it. |
@@ -842,7 +879,7 @@ events `pcPeers {list:[{fp,name,hosts,pairedAt,lastSeen}]}`, `pcConnected {pc,na
 
 | Helper → shell | |
 | --- | --- |
-| `{"ev":"ready","port","fp","name","addrs":[…],"wake":[{iface,mac,broadcast,wifi}],"discovery":bool}` | Listening. `wake`: the LAN adapters, wired first. |
+| `{"ev":"ready","port","fp","name","addrs":[…],"wake":[{iface,mac,broadcast,wifi}],"discovery":bool,"laneUdp":true}` | Listening. `wake`: the LAN adapters, wired first. `laneUdp`: this helper takes files over UDP, so the shell adds `fileLaneUdp` to its caps. |
 | `{"ev":"peers","list":[{id,name,model,pairedAt,lastSeen}]}` | At start and on every change. |
 | `{"ev":"pairing","url","qr":["0101…",…],"expires":ms}` | A pairing window opened. |
 | `{"ev":"paired","dev":{id,name,model}}` | Sent after `peers`, before `pairingEnd`. |

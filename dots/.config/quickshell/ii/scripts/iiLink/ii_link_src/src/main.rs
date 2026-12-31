@@ -16,6 +16,7 @@ mod gallery;
 mod icons;
 mod input;
 mod lane;
+mod lane_udp;
 mod mdns;
 mod mpris;
 mod pclink;
@@ -1238,7 +1239,7 @@ async fn main() {
         web: web::WebState::default(),
     }));
 
-    emit(json!({"ev": "ready", "port": port, "fp": fingerprint, "name": name, "addrs": addresses(), "wake": wake_targets(), "discovery": udp.is_some()}));
+    emit(json!({"ev": "ready", "port": port, "fp": fingerprint, "name": name, "addrs": addresses(), "wake": wake_targets(), "discovery": udp.is_some(), "laneUdp": true}));
     emit(peers_event(&state.lock().unwrap().peers));
     emit(pclink::peers_event(&state.lock().unwrap().pcs));
     emit(web::peers_event(&state.lock().unwrap().web_peers));
