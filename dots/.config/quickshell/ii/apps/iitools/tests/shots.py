@@ -10,6 +10,7 @@ Needs kwin_wayland or sway. The software renderer would drop the shader based pa
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -24,8 +25,11 @@ from fixture import build
 
 HERE = Path(__file__).resolve().parent
 APPS = HERE.parents[1]
-sys.path.insert(0, str(APPS / "monitor/tests"))
-from shots import KEYS  # noqa: E402  (the short names of the design, as palette keys)
+# The short names of the design, as palette keys: the monitor's tests know them.
+spec = importlib.util.spec_from_file_location("monitor_shots", APPS / "monitor/tests/shots.py")
+monitor_shots = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(monitor_shots)
+KEYS = monitor_shots.KEYS
 
 # The prototype's purple scheme, so a picture can be laid beside a frame of it.
 LIGHT = "bg:#f8f3fe;l1:#f3ebfc;l2:#ece1fa;hi:#e8dcf6;hst:#e2d5f1;tx:#191221;sub:#655a72;ol:#c6b3db;p:#5404ae;onp:#ffffff;pc:#6600db;onpc:#ffffff;sc:#dfc5fc;onsc:#240b41;t:#a00d57;ont:#ffffff;tc:#fbbbdb;ontc:#440424;er:#ba1a1a;erc:#ffdad6"

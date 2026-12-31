@@ -540,7 +540,6 @@ Scope {
         },
         "link.cancel": () => IiLinkService.cancelPairing(),
         "link.unpair": id => IiLinkService.unpair(String(id)),
-        "link.restart": () => IiLinkService.restart(),
         "link.fetchHelper": () => IiLinkService.helperBuild.fetch(),
         "link.buildHelper": () => IiLinkService.helperBuild.build(),
         "pc.code": on => on ? IiLinkService.openPcCode() : IiLinkService.closePcCode(),
@@ -552,10 +551,6 @@ Scope {
         },
         "pc.wake": id => IiLinkService.wakePc(String(id)),
         "pc.unpair": id => IiLinkService.unpairPc(String(id)),
-        "web.pair": () => IiWebService.startPairing(),
-        "web.cancel": () => IiWebService.cancelPairing(),
-        "web.revoke": id => IiWebService.revoke(String(id)),
-        "web.retry": () => IiWebService.retry(),
 
         "settings.open": where => GlobalStates.openSettingsPage("devicesPhone", where === "iiTools" ? "devices/IiToolsConfig.qml" : "", "")
     })
