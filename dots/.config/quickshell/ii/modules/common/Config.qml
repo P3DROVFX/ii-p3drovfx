@@ -1252,7 +1252,7 @@ Singleton {
     //
     // Bump `currentConfigVersion` and add a matching block to `migrateRaw()`
     // whenever an existing key changes type or meaning.
-    readonly property int currentConfigVersion: 37
+    readonly property int currentConfigVersion: 38
     // Defaults have to be captured before the file lands, because deserializing
     // is what destroys them. FileView loads asynchronously, so at component
     // completion the adapter still holds nothing but the QML defaults.
@@ -2118,6 +2118,13 @@ Singleton {
             const center = oldId.exec(raw.lock?.centerWidget);
             if (center)
                 raw.lock.centerWidget = center[1];
+        }
+
+        // v37 -> v38: the Android-style OSD became the Pixel's 374 px pill. 500 was the old
+        // default, written to every config; any other height was chosen and stays.
+        if (from < 38 && raw.osd?.height === 500) {
+            raw.osd.height = 374;
+            console.log("[Config] Migrated osd.height 500 -> 374");
         }
 
         raw.configVersion = root.currentConfigVersion;
@@ -7738,7 +7745,7 @@ Singleton {
                 property bool enable: true
                 property string style: "default"
                 property string position: "right"
-                property int height: 500
+                property int height: 374
                 property int timeout: 3000
                 property bool showValues: true
                 property bool hideWhenFullscreen: true

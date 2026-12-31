@@ -4,6 +4,7 @@ import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.onScreenDisplay
+import qs.modules.ii.onScreenDisplay.android
 import qs.modules.ii.onScreenDisplay.tuner
 import qs.services
 import Quickshell
@@ -14,7 +15,7 @@ Rectangle {
     readonly property string currentStyle: Config.options.osd.style ?? "default"
     readonly property string currentPosition: Config.options.osd.position ?? "right"
     readonly property bool isLeft: currentPosition === "left"
-    readonly property real configuredHeight: Config.options.osd.height ?? 500
+    readonly property real configuredHeight: Config.options.osd.height ?? 374
 
     property real previewValue: {
         if (Audio.sink && Audio.sink.audio) {
@@ -84,6 +85,8 @@ Rectangle {
                     text: {
                         if (root.currentStyle === "minimalist")
                             return Translation.tr("Minimalist floating pill preview");
+                        if (root.currentStyle === "tuner")
+                            return Translation.tr("Sliding ruler under a beam of light; lives in the Dynamic Island when it's on");
                         if (root.currentStyle === "material")
                             return Translation.tr("Material 3 expressive indicator preview");
                         return Translation.tr("Android edge slider preview (%1)").arg(root.isLeft ? Translation.tr("Left") : Translation.tr("Right"));
@@ -116,55 +119,56 @@ Rectangle {
         RowLayout {
             id: androidLayout
             Layout.fillWidth: true
-            visible: root.currentStyle === "default" || (root.currentStyle !== "minimalist" && root.currentStyle !== "material")
+            visible: root.currentStyle === "default"
             spacing: 18
 
-            // Taller Mini Android OSD vertical pill
+            // The pill itself, shortened: same parts and colours as the one on screen
             Item {
                 Layout.preferredWidth: 72
-                Layout.preferredHeight: 230
+                Layout.preferredHeight: 250
                 Layout.alignment: Qt.AlignVCenter
 
                 Rectangle {
                     id: previewPill
                     anchors.centerIn: parent
-                    width: 56
-                    height: Math.max(160, Math.min(220, root.configuredHeight * 0.35))
-                    radius: Appearance.rounding.full
-                    color: Appearance.m3colors.m3surfaceContainer
+                    width: AndroidOsdStyle.pillWidth
+                    height: Math.max(190, Math.min(parent.height, root.configuredHeight * 0.6))
+                    radius: AndroidOsdStyle.pill(width)
+                    color: AndroidOsdStyle.surface
 
                     Behavior on height {
-                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 6
-                        spacing: 4
+                        anchors.topMargin: AndroidOsdStyle.gap
+                        anchors.bottomMargin: AndroidOsdStyle.gap
+                        spacing: AndroidOsdStyle.gap
 
-                        MaterialShapeWrappedMaterialSymbol {
+                        AndroidOsdButton {
                             Layout.alignment: Qt.AlignHCenter
-                            text: root.previewIcon
-                            shape: MaterialShape.Shape.Circle
-                            iconSize: 18
-                            padding: 4
-                            color: Appearance.colors.colSecondaryContainer
-                            colSymbol: Appearance.colors.colOnSecondaryContainer
+                            iconName: root.previewIcon
+                            toggled: true
+                            enabled: false
+                            opacity: 1
                         }
 
                         StyledVerticalSlider {
-                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: AndroidOsdStyle.thumbLength
                             Layout.fillHeight: true
-                            configuration: StyledVerticalSlider.Configuration.M
-                            shape: MaterialShape.Shape.Cookie7Sided
-                            materialSymbol: root.previewIcon
-                            showValueLabel: false
-                            from: 0
-                            to: 1
+                            trackColor: AndroidOsdStyle.track
+                            trackContentColor: AndroidOsdStyle.trackContent
+                            materialSymbol: "music_note"
+                            showValueLabel: Config.options.osd.showValues
                             value: root.previewValue
-                            onMoved: {
-                                root.previewValue = value;
-                            }
+                            onMoved: root.previewValue = value
+                        }
+
+                        AndroidOsdMediaBars {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.bottomMargin: AndroidOsdStyle.gap
                         }
                     }
                 }
@@ -216,7 +220,7 @@ Rectangle {
                             from: 300
                             to: 800
                             stepSize: 10
-                            value: Config.options.osd.height ?? 500
+                            value: Config.options.osd.height ?? 374
                             usePercentTooltip: false
                             tooltipContent: `${Math.round(value)}px`
                             onMoved: {
@@ -231,7 +235,7 @@ Rectangle {
                         }
 
                         StyledText {
-                            text: `${Math.round(Config.options.osd.height ?? 500)}px`
+                            text: `${Math.round(Config.options.osd.height ?? 374)}px`
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             font.weight: Font.Medium
                             color: Appearance.colors.colSubtext
