@@ -2015,6 +2015,7 @@ def build_from_spec(spec: dict, target_root: Path | None = None) -> dict:
         raise FileExistsError(f"Theme {theme_name!r} already exists. Enable overwrite or pick another name.")
 
     stage_dir = Path(tempfile.mkdtemp(prefix=f".{sanitize_theme_name(theme_name)}-", dir=str(dest_root)))
+    os.chmod(stage_dir, 0o755)
     cursors_dir = stage_dir / "cursors"
     aliases_created = 0
     shapes_built = 0
@@ -2425,6 +2426,7 @@ def cmd_install_theme(args: argparse.Namespace) -> dict:
     dest_root.mkdir(parents=True, exist_ok=True)
     final_dir = dest_root / theme_name
     stage_dir = Path(tempfile.mkdtemp(prefix=f".{sanitize_theme_name(theme_name)}-", dir=str(dest_root)))
+    os.chmod(stage_dir, 0o755)
 
     try:
         shutil.copytree(src_dir, stage_dir, symlinks=True, dirs_exist_ok=True)
