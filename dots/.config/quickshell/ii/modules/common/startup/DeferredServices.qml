@@ -19,6 +19,17 @@ Scope {
         }
     }
 
+    // Also follows the setting while the shell runs, not only at startup.
+    readonly property bool watchOpenWifi: (Config.options?.bar?.portWatcher?.enabled ?? true)
+        && (Config.options?.bar?.portWatcher?.warnOnOpenWifi ?? false)
+    onWatchOpenWifiChanged: startOpenWifiWatch()
+
+    // Warns on open Wi-Fi even when the bar widget is not shown.
+    function startOpenWifiWatch() {
+        if (watchOpenWifi)
+            PortWatcher.load();
+    }
+
     Component.onCompleted: {
         if (PanelSchedule.traceStartup)
             console.info("II_BOOT deferred services started");
@@ -31,6 +42,7 @@ Scope {
         Hyprsunset.load();
         DisplayColorFilter.load();
         Cliphist.refresh();
+        startOpenWifiWatch();
         Updates.load();
         ShellUpdates.load(); // Touch singleton: the fork-update probe must run whether or not Settings is open
         FeatureDeps.checkCore(); // One late probe: notifies once if core packages are missing

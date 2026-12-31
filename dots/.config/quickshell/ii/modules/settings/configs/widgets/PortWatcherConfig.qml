@@ -111,6 +111,14 @@ ContentPage {
 
         ConfigSwitch {
             enabled: Config.options.bar.portWatcher.enabled
+            buttonIcon: "wifi_lock"
+            text: Translation.tr("Warn on Wi-Fi networks without a password")
+            checked: Config.options.bar.portWatcher.warnOnOpenWifi
+            onCheckedChanged: Config.options.bar.portWatcher.warnOnOpenWifi = checked
+        }
+
+        ConfigSwitch {
+            enabled: Config.options.bar.portWatcher.enabled
             buttonIcon: "visibility_off"
             text: Translation.tr("Hide the bar widget while nothing is served")
             checked: Config.options.bar.portWatcher.hideWhenEmpty

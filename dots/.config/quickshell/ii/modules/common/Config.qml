@@ -6533,6 +6533,7 @@ Singleton {
                     property bool showSystem: false
                     property bool exposedOnly: false
                     property bool notifyNewExposed: false
+                    property bool warnOnOpenWifi: false
                     property bool hideWhenEmpty: false
                     property int minPort: 1
                     // Stop below the kernel's ephemeral range (32768+). Those are
