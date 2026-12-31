@@ -184,8 +184,8 @@ HyprPane {
     }
 
     readonly property var targetSizes: maker.sizePreset === "hidpi"
-        ? [16, 24, 32, 48, 64, 96, 128]
-        : [16, 24, 32, 48, 64]
+        ? [16, 24, 32, 48, 64, 96, 128, 192, 256]
+        : [16, 24, 32, 48, 64, 96, 128]
 
     readonly property bool hasTransformFx: maker.bgRemove !== "none"
         || maker.trimAlpha || maker.paddingPct > 0
@@ -311,7 +311,7 @@ HyprPane {
         if (meta.comment !== undefined) maker.packComment = String(meta.comment);
         if (meta.inherits) maker.inheritsTheme = String(meta.inherits);
         if (meta.scaling) maker.scaling = String(meta.scaling);
-        if (Array.isArray(meta.sizes) && meta.sizes.some(s => Number(s) >= 96))
+        if (Array.isArray(meta.sizes) && meta.sizes.some(s => Number(s) >= 192))
             maker.sizePreset = "hidpi";
         else if (Array.isArray(meta.sizes))
             maker.sizePreset = "standard";
@@ -1371,8 +1371,8 @@ HyprPane {
                     title: Translation.tr("Output sizes")
                     currentValue: maker.sizePreset
                     options: [
-                        { "label": Translation.tr("Standard (16–64 px)"), "value": "standard" },
-                        { "label": Translation.tr("HiDPI (16–128 px)"), "value": "hidpi" }
+                        { "label": Translation.tr("Standard (16–128 px)"), "value": "standard" },
+                        { "label": Translation.tr("HiDPI (16–256 px)"), "value": "hidpi" }
                     ]
                     onSelected: value => maker.sizePreset = String(value)
                 }
