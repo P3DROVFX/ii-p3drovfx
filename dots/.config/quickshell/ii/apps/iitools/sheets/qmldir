@@ -1,0 +1,12 @@
+module qs.iitools.sheets
+AppsSheet 1.0 AppsSheet.qml
+CameraSheet 1.0 CameraSheet.qml
+CardsSheet 1.0 CardsSheet.qml
+ContactSheet 1.0 ContactSheet.qml
+DepsSheet 1.0 DepsSheet.qml
+DevicesSheet 1.0 DevicesSheet.qml
+KeyboardSheet 1.0 KeyboardSheet.qml
+MicSheet 1.0 MicSheet.qml
+MirrorSheet 1.0 MirrorSheet.qml
+NotifAppsSheet 1.0 NotifAppsSheet.qml
+StatsSheet 1.0 StatsSheet.qml

@@ -1,0 +1,8 @@
+module qs.iitools
+singleton PhoneLink 1.0 PhoneLink.qml
+singleton ToolsStore 1.0 ToolsStore.qml
+singleton ToolsOptions 1.0 ToolsOptions.qml
+singleton ToolsFormat 1.0 ToolsFormat.qml
+singleton ToolsShapes 1.0 ToolsShapes.qml
+singleton ToolsPlayer 1.0 ToolsPlayer.qml
+ToolsAppContent 1.0 ToolsAppContent.qml

@@ -1,0 +1,1 @@
+../../services/QrCode.qml

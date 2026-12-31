@@ -1,0 +1,8 @@
+module qs.iitools.pages
+Away 1.0 Away.qml
+Camera 1.0 Camera.qml
+Gallery 1.0 Gallery.qml
+Home 1.0 Home.qml
+People 1.0 People.qml
+Screen 1.0 Screen.qml
+Settings 1.0 Settings.qml

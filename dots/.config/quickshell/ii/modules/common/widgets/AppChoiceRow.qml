@@ -13,6 +13,8 @@ AppSettingRow {
 
     property var options: []
     property var currentValue: null
+    /// Several at once: the chosen ones, instead of `currentValue`. `selected` says which was pressed.
+    property var currentValues: []
 
     signal selected(var value)
 
@@ -26,7 +28,7 @@ AppSettingRow {
             delegate: Rectangle {
                 id: chip
                 required property var modelData
-                readonly property bool chosen: choiceRow.currentValue === modelData.value
+                readonly property bool chosen: choiceRow.currentValue === modelData.value || choiceRow.currentValues.includes(modelData.value)
 
                 implicitWidth: Math.max(implicitHeight, chipRow.implicitWidth + 22)
                 implicitHeight: 32

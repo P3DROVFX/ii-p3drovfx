@@ -1,0 +1,10 @@
+module qs.iitools.cards
+AppsCard 1.0 AppsCard.qml
+ClipCard 1.0 ClipCard.qml
+MediaCard 1.0 MediaCard.qml
+NowCard 1.0 NowCard.qml
+PeopleCard 1.0 PeopleCard.qml
+PerfCard 1.0 PerfCard.qml
+PhotosCard 1.0 PhotosCard.qml
+ScreentimeCard 1.0 ScreentimeCard.qml
+UseCard 1.0 UseCard.qml

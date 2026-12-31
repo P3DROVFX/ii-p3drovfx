@@ -8,8 +8,11 @@ dimensions in mm, frame in the model's launch colour, black bezel, grey screen g
     ./generate_phones.py                 # every model in phones.json
     ./generate_phones.py galaxy-s24      # only slugs containing the string
     ./generate_phones.py --svg           # also keep the .svg next to each .png
+    ./generate_phones.py --index         # only the two .json files, no picture
 
-It also writes index.json: {marketing name: file}, i.e. the name KDE Connect reports.
+It also writes index.json: {marketing name: file}, i.e. the name KDE Connect reports,
+and screens.json: where the body, the screen and the front camera are in each picture,
+for PhoneMockup.qml to put the phone's own wallpaper on it.
 """
 import json
 import subprocess
@@ -55,6 +58,52 @@ def body_size(p):
     return w, h
 
 
+def bezels(p):
+    """Black border around the screen: (sides, top, bottom)."""
+    form, cam, home = p["form"], p["camera"], p.get("home_button", False)
+    side_b = top_b = bot_b = BEZEL.get(p["bezel"], .6)
+    if home:
+        side_b, top_b, bot_b = 1.6, 6.5, 6.5
+    elif cam == "bezel":
+        top_b, bot_b = max(top_b, 2.2), max(bot_b, 1.6)
+        if form == "book-fold":
+            side_b = max(side_b, 1.4)
+    return side_b, top_b, bot_b
+
+
+def screen_box(p):
+    """The screen on the 64-grid: x, y, width, height, corner radius."""
+    W, H = body_size(p)
+    side_b, top_b, bot_b = bezels(p)
+    rad = CORNER.get(p["corner"], 3.6)
+    square = p.get("home_button", False) or p["camera"] == "bezel"
+    return (32 - W / 2 + RIM + side_b, 32 - H / 2 + RIM + top_b,
+            W - 2 * (RIM + side_b), H - 2 * RIM - top_b - bot_b,
+            .4 if square else max(rad - RIM - side_b, .4))
+
+
+def camera_box(p):
+    """The black cut-out over the screen (x, y, width, height), or None without one."""
+    sx, sy, sw, _, _ = screen_box(p)
+    cam = p["camera"]
+    if cam.startswith("hole"):
+        r = .55 if p["bezel"] == "thin" else .7
+        frac = {"hole-left": .12, "hole-right": .88}.get(cam, .5)
+        if p["form"] == "book-fold" and cam == "hole-center":
+            frac = .75  # inner-screen punch hole sits on the right panel
+        return sx + sw * frac - r, sy + .55, 2 * r, 2 * r
+    if cam in ("island", "pill-center"):
+        w = min(10.0, sw * .38)
+        return 32 - w / 2, sy + .9, w, 2.5
+    if cam == "notch":
+        w = sw * (p.get("notch_width_frac") or .3)
+        if w > 5:  # wide iPhone-style notch
+            return 32 - w / 2, sy - .5, w, 2.6
+        w = max(w, 2.4)  # waterdrop / U notch
+        return 32 - w / 2, sy - .8, w, 2
+    return None
+
+
 def build(p):
     W, H = body_size(p)
     x, y = 32 - W / 2, 32 - H / 2
@@ -64,14 +113,7 @@ def build(p):
     notes = (p.get("notes") or "").lower()
     frame = p.get("frame_hex") or "#8a8a8a"
     dark = shade(frame, -.45)
-
-    side_b = top_b = bot_b = BEZEL.get(p["bezel"], .6)
-    if home:
-        side_b, top_b, bot_b = 1.6, 6.5, 6.5
-    elif cam == "bezel":
-        top_b, bot_b = max(top_b, 2.2), max(bot_b, 1.6)
-        if form == "book-fold":
-            side_b = max(side_b, 1.4)
+    _, top_b, bot_b = bezels(p)
 
     out = []
 
@@ -93,9 +135,7 @@ def build(p):
     out.append(f'<rect width="{f(W - 2 * RIM)}" height="{f(H - 2 * RIM)}" x="{f(x + RIM)}" '
                f'y="{f(y + RIM)}" rx="{f(max(rad - RIM, .6 if rad > 1 else .5))}" fill="#000"/>')
 
-    sx, sy = x + RIM + side_b, y + RIM + top_b
-    sw, sh = W - 2 * (RIM + side_b), H - 2 * RIM - top_b - bot_b
-    srad = .4 if home or cam == "bezel" else max(rad - RIM - side_b, .4)
+    sx, sy, sw, sh, srad = screen_box(p)
     out.append(f'<rect width="{f(sw)}" height="{f(sh)}" x="{f(sx)}" y="{f(sy)}" rx="{f(srad)}" '
                f'fill="url(#screen)"/>')
 
@@ -106,26 +146,13 @@ def build(p):
                        f'y="{f(sy + srad)}" style="opacity:.14;fill:#fff"/>')
 
     # Camera
-    hole_r = .55 if p["bezel"] == "thin" else .7
-    if cam.startswith("hole"):
-        frac = {"hole-left": .12, "hole-right": .88}.get(cam, .5)
-        if form == "book-fold" and cam == "hole-center":
-            frac = .75  # inner-screen punch hole sits on the right panel
-        cx, cy = sx + sw * frac, sy + .55 + hole_r
-        out.append(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(hole_r)}" fill="#000"/>')
-        out.append(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(hole_r * .4)}" fill="#1c2a3a"/>')
-    elif cam in ("island", "pill-center"):
-        iw = min(10.0, sw * .38)
-        out.append(f'<rect width="{f(iw)}" height="2.5" x="{f(32 - iw / 2)}" y="{f(sy + .9)}" '
-                   f'rx="1.25" fill="#000"/>')
-    elif cam == "notch":
-        nw = sw * (p.get("notch_width_frac") or .3)
-        if nw > 5:  # wide iPhone-style notch
-            out.append(f'<rect width="{f(nw)}" height="2.6" x="{f(32 - nw / 2)}" y="{f(sy - .5)}" '
-                       f'rx="1" fill="#000"/>')
-        else:  # waterdrop / U notch
-            out.append(f'<rect width="{f(max(nw, 2.4))}" height="2" x="{f(32 - max(nw, 2.4) / 2)}" '
-                       f'y="{f(sy - .8)}" rx="1.2" fill="#000"/>')
+    cut = camera_box(p)
+    if cut:
+        cx, cy, cw, ch = cut
+        rx = {2.5: 1.25, 2.6: 1, 2: 1.2}.get(ch, ch / 2)
+        out.append(f'<rect width="{f(cw)}" height="{f(ch)}" x="{f(cx)}" y="{f(cy)}" rx="{f(rx)}" fill="#000"/>')
+        if cam.startswith("hole"):
+            out.append(f'<circle cx="{f(cx + cw / 2)}" cy="{f(cy + ch / 2)}" r="{f(cw * .2)}" fill="#1c2a3a"/>')
     elif cam == "bezel":
         cy = y + RIM + top_b / 2
         if home:
@@ -181,13 +208,22 @@ def build(p):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     keep_svg = "--svg" in sys.argv
+    index_only = "--index" in sys.argv
     phones = json.loads((HERE / "phones.json").read_text()) + [GENERIC]
-    index = {}
+    index, screens = {}, {}
     done = 0
     for p in phones:
         name = f"phone-{p['slug']}"
         index[p["name"]] = f"{name}.png"
-        if args and not any(a in p["slug"] for a in args):
+        W, H = body_size(p)
+        # Buttons stick out .6 on each side
+        body = (32 - W / 2 - .6, 32 - H / 2 - .6, W + 1.2, H + 1.2)
+        screens[f"{name}.png"] = {
+            "body": [round(v, 2) for v in body],
+            "screen": [round(v, 2) for v in screen_box(p)],
+            "camera": [round(v, 2) for v in camera_box(p) or ()],
+        }
+        if index_only or args and not any(a in p["slug"] for a in args):
             continue
         svg = build(p)
         if keep_svg:
@@ -196,6 +232,8 @@ def main():
                        input=svg.encode(), check=True)
         done += 1
     (HERE / "index.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n")
+    rows = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in screens.items())
+    (HERE / "screens.json").write_text("{\n" + rows + "\n}\n")
     print(f"{done} icons written, {len(index)} names in index.json")
 
 

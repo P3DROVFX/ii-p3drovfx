@@ -1,0 +1,3 @@
+module qs.services.phoneApp
+PhoneAppBridge 1.0 PhoneAppBridge.qml
+PhoneAppTopic 1.0 PhoneAppTopic.qml

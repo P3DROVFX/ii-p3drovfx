@@ -702,6 +702,12 @@ Singleton {
         }
     }
 
+    /** Looks again for scrcpy and adb, for whoever just installed them. */
+    function recheckTools() {
+        checkScrcpyProc.running = true
+        checkAdbProc.running = true
+    }
+
     Process {
         id: checkScrcpyProc
         running: false
