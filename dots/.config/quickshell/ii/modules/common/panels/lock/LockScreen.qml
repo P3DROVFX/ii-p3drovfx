@@ -107,18 +107,34 @@ Scope {
     property bool sleepShade: false
     property bool deferredWake: false
     property string deferredWakeReason: ""
+    property int sleepShadeNoLockTimeoutMs: 4000
     readonly property bool lockReadyForShadeFallback: GlobalStates.screenLocked
         && lock.locked
         && !root.sleepLockPending
         && !root.lockPending
         && !lockCommitGuard.running
         && root.activeLockSurfaces > 0
+    readonly property bool noActiveSessionLock: !lock.locked
+        && root.activeLockSurfaces === 0
+        && !root.sleepLockPending
+        && !root.lockPending
+        && !lockCommitGuard.running
     onLockReadyForShadeFallbackChanged: {
         if (root.lockReadyForShadeFallback && root.sleepShade && root.deferredWake) {
             if (lock.secure)
                 root.clearSleepShade("confirmed compositor lock");
             else if (!sleepShadeFallbackGuard.running)
                 sleepShadeFallbackGuard.start();
+        } else if (!root.lockReadyForShadeFallback) {
+            sleepShadeFallbackGuard.stop();
+        }
+    }
+    onNoActiveSessionLockChanged: {
+        if (root.noActiveSessionLock && root.sleepShade && root.deferredWake && !lock.secure) {
+            if (!sleepShadeNoLockGuard.running)
+                sleepShadeNoLockGuard.start();
+        } else if (!root.noActiveSessionLock) {
+            sleepShadeNoLockGuard.stop();
         }
     }
 
@@ -141,22 +157,47 @@ Scope {
         }
     }
 
+    // Last-resort wake timeout when no session lock is active at all (e.g. compositor
+    // rejected the lock or another locker already holds it), so sleepShade cannot stay
+    // stuck black forever. Never lowers the shade while `lock.locked` or any lock surface
+    // is active.
+    Timer {
+        id: sleepShadeNoLockGuard
+        interval: Math.max(0, root.sleepShadeNoLockTimeoutMs)
+        onTriggered: {
+            if (!root.sleepShade || !root.deferredWake)
+                return;
+            if (lock.secure) {
+                root.clearSleepShade("confirmed compositor lock");
+                return;
+            }
+            if (!root.noActiveSessionLock)
+                return;
+            root.clearSleepShade(`${root.deferredWakeReason || "wake"} (no active session lock)`, true);
+        }
+    }
+
     function clearSleepShade(reason: string, allowUnsecuredFallback = false): void {
         if (!root.sleepShade)
             return;
         // A wake/focus event is not a compositor acknowledgement of the session lock.
         // Wait for `lock.secure`, falling back only after the grace window confirms the
-        // session lock is actually committed and backed by a live lock surface.
+        // session lock is actually committed and backed by a live lock surface, or after
+        // the last-resort timeout confirms no session lock is active at all.
         if (reason !== "unlock" && !Config.options.lock.useHyprlock && !lock.secure) {
-            if (!allowUnsecuredFallback || !root.lockReadyForShadeFallback) {
+            const fallbackReady = root.lockReadyForShadeFallback || root.noActiveSessionLock;
+            if (!allowUnsecuredFallback || !fallbackReady) {
                 root.deferredWake = true;
                 root.deferredWakeReason = reason;
                 if (root.lockReadyForShadeFallback && !sleepShadeFallbackGuard.running)
                     sleepShadeFallbackGuard.start();
+                if (root.noActiveSessionLock && !sleepShadeNoLockGuard.running)
+                    sleepShadeNoLockGuard.start();
                 return;
             }
         }
         sleepShadeFallbackGuard.stop();
+        sleepShadeNoLockGuard.stop();
         root.deferredWake = false;
         root.deferredWakeReason = "";
         console.info(`[Lock] sleep shade lowered: ${reason}`);
@@ -367,6 +408,7 @@ Scope {
     property bool sleepLockPending: false
     function lockForSleep() {
         sleepShadeFallbackGuard.stop();
+        sleepShadeNoLockGuard.stop();
         root.deferredWake = false;
         root.deferredWakeReason = "";
         console.info("[Lock] sleep shade raised");
