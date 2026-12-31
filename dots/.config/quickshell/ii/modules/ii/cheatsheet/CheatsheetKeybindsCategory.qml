@@ -98,22 +98,53 @@ Rectangle {
         property color textColor: Appearance.colors.colOnSurface
         property color bgColor: Appearance.colors.colSurfaceContainerLow
 
-        implicitWidth: chipLabel.implicitWidth + 16
-        implicitHeight: chipLabel.implicitHeight + 10
+        readonly property var segments: {
+            const raw = String(chipRoot.chipText ?? "");
+            if (!raw)
+                return [];
+            const superKey = String(Config.options.cheatsheet.superKey ?? "");
+            const escapedSuper = superKey && /[^\x00-\x7F]/.test(superKey)
+                ? superKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "|"
+                : "";
+            const iconPattern = new RegExp("(" + escapedSuper + "[\\uE000-\\uF8FF]+|(?:[\\uDB80-\\uDBFF][\\uDC00-\\uDFFF])+)", "g");
+            const out = [];
+            let last = 0;
+            let match;
+            while ((match = iconPattern.exec(raw)) !== null) {
+                if (match.index > last)
+                    out.push({ text: raw.slice(last, match.index), icon: false });
+                out.push({ text: match[0], icon: true });
+                last = match.index + match[0].length;
+            }
+            if (last < raw.length)
+                out.push({ text: raw.slice(last), icon: false });
+            return out;
+        }
+
+        implicitWidth: chipRow.implicitWidth + 16
+        implicitHeight: chipRow.implicitHeight + 10
         radius: Appearance.rounding.small
         color: bgColor
 
-        StyledText {
-            id: chipLabel
+        Row {
+            id: chipRow
             anchors.centerIn: parent
-            text: chipRoot.chipText
-            readonly property bool hasSuperGlyph: !!Config.options.cheatsheet.superKey
-                && chipRoot.chipText.includes(Config.options.cheatsheet.superKey)
-            font.family: hasSuperGlyph ? Appearance.font.family.iconNerd : Appearance.font.family.monospace
-            font.pixelSize: Config.options.cheatsheet.fontSize.key
-            font.weight: hasSuperGlyph ? Font.Normal : Font.Bold
-            renderType: hasSuperGlyph ? Text.CurveRendering : Text.QtRendering
-            color: chipRoot.textColor
+            spacing: 0
+
+            Repeater {
+                model: chipRoot.segments
+
+                delegate: StyledText {
+                    required property var modelData
+                    anchors.verticalCenter: chipRow.verticalCenter
+                    text: modelData.text
+                    font.family: modelData.icon ? Appearance.font.family.iconNerd : Appearance.font.family.monospace
+                    font.pixelSize: Config.options.cheatsheet.fontSize.key
+                    font.weight: modelData.icon ? Font.Normal : Font.Bold
+                    renderType: modelData.icon ? Text.CurveRendering : Text.QtRendering
+                    color: chipRoot.textColor
+                }
+            }
         }
     }
 
