@@ -161,11 +161,36 @@ Scope {
                             interval: 32
                             onTriggered: root.publishRealGnomeArea()
                         }
-                        onRealGnomeChanged: realGnomeAreaTimer.restart()
+                        onRealGnomeChanged: {
+                            if (root.monitorIsFocused)
+                                realGnomeAreaTimer.restart();
+                        }
                         Connections {
                             target: searchWidgetWrapper
-                            function onHeightChanged() { realGnomeAreaTimer.restart(); }
-                            function onYChanged() { realGnomeAreaTimer.restart(); }
+                            function onHeightChanged() {
+                                if (root.monitorIsFocused)
+                                    realGnomeAreaTimer.restart();
+                            }
+                            function onYChanged() {
+                                if (root.monitorIsFocused)
+                                    realGnomeAreaTimer.restart();
+                            }
+                        }
+                        onMonitorIsFocusedChanged: {
+                            if (!root.monitorIsFocused) {
+                                realGnomeAreaTimer.stop();
+                                overviewRevealAnim.stop();
+                                overviewExitAnim.stop();
+                                overviewReturnAnim.stop();
+                                delayedGrabTimer.stop();
+                                grab.active = false;
+                                slideInParallel.stop();
+                                slideOutParallel.stop();
+                                slideInStartTimer.stop();
+                                searchWidgetWrapper.slideOpacity = 0.0;
+                            } else if (GlobalStates.overviewOpen) {
+                                Qt.callLater(root.syncOverviewReveal);
+                            }
                         }
 
                         readonly property bool backgroundAnimating: backgroundController
@@ -252,7 +277,10 @@ Scope {
                         // own (search-only, centred search, suggestions, the overview
                         // toggle): the handler of a property always runs after that
                         // property holds its new value.
-                        onOverviewShouldShowChanged: root.syncOverviewReveal()
+                        onOverviewShouldShowChanged: {
+                            if (root.monitorIsFocused)
+                                root.syncOverviewReveal();
+                        }
                         property real overviewRevealProgress: 1.0
                         property real overviewFadeProgress: 1.0
                         property bool _overviewRevealInitialized: false
@@ -350,7 +378,7 @@ Scope {
                         }
 
                         function syncOverviewReveal() {
-                            if (!root._overviewRevealInitialized)
+                            if (!root._overviewRevealInitialized || !root.monitorIsFocused)
                                 return;
 
                             if (!GlobalStates.overviewOpen)
@@ -406,13 +434,13 @@ Scope {
                             root.overviewRevealProgress = 0.0;
                             root.overviewFadeProgress = 0.0;
                             Qt.callLater(() => {
-                                if (GlobalStates.overviewOpen && root.evaluateOverviewShouldShow())
+                                if (root.monitorIsFocused && GlobalStates.overviewOpen && root.evaluateOverviewShouldShow())
                                     overviewRevealAnim.start();
                             });
                         }
 
                         function consumePendingSearchQuery() {
-                            if (!GlobalStates.activeSearchQuery)
+                            if (!root.monitorIsFocused || !GlobalStates.activeSearchQuery)
                                 return;
                             root.setSearchingText(GlobalStates.activeSearchQuery);
                             GlobalStates.activeSearchQuery = "";
@@ -421,6 +449,8 @@ Scope {
                         Connections {
                             target: LauncherSearch
                             function onQueryChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                         }
@@ -428,9 +458,13 @@ Scope {
                         Connections {
                             target: searchWidget
                             function onIsAnySpecialModeChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onIsAiModeChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                         }
@@ -438,12 +472,22 @@ Scope {
                         Connections {
                             target: GlobalStates
                             function onSearchPanelActiveChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onActiveSearchQueryChanged() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.syncOverviewReveal();
                             }
                             function onOverviewOpenChanged() {
+                                if (!root.monitorIsFocused) {
+                                    overviewRevealAnim.stop();
+                                    overviewExitAnim.stop();
+                                    overviewReturnAnim.stop();
+                                    return;
+                                }
                                 // A grid that left for the search last session must
                                 // enter with the window, not slide back from the bar
                                 // on top of the window's own entrance.
@@ -460,7 +504,7 @@ Scope {
                         }
 
                         Component.onCompleted: {
-                            if (GlobalStates.overviewOpen) {
+                            if (root.monitorIsFocused && GlobalStates.overviewOpen) {
                                 realOverviewLoader.setVisualActiveLater(true);
                                 root.consumePendingSearchQuery();
                                 delayedGrabTimer.start();
@@ -568,9 +612,13 @@ Scope {
                         Connections {
                             target: overviewScope
                             function onSetSearchingTextRequested(text) {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 root.setSearchingText(text);
                             }
                             function onExitActivePanelRequested() {
+                                if (!root.monitorIsFocused)
+                                    return;
                                 searchWidget.handleEscape();
                             }
                         }

@@ -115,7 +115,7 @@ QtObject {
             const nextStrategy = configItem.placementStrategy || "free";
             const nextLockBehavior = configItem.lockBehavior || "hide";
             const nextScale = configItem.scale ?? 1.0;
-            const mons = Array.isArray(configItem.monitors) ? configItem.monitors.join(",") : "";
+            const mons = CF.WidgetPlacement.monitorsOf(configItem).join(",");
             surfaceSigParts.push(configItem.id + "|" + nextLockBehavior + "|" + mons);
 
             let modelIndex = -1;

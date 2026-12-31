@@ -347,22 +347,50 @@ PanelWindow {
         Loader {
             id: contentLoader
             anchors.fill: parent
-            // Unmap the window for the lock, but never dismantle a live
-            // GridView (including incubating delegates) on a visibility edge.
-            // A removed output still owns and tears down its complete subtree.
-            active: false
-            readonly property bool canLoad: root.visible && (PanelSchedule.afterFirstPaint
-                || root.wantOpen || root.openProgress > 0
-                || (root.isTargetScreen && TabletAppDrawerGestureController.tracking))
-            onCanLoadChanged: if (canLoad && !active) active = true
-            Component.onCompleted: if (canLoad && !active) active = true
+            // Load on demand per monitor instead of preloading every screen after
+            // first paint (avoids multimonitor RAM duplication and upfront GUI-thread
+            // icon decodes under KDE / #266). Keep a recently used monitor warm briefly
+            // across closes and lock edges so lock/unlock never stalls rebuilding it,
+            // then unload once idle and closed to reclaim memory.
+            readonly property bool trackingThisScreen: TabletAppDrawerGestureController.tracking
+                && (Quickshell.screens.length <= 1
+                    || TabletAppDrawerGestureController.activeScreenName === root.screenName)
+            readonly property bool requestedOnMonitor: root.visible && (root.wantOpen
+                || root.openProgress > 0
+                || dragLaunch.active
+                || contentLoader.trackingThisScreen)
+            property bool retained: false
+            active: contentLoader.requestedOnMonitor || contentLoader.retained
+
+            Timer {
+                id: drawerCoolTimer
+                interval: 45000
+                repeat: false
+                onTriggered: {
+                    if (!contentLoader.requestedOnMonitor)
+                        contentLoader.retained = false;
+                }
+            }
+
+            onRequestedOnMonitorChanged: {
+                if (contentLoader.requestedOnMonitor) {
+                    drawerCoolTimer.stop();
+                    contentLoader.retained = true;
+                } else if (contentLoader.retained) {
+                    drawerCoolTimer.restart();
+                }
+            }
+            Component.onCompleted: {
+                if (contentLoader.requestedOnMonitor)
+                    contentLoader.retained = true;
+            }
             sourceComponent: root.contentComponent
             // Opacity, never `visible`, for the drag: the tile carrying it lives in here, and
             // an invisible item loses its grab — the drag would be cancelled as it started.
             // Hidden only when nothing of it can be on screen, so the resident grid stops
             // being walked by the scene graph while the drawer is closed.
             visible: root.visible && (root.openProgress > 0.001 || dragLaunch.active
-                || TabletAppDrawerGestureController.tracking)
+                || contentLoader.trackingThisScreen)
             opacity: 1 - dragLaunch.fade
             transform: Translate {
                 y: (1 - root.openProgress) * root.height
@@ -381,6 +409,8 @@ PanelWindow {
                 if (root.wantOpen) {
                     contentLoader.item.reset();
                     root.applyRequestedIntent();
+                    if (root.openProgress > 0.99)
+                        contentLoader.item.focusSearch();
                 }
             }
         }

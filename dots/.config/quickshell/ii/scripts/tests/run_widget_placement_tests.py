@@ -38,7 +38,8 @@ def prepare_startup_tests(out):
     for name in ('WidgetStateManager', 'WidgetsRegistry'):
         source = (widgets / f'{name}.qml').read_text()
         source = '\n'.join(line for line in source.splitlines()
-                           if not line.startswith(('import qs', 'import Quickshell')))
+                           if line.startswith('import qs.modules.common.functions')
+                           or not line.startswith(('import qs', 'import Quickshell')))
         source = source.replace('Singleton {', 'Item {').replace('CF.WidgetPlacement.widgetSizes', '({})')
         (module / f'{name}.qml').write_text(source)
     (module / 'qmldir').write_text(

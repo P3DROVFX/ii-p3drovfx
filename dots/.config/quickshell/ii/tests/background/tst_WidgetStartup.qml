@@ -79,4 +79,25 @@ TestCase {
         }
         compare(WidgetsRegistry.getWidgetMetadata("unknown"), null);
     }
+
+    function test_syncVersionTracksMonitorChanges() {
+        Persistent.ready = true;
+        Config.ready = true;
+        const bg = Config.options.background;
+        bg.activeWidgets = [
+            { id: "clock", widgetId: "clock_cookie", lockBehavior: "hide",
+              placementStrategy: "free", x: 100, y: 100, monitors: ["eDP-1"], scale: 1.0 }
+        ];
+        const state = createTemporaryObject(manager, this);
+        const v1 = state.syncVersion;
+        // Identical re-sync must not churn syncVersion.
+        state.syncActiveWidgets();
+        compare(state.syncVersion, v1);
+        // Changing monitors (stored as a QML sequence wrapper inside list<var>) must bump syncVersion.
+        bg.activeWidgets = [
+            { id: "clock", widgetId: "clock_cookie", lockBehavior: "hide",
+              placementStrategy: "free", x: 100, y: 100, monitors: ["test"], scale: 1.0 }
+        ];
+        verify(state.syncVersion > v1);
+    }
 }

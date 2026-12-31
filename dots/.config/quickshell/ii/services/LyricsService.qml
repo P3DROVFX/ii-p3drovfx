@@ -464,12 +464,30 @@ Singleton {
         }
     }
     
+    onEffectiveGeniusEnabledChanged: {
+        if (!effectiveGeniusEnabled) {
+            genius.resetState();
+        } else if (root.activePlayer) {
+            genius.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "");
+        }
+    }
+    onEffectiveYtmusicEnabledChanged: {
+        if (!effectiveYtmusicEnabled) {
+            ytmusic.resetState();
+        } else if (root.activePlayer) {
+            ytmusic.fetchLyrics(root.activePlayer?.trackArtist ?? "", root.activePlayer?.trackTitle ?? "");
+        }
+    }
+
     onCurrentTrackIdChanged: {
         shellColorChanged = false // reseting at each track change
         lastAppliedShellColor = ""
         root.beginSearchGrace();
 
         if (!currentTrackId) {
+            genius.resetState()
+            ytmusic.resetState()
+            genius.hasString = false
             genius.lyricsString = ""
             ytmusic.lyricsString = ""
             return;
