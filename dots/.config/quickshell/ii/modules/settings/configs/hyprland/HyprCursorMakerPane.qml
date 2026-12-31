@@ -773,6 +773,7 @@ HyprPane {
     // ------------------------------------------------------------------ Online fetch bar
 
     Rectangle {
+        visible: maker.mode === "two"
         Layout.fillWidth: true
         implicitHeight: fetchRow.implicitHeight + 16
         radius: Appearance.rounding.large
