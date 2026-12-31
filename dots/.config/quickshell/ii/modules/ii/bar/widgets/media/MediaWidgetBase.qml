@@ -121,7 +121,7 @@ Item {
     // Mpris only emits position on demand for most players, so a ticking clock
     // is what keeps a progress ring honest while a track plays.
     Timer {
-        running: root.playing
+        running: root.visible && root.playing
         interval: Config.options.resources.updateInterval
         repeat: true
         onTriggered: root.activePlayer?.positionChanged()

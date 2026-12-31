@@ -541,7 +541,10 @@ Scope {
             readonly property real actualWindowWidth: width
             readonly property real actualWindowHeight: height
 
-            exclusiveZone: (!dockRoot.mediaCovered && pinnedShown && reveal) ? unmagnifiedThickness : 0
+            // Keep the pinned dock's exclusiveZone steady while MediaMode (Overlay,
+            // ExclusionMode.Ignore) covers the screen so tiled windows behind it do
+            // not expand on open and jump back on close (matching BarWindow/VerticalBar).
+            exclusiveZone: (pinnedShown && reveal) ? unmagnifiedThickness : 0
             WlrLayershell.namespace: "quickshell:dock"
             WlrLayershell.layer: WlrLayer.Overlay
             color: "transparent"

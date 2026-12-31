@@ -59,7 +59,7 @@ MouseArea {
     implicitWidth: hasTrack ? Appearance.sizes.verticalBarWidth : 0
 
     Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
+        running: root.visible && activePlayer?.playbackState == MprisPlaybackState.Playing
         interval: Config.options.resources.updateInterval
         repeat: true
         onTriggered: activePlayer.positionChanged()
