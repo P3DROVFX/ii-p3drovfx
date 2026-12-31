@@ -377,7 +377,9 @@ HyprPane {
             maker.setStatus(
                 (items.length === 2
                     ? Translation.tr("%1 2-cursor pack — normal & hover pointers are ready.").arg(prefix)
-                    : Translation.tr("%1 single cursor — loaded into normal pointer.").arg(prefix)) + noteSuffix,
+                    : (items.length === 1 && items[0].role === "pointer"
+                        ? Translation.tr("%1 single cursor — loaded into hover / link pointer.").arg(prefix)
+                        : Translation.tr("%1 single cursor — loaded into normal pointer.").arg(prefix))) + noteSuffix,
                 "check_circle",
                 false
             );

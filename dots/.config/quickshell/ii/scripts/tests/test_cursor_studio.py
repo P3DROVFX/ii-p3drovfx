@@ -503,6 +503,68 @@ class CursorStudioTests(unittest.TestCase):
         self.assertEqual(title, "Bibata-Extra")
         self.assertEqual(links, ["https://files.pling.com/items/12345/Bibata-Extra.tar.xz"])
 
+    def test_sweezy_pack_priority_role_tags_and_cur_png_dedup(self) -> None:
+        aliases = cs.load_aliases()
+        # 1. Explicit --cursor-- / --pointer-- markers must beat "Hand" in pack title.
+        self.assertEqual(
+            cs.guess_role_from_name("Jujutsu Kaisen Sukuna Flame Arrow & Hand Cursor--cursor--SweezyCursors.cur", aliases)[0],
+            "default",
+        )
+        self.assertEqual(
+            cs.guess_role_from_name("Jujutsu Kaisen Sukuna Flame Arrow & Hand Cursor--pointer--SweezyCursors.cur", aliases)[0],
+            "pointer",
+        )
+
+        # 2. Prefer complete-pack/ over individual windows-cursor/ and ignore related slugs & roblox/image links.
+        sweezy_html = """
+        <html><head><title>Flame Arrow &amp; Hand Cursor</title></head><body>
+          <a href="/cursor/sukuna-flame-arrow-hand/downloads/windows-cursor/" download>Cursor</a>
+          <a href="/cursor/sukuna-flame-arrow-hand/downloads/windows-pointer/" download>Pointer</a>
+          <a href="/cursor/sukuna-flame-arrow-hand/downloads/roblox-cursor/" download>Roblox</a>
+          <a href="/cursor/sukuna-flame-arrow-hand/downloads/cursor-image/" download>PNG</a>
+          <a href="/cursor/sukuna-flame-arrow-hand/downloads/complete-pack/" download>Pack</a>
+          <a href="/cursor/other-cursor/downloads/windows-cursor/" download>Other</a>
+        </body></html>
+        """
+        tier, urls, _ = cs.extract_cursor_candidates(
+            sweezy_html,
+            "https://sweezy-cursors.com/cursor/sukuna-flame-arrow-hand/",
+        )
+        self.assertEqual(tier, "archive")
+        self.assertEqual(urls, ["https://sweezy-cursors.com/cursor/sukuna-flame-arrow-hand/downloads/complete-pack/"])
+
+        # 3. Without complete-pack/, both same-page windows-cursor/ and windows-pointer/ are fetched.
+        no_pack_html = """
+        <html><head><title>Pair</title></head><body>
+          <a href="/cursor/demo-pack/downloads/windows-cursor/" download>Cursor</a>
+          <a href="/cursor/demo-pack/downloads/windows-pointer/" download>Pointer</a>
+          <a href="/cursor/other-pack/downloads/windows-cursor/" download>Other</a>
+        </body></html>
+        """
+        tier2, urls2, _ = cs.extract_cursor_candidates(no_pack_html, "https://sweezy-cursors.com/cursor/demo-pack/")
+        self.assertEqual(tier2, "cursor-files")
+        self.assertEqual(urls2, [
+            "https://sweezy-cursors.com/cursor/demo-pack/downloads/windows-cursor/",
+            "https://sweezy-cursors.com/cursor/demo-pack/downloads/windows-pointer/",
+        ])
+
+        # 4. Companion .png sharing a stem with .cur inside a zip is dropped so it detects as a 2-cursor pair.
+        with tempfile.TemporaryDirectory() as tmp:
+            zpath = Path(tmp) / "sweezy.zip"
+            sample_img = Image.new("RGBA", (4, 4), (200, 50, 20, 255))
+            cur_bytes = make_cur_bytes(sample_img, 2, 1)
+            png_buf = io.BytesIO()
+            sample_img.save(png_buf, "PNG")
+            with zipfile.ZipFile(zpath, "w") as zf:
+                zf.writestr("Hand Pack--cursor--Brand.cur", cur_bytes)
+                zf.writestr("Hand Pack--pointer--Brand.cur", cur_bytes)
+                zf.writestr("Hand Pack--cursor--Brand.png", png_buf.getvalue())
+                zf.writestr("Hand Pack--pointer--Brand.png", png_buf.getvalue())
+            info = cs._inspect_resolved_paths([str(zpath)])
+            self.assertEqual(info["detectedMode"], "two")
+            self.assertEqual([it["role"] for it in info["items"]], ["default", "pointer"])
+            self.assertEqual([it["format"] for it in info["items"]], ["cur", "cur"])
+
 
 if __name__ == "__main__":
     unittest.main()

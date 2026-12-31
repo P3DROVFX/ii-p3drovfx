@@ -898,6 +898,12 @@ def parse_windows_inf(inf_path: Path, aliases_data: dict) -> dict[str, Path]:
 
 def guess_role_from_name(name: str, aliases_data: dict) -> tuple[str, str]:
     stem = Path(name).stem.lower()
+    # Explicit double-dash role tags (e.g. Sweezy's "...-Hand-Cursor--cursor--Brand.cur")
+    # must win over words inside the pack title itself (like "Hand" or "Arrow").
+    if re.search(r"--(cursor|normal|arrow)(?:--|$)", stem):
+        return "default", "filename"
+    if re.search(r"--(pointer|link|hand)(?:--|$)", stem):
+        return "pointer", "filename"
     for rule in aliases_data.get("filenamePatterns", []):
         if re.search(rule["pattern"], stem):
             return rule["role"], "filename"
@@ -1176,12 +1182,27 @@ class _CursorPageParser(HTMLParser):
         if not full:
             return
         low = full.lower()
-        if _ARCHIVE_URL_RE.search(low):
+        # Ignore downloads pointing to a different /cursor/<slug>/ page (related cursors sidebar).
+        base_slug = re.match(r"^(/cursor/[^/]+/)", urlparse(self.base_url).path.lower())
+        cand_slug = re.match(r"^(/cursor/[^/]+/)", urlparse(low).path)
+        if base_slug and cand_slug and cand_slug.group(1) != base_slug.group(1):
+            if urlparse(low).netloc == urlparse(self.base_url.lower()).netloc:
+                return
+        if _ARCHIVE_URL_RE.search(low) or re.search(r"/downloads/(?:complete|full|windows|all|cursor)[-_]?pack/?$", urlparse(low).path):
             self._add_unique(self.archives, full)
+            return
+        if re.search(r"/downloads/(?:roblox|cursor[-_]image|pointer[-_]image)", urlparse(low).path):
+            return
+        if re.search(r"/downloads/(?:windows[-_]?)?(?:cursor|pointer)/?$", urlparse(low).path):
+            self._add_unique(self.cursor_files, full)
             return
         if "cursor-download.php" in low or ("download" in low and ("cursor" in low or explicit_download)):
             if re.search(r"[?&](?:id|file|dl|download)=", low) or explicit_download:
-                self._add_unique(self.archives, full)
+                # Only treat as pack archive if URL hints at a pack/zip/archive; otherwise collect as cursor file.
+                if re.search(r"(?:pack|bundle|archive|set|all)", low):
+                    self._add_unique(self.archives, full)
+                else:
+                    self._add_unique(self.cursor_files, full)
                 return
         if _CURSOR_FILE_URL_RE.search(low) or "cursor-extern.php" in low:
             self._add_unique(self.cursor_files, full)
@@ -1283,15 +1304,19 @@ def extract_cursor_candidates(html: str, base_url: str) -> tuple[str, list[str],
     parser.feed(html)
     parser.close()
 
-    if parser.cursor_files:
-        # On rw-designer set pages individual cursor-download.php links may appear
-        # alongside /cursor-set/<slug> download links; prefer direct .zip/.tar archives first.
-        zip_archives = [u for u in parser.archives if _ARCHIVE_URL_RE.search(u)]
-        if zip_archives:
-            return "archive", zip_archives[:8], parser.title
-        return "cursor-files", parser.cursor_files[:MAX_PAGE_ASSETS], parser.title
     if parser.archives:
-        return "archive", parser.archives[:8], parser.title
+        base_host = (urlparse(base_url).hostname or "").lower()
+        def _archive_rank(u: str) -> tuple[int, int]:
+            lu = u.lower()
+            is_real_ext = 0 if _ARCHIVE_URL_RE.search(lu) else 1
+            same_host = 0 if (urlparse(lu).hostname or "").lower() == base_host else 1
+            if "complete-pack" in lu or "full-pack" in lu:
+                return (0, same_host)
+            return (is_real_ext + 1, same_host)
+        ranked_archives = sorted(parser.archives, key=_archive_rank)
+        return "archive", ranked_archives[:8], parser.title
+    if parser.cursor_files:
+        return "cursor-files", parser.cursor_files[:MAX_PAGE_ASSETS], parser.title
     if parser.css_cursors:
         return "css-cursors", parser.css_cursors[:MAX_PAGE_ASSETS], parser.title
     if parser.images:
@@ -1378,7 +1403,7 @@ def _looks_like_html(head: bytes, content_type: str) -> bool:
 
 
 def _unique_dest(dest_dir: Path, stem: str, ext: str) -> Path:
-    base = sanitize_theme_name(stem)
+    base = re.sub(r"[^A-Za-z0-9._\-]+", "-", str(stem or "").strip()).strip("-._")[:120] or "download"
     candidate = dest_dir / f"{base}{ext}"
     idx = 2
     while candidate.exists():
@@ -1651,13 +1676,20 @@ def _collect_inputs(paths: list[str], tmp_extract: Path) -> tuple[list[Path], li
         else:
             raise ValueError(f"Unsupported file format: {p.name}")
 
-    # Deduplicate while preserving order.
+    # Deduplicate while preserving order, preferring .cur/.ani over same-stem image companions
+    # (e.g. Sweezy complete packs include both foo--cursor.cur and foo--cursor.png).
     seen: set[Path] = set()
     unique_files = []
     for f in files:
         if f not in seen:
             seen.add(f)
             unique_files.append(f)
+    win_stems = {(f.parent.resolve(), f.stem.lower()) for f in unique_files if f.suffix.lower() in WIN_EXTS}
+    if win_stems:
+        unique_files = [
+            f for f in unique_files
+            if f.suffix.lower() in WIN_EXTS or (f.parent.resolve(), f.stem.lower()) not in win_stems
+        ]
     return unique_files, infs, packs, linux_themes, suggested_name
 
 
