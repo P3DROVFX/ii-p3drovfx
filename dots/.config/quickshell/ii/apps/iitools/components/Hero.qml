@@ -142,7 +142,7 @@ NeuralCard {
             width: Math.max(120, phoneBox.x - 12 - root.pad)
             spacing: 6
             Repeater {
-                model: PhoneLink.option("phone.showPeripheralCards", true) ? (root.phone?.peripherals ?? []).filter(p => p.level >= 0).slice(0, 3) : []
+                model: (root.phone?.peripherals ?? []).filter(p => p.level >= 0).slice(0, 3)
                 NeuralPill {
                     required property var modelData
                     icon: modelData.icon
