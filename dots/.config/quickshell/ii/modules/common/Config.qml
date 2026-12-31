@@ -6827,6 +6827,9 @@ Singleton {
                     property bool compactPopups: false
                     property real popupScaleMultiplier: 1.0
                     property int closeDelay: 50
+                    // How bar popups open and close: "seamless", "bounce" or "morph" (over the widget).
+                    // The styles are in modules/ii/bar/shared/popupMotion/PopupMotionStyles.js
+                    property string popupMotion: "seamless"
                     property bool enableColorPickerPopup: true
                     property bool enableBluetoothConnectionPopup: true
                     property bool enableDisplayModesPopup: true
