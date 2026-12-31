@@ -301,7 +301,12 @@ class CursorStoreTests(unittest.TestCase):
             nonlocal repo_exists
             gh_calls.append(args)
             if args[:2] == ["repo", "view"]:
-                return subprocess.CompletedProcess(args, 0 if repo_exists else 1, '{"name":"ii-cursors"}' if repo_exists else "", "")
+                return subprocess.CompletedProcess(
+                    args,
+                    0 if repo_exists else 1,
+                    '{"name":"ii-cursors","visibility":"PUBLIC","isPrivate":false,"isEmpty":false}' if repo_exists else "",
+                    "",
+                )
             if args[:2] == ["repo", "create"]:
                 src = Path(args[args.index("--source") + 1])
                 subprocess.run(["git", "remote", "add", "origin", str(remote_bare)], cwd=str(src), check=True)
@@ -327,6 +332,7 @@ class CursorStoreTests(unittest.TestCase):
                 version="1.0.0",
                 private=False,
                 overwrite=False,
+                init_collection=False,
             ))
             second = store.cmd_publish(argparse.Namespace(
                 pack=str(icons_root / "Whitebeard"),
@@ -336,6 +342,7 @@ class CursorStoreTests(unittest.TestCase):
                 version="1.0.0",
                 private=False,
                 overwrite=False,
+                init_collection=False,
             ))
             with self.assertRaises(ValueError):
                 store.cmd_publish(argparse.Namespace(
@@ -346,6 +353,7 @@ class CursorStoreTests(unittest.TestCase):
                     version="1.1.0",
                     private=False,
                     overwrite=False,
+                    init_collection=False,
                 ))
             replaced = store.cmd_publish(argparse.Namespace(
                 pack=str(icons_root / "ZoroCursor"),
@@ -355,6 +363,7 @@ class CursorStoreTests(unittest.TestCase):
                 version="1.1.0",
                 private=False,
                 overwrite=True,
+                init_collection=False,
             ))
 
         self.assertFalse(first["reusedRepo"])
@@ -363,17 +372,286 @@ class CursorStoreTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in gh_calls if c[:2] == ["repo", "create"]), 1)
         self.assertEqual(second["slug"], "alice/ii-cursors:whitebeard")
 
-        # Verify both cursors and root index.json/README.md exist on the remote.
         check_clone = self.tmp / "verify-clone"
         subprocess.run(["git", "clone", str(remote_bare), str(check_clone)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         col_index = json.loads((check_clone / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(col_index["format"], store.COLLECTION_FORMAT)
         self.assertEqual(set(col_index["cursors"].keys()), {"zoro-cursor", "whitebeard"})
         self.assertEqual(col_index["cursors"]["zoro-cursor"]["version"], "1.1.0")
         self.assertTrue((check_clone / "cursors" / "zoro-cursor" / "cursors" / "left_ptr").is_file())
         self.assertTrue((check_clone / "cursors" / "whitebeard" / "cursors" / "left_ptr").is_file())
         readme = (check_clone / "README.md").read_text(encoding="utf-8")
+        self.assertIn(store.README_MARKER, readme)
         self.assertIn("zoro-cursor", readme)
         self.assertIn("whitebeard", readme)
+
+    def test_publish_rejects_visibility_mismatch_both_directions(self) -> None:
+        n = self._make_png("vis_n.png", (10, 120, 220, 255))
+        icons_root = self.tmp / "vis-icons"
+        cs.build_from_spec({
+            "name": "VisTheme",
+            "title": "Vis Theme",
+            "formats": ["xcursor"],
+            "sizes": [32],
+            "items": [{"role": "default", "path": str(n), "hotspotX": 0.0, "hotspotY": 0.0, "keepHotspot": False}],
+        }, target_root=icons_root)
+
+        def fail_if_mutated(*_args, **_kwargs):
+            raise AssertionError("Should never clone or push when visibility conflicts")
+
+        # 1. Private publish against existing PUBLIC repo -> blocked.
+        with mock.patch.object(store, "get_auth_status", return_value={"ok": True, "authenticated": True, "login": "alice"}), \
+             mock.patch.object(store, "_get_remote_repo_info", return_value={"name": "ii-cursors", "visibility": "PUBLIC", "isPrivate": False}), \
+             mock.patch.object(store, "_run_gh", side_effect=fail_if_mutated):
+            with self.assertRaises(store.StoreError) as ctx1:
+                store.cmd_publish(argparse.Namespace(
+                    pack=str(icons_root / "VisTheme"),
+                    repo="ii-cursors",
+                    cursor_id="vis-theme",
+                    description="Secret",
+                    version="1.0.0",
+                    private=True,
+                    overwrite=False,
+                    init_collection=False,
+                ))
+            self.assertTrue(ctx1.exception.payload.get("visibilityConflict"))
+
+        # 2. Public publish against existing PRIVATE repo -> blocked.
+        with mock.patch.object(store, "get_auth_status", return_value={"ok": True, "authenticated": True, "login": "alice"}), \
+             mock.patch.object(store, "_get_remote_repo_info", return_value={"name": "ii-cursors", "visibility": "PRIVATE", "isPrivate": True}), \
+             mock.patch.object(store, "_run_gh", side_effect=fail_if_mutated):
+            with self.assertRaises(store.StoreError) as ctx2:
+                store.cmd_publish(argparse.Namespace(
+                    pack=str(icons_root / "VisTheme"),
+                    repo="ii-cursors",
+                    cursor_id="vis-theme",
+                    description="Public",
+                    version="1.0.0",
+                    private=False,
+                    overwrite=False,
+                    init_collection=False,
+                ))
+            self.assertTrue(ctx2.exception.payload.get("visibilityConflict"))
+
+    def test_publish_protects_unrelated_repos_and_preserves_custom_readme(self) -> None:
+        import subprocess
+
+        remote_bare = self.tmp / "project.git"
+        seed = self.tmp / "seed-project"
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(remote_bare)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "clone", str(remote_bare), str(seed)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.name", "Alice"], cwd=str(seed), check=True)
+        subprocess.run(["git", "config", "user.email", "alice@example.com"], cwd=str(seed), check=True)
+        (seed / "README.md").write_text("# My Unrelated App\nDo not overwrite me!\n", encoding="utf-8")
+        (seed / "main.py").write_text("print('hi')\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=str(seed), check=True)
+        subprocess.run(["git", "commit", "-m", "initial"], cwd=str(seed), check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "push", "origin", "main"], cwd=str(seed), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        n = self._make_png("unrel_n.png", (180, 90, 20, 255))
+        icons_root = self.tmp / "unrel-icons"
+        cs.build_from_spec({
+            "name": "MyCursor",
+            "title": "My Cursor",
+            "formats": ["xcursor"],
+            "sizes": [32],
+            "items": [{"role": "default", "path": str(n), "hotspotX": 0.0, "hotspotY": 0.0, "keepHotspot": False}],
+        }, target_root=icons_root)
+
+        def fake_gh(args: list[str], cwd: Path | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
+            if args[:2] == ["repo", "view"]:
+                return subprocess.CompletedProcess(args, 0, '{"name":"project","visibility":"PUBLIC","isPrivate":false,"isEmpty":false}', "")
+            if args[:2] == ["repo", "clone"]:
+                return subprocess.run(["git", "clone", str(remote_bare), args[3]], capture_output=True, text=True)
+            if args[:2] == ["repo", "edit"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            raise AssertionError(f"Unexpected gh call: {args}")
+
+        with mock.patch.object(store, "get_auth_status", return_value={"ok": True, "authenticated": True, "login": "alice"}), \
+             mock.patch.object(store, "_gh_available", return_value=True), \
+             mock.patch.object(store, "_run_gh", side_effect=fake_gh):
+            # Without --init-collection -> rejected.
+            with self.assertRaises(store.StoreError) as ctx:
+                store.cmd_publish(argparse.Namespace(
+                    pack=str(icons_root / "MyCursor"),
+                    repo="project",
+                    cursor_id="my-cursor",
+                    description="desc",
+                    version="1.0.0",
+                    private=False,
+                    overwrite=False,
+                    init_collection=False,
+                ))
+            self.assertTrue(ctx.exception.payload.get("needsInitConfirm"))
+
+            # With --init-collection -> succeeds and preserves custom README.md!
+            store.cmd_publish(argparse.Namespace(
+                pack=str(icons_root / "MyCursor"),
+                repo="project",
+                cursor_id="my-cursor",
+                description="desc",
+                version="1.0.0",
+                private=False,
+                overwrite=False,
+                init_collection=True,
+            ))
+
+        verify = self.tmp / "verify-project"
+        subprocess.run(["git", "clone", str(remote_bare), str(verify)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertEqual((verify / "README.md").read_text(encoding="utf-8"), "# My Unrelated App\nDo not overwrite me!\n")
+        self.assertTrue((verify / "main.py").is_file())
+        self.assertTrue((verify / "cursors" / "my-cursor" / "cursors" / "left_ptr").is_file())
+
+        # Malformed index.json must be rejected even with init_collection=True.
+        (verify / "index.json").write_text("{not valid json", encoding="utf-8")
+        subprocess.run(["git", "config", "user.name", "Alice"], cwd=str(verify), check=True)
+        subprocess.run(["git", "config", "user.email", "alice@example.com"], cwd=str(verify), check=True)
+        subprocess.run(["git", "add", "index.json"], cwd=str(verify), check=True)
+        subprocess.run(["git", "commit", "-m", "corrupt"], cwd=str(verify), check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "push", "origin", "main"], cwd=str(verify), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with mock.patch.object(store, "get_auth_status", return_value={"ok": True, "authenticated": True, "login": "alice"}), \
+             mock.patch.object(store, "_gh_available", return_value=True), \
+             mock.patch.object(store, "_run_gh", side_effect=fake_gh):
+            with self.assertRaises(ValueError):
+                store.cmd_publish(argparse.Namespace(
+                    pack=str(icons_root / "MyCursor"),
+                    repo="project",
+                    cursor_id="my-cursor-2",
+                    description="desc",
+                    version="1.0.0",
+                    private=False,
+                    overwrite=False,
+                    init_collection=True,
+                ))
+
+    def test_install_refuses_silent_overwrite_for_pack_and_linux_theme(self) -> None:
+        n = self._make_png("ov_n.png", (30, 120, 210, 255))
+        icons_root = self.tmp / "ov-icons"
+        cs.build_from_spec({
+            "name": "Existing",
+            "title": "Existing",
+            "formats": ["xcursor"],
+            "sizes": [32],
+            "items": [{"role": "default", "path": str(n), "hotspotX": 0.0, "hotspotY": 0.0, "keepHotspot": False}],
+        }, target_root=icons_root)
+        marker = icons_root / "Existing" / "custom-keep.txt"
+        marker.write_text("keep me", encoding="utf-8")
+
+        pack_zip = self.tmp / "Existing.zip"
+        cs.export_cursor_pack({
+            "name": "Existing",
+            "title": "Existing",
+            "items": [{"role": "default", "path": str(n), "hotspotX": 0.0, "hotspotY": 0.0, "keepHotspot": False}],
+        }, pack_zip)
+
+        with self.assertRaises(store.StoreError) as ctx:
+            store._install_from_archive("bob/existing", pack_zip, "Existing", icons_root, overwrite=False)
+        self.assertTrue(ctx.exception.payload.get("conflict"))
+        self.assertEqual(ctx.exception.payload.get("suggestedRename"), "Existing-2")
+        self.assertTrue(marker.is_file())
+
+        # Rename installs safely without touching the existing theme.
+        renamed = store._install_from_archive("bob/existing", pack_zip, "Existing-2", icons_root, overwrite=False)
+        self.assertTrue(renamed["ok"])
+        self.assertTrue(marker.is_file())
+        self.assertTrue((icons_root / "Existing-2" / "cursors" / "left_ptr").is_file())
+
+        # Linux theme install-theme also refuses overwrite unless explicitly set.
+        with self.assertRaises(FileExistsError):
+            cs.cmd_install_theme(argparse.Namespace(
+                theme_dir=str(icons_root / "Existing-2"),
+                name="Existing",
+                out_dir=str(icons_root),
+                overwrite=False,
+            ))
+        self.assertTrue(marker.is_file())
+
+    def test_discover_queries_topic_only_so_collection_cursors_are_searchable(self) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        col_index = {
+            "format": store.COLLECTION_FORMAT,
+            "schema": 1,
+            "author": "alice",
+            "cursors": {
+                "zoro": {"id": "zoro", "name": "Zoro", "title": "Zoro Blades", "description": "Three swords", "version": "1.0.0"},
+                "whitebeard": {"id": "whitebeard", "name": "Whitebeard", "title": "Naginata", "description": "Polearm", "version": "1.0.0"},
+            },
+        }
+
+        def realistic_github_search(endpoint: str):
+            q = (parse_qs(urlparse(endpoint).query).get("q") or [""])[0]
+            # Mimic real GitHub repo search: "zoro" isn't in repo metadata, so only bare topic search returns ii-cursors.
+            if q.strip() != f"topic:{store.TOPIC}":
+                return {"items": []}
+            return {
+                "items": [{
+                    "full_name": "alice/ii-cursors",
+                    "name": "ii-cursors",
+                    "description": "Cursor collection",
+                    "default_branch": "main",
+                    "pushed_at": "2026-12-31T10:00:00Z",
+                    "stargazers_count": 3,
+                    "html_url": "https://github.com/alice/ii-cursors",
+                    "owner": {"login": "alice"},
+                }]
+            }
+
+        with mock.patch.object(store, "_github_get_json", side_effect=realistic_github_search), \
+             mock.patch.object(store, "_fetch_raw_json", return_value=col_index):
+            res = store.cmd_discover(argparse.Namespace(query="zoro", limit=30, force=True))
+        self.assertEqual([r["slug"] for r in res["results"]], ["alice/ii-cursors:zoro"])
+
+    def test_remove_deletes_only_selected_twin_and_syncs_store_index(self) -> None:
+        root_a = self.tmp / "home_icons"
+        root_b = self.tmp / "data_icons"
+        for root in (root_a, root_b):
+            (root / "Twin" / "cursors").mkdir(parents=True)
+            (root / "Twin" / "cursors" / "left_ptr").write_bytes(b"fake")
+
+        store.save_index({
+            "version": 1,
+            "themes": {
+                "Twin": {
+                    "slug": "alice/ii-cursors:twin",
+                    "version": "1.0.0",
+                    "installDir": str(root_b / "Twin"),
+                }
+            },
+        })
+
+        with mock.patch.object(cs, "user_icon_roots", return_value=[root_a, root_b]):
+            # Ambiguous delete without --dir must refuse to delete both.
+            with self.assertRaises(ValueError):
+                cs.cmd_remove(argparse.Namespace(name="Twin", dir="", icons_dir=""))
+            self.assertTrue((root_a / "Twin").is_dir())
+            self.assertTrue((root_b / "Twin").is_dir())
+
+            # Deleting root_b/Twin removes ONLY root_b/Twin and drops the matching Store index entry.
+            res = cs.cmd_remove(argparse.Namespace(name="Twin", dir=str(root_b / "Twin"), icons_dir=""))
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["removed"], [str((root_b / "Twin").resolve())])
+            self.assertTrue(res["storeSynced"])
+            self.assertTrue((root_a / "Twin").is_dir())
+            self.assertFalse((root_b / "Twin").exists())
+            self.assertEqual(store.load_index()["themes"], {})
+
+    def test_private_repo_download_and_raw_fetch_use_gh_auth(self) -> None:
+        import subprocess
+
+        fake_tar = b"\x1f\x8bFAKE_TARBALL"
+        with mock.patch.object(store, "_gh_available", return_value=True), \
+             mock.patch.object(store, "_run_gh_bytes", return_value=subprocess.CompletedProcess([], 0, fake_tar, b"")) as m_bytes, \
+             mock.patch.object(cs, "fetch_url_to_file", side_effect=AssertionError("must use gh api for private repo")):
+            out = store._download_repo_tarball("alice/private-cursors", "main", self.tmp / "priv_dl", is_private=True)
+            self.assertEqual(out.read_bytes(), fake_tar)
+            m_bytes.assert_called_once()
+
+        with mock.patch.object(store, "_gh_available", return_value=True), \
+             mock.patch.object(store, "_run_gh", return_value=subprocess.CompletedProcess([], 0, '{"schema": 1, "cursors": {}}', "")) as m_gh:
+            data = store._fetch_raw_json("alice/private-cursors", "main", "index.json")
+            self.assertEqual(data, {"schema": 1, "cursors": {}})
+            self.assertIn("repos/alice/private-cursors/contents/index.json", m_gh.call_args[0][0][1])
 
     def test_stage_publish_linux_theme_dir_and_symlink_guard(self) -> None:
         n = self._make_png("n.png", (209, 67, 42, 255))

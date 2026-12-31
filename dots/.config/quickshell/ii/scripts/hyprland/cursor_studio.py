@@ -2555,6 +2555,9 @@ def cmd_install_theme(args: argparse.Namespace) -> dict:
     dest_root = (Path(args.out_dir) if args.out_dir else icons_dir()).expanduser().resolve()
     dest_root.mkdir(parents=True, exist_ok=True)
     final_dir = dest_root / theme_name
+    overwrite = bool(getattr(args, "overwrite", False))
+    if final_dir.exists() and not overwrite:
+        raise FileExistsError(f"Theme {theme_name!r} already exists. Enable overwrite or pick another name.")
     stage_dir = Path(tempfile.mkdtemp(prefix=f".{sanitize_theme_name(theme_name)}-", dir=str(dest_root)))
     os.chmod(stage_dir, 0o755)
 
@@ -2604,14 +2607,72 @@ def cmd_install_theme(args: argparse.Namespace) -> dict:
     }
 
 
+def _sync_store_index_after_remove(name: str, removed_path: Path, roots: list[Path]) -> bool:
+    """Drop stale Cursor Store entry when the removed folder matches or no local copy remains."""
+    state_base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
+    idx_file = state_base / "quickshell" / "cursor-store" / "index.json"
+    if not idx_file.is_file():
+        return False
+    try:
+        data = json.loads(idx_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    themes = data.get("themes") if isinstance(data, dict) else None
+    if not isinstance(themes, dict) or name not in themes:
+        return False
+
+    entry = themes.get(name) if isinstance(themes.get(name), dict) else {}
+    recorded_dir = str(entry.get("installDir") or "").strip()
+    removed_resolved = removed_path.resolve()
+    should_remove = False
+    if recorded_dir:
+        try:
+            should_remove = Path(recorded_dir).expanduser().resolve() == removed_resolved
+        except OSError:
+            should_remove = False
+    else:
+        still_exists = any(
+            (r / name).is_dir() and (((r / name) / "cursors").is_dir() or ((r / name) / "hyprcursors").is_dir())
+            for r in roots
+        )
+        should_remove = not still_exists
+
+    if not should_remove:
+        return False
+    themes.pop(name, None)
+    tmp = idx_file.parent / f".{idx_file.name}-{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(idx_file)
+    return True
+
+
 def cmd_remove(args: argparse.Namespace) -> dict:
     name = validate_theme_name(args.name)
-    roots = [Path(args.icons_dir).resolve()] if args.icons_dir else user_icon_roots()
+    roots = [Path(args.icons_dir).expanduser().resolve()] if args.icons_dir else [r.resolve() for r in user_icon_roots()]
     system_prefixes = [Path("/usr/share/icons").resolve(), Path("/usr/local/share/icons").resolve()]
-    removed: list[str] = []
     for root in roots:
         if any(root == sp or sp in root.parents for sp in system_prefixes):
             raise ValueError(f"Refusing to remove themes from system directory: {root}")
+
+    explicit_dir = str(getattr(args, "dir", "") or "").strip()
+    if explicit_dir:
+        candidate = Path(explicit_dir).expanduser().resolve()
+        if any(candidate == sp or sp in candidate.parents for sp in system_prefixes):
+            raise ValueError(f"Refusing to remove themes from system directory: {candidate}")
+        if candidate.parent not in roots:
+            raise ValueError(f"Refusing to remove path outside allowed user icon directories: {candidate}")
+        if candidate.name != name:
+            raise ValueError(f"Selected directory {candidate.name!r} does not match theme name {name!r}.")
+        if not candidate.is_dir():
+            raise FileNotFoundError(f"User cursor theme directory not found: {candidate}")
+        if not ((candidate / "cursors").is_dir() or (candidate / "hyprcursors").is_dir()):
+            raise ValueError(f"{candidate} does not look like a cursor theme directory")
+        shutil.rmtree(candidate)
+        synced = _sync_store_index_after_remove(name, candidate, roots)
+        return {"ok": True, "removed": [str(candidate)], "storeSynced": synced}
+
+    matches: list[Path] = []
+    for root in roots:
         candidate = (root / name).resolve()
         if candidate.parent != root:
             raise ValueError(f"Refusing to remove path outside {root}")
@@ -2619,11 +2680,18 @@ def cmd_remove(args: argparse.Namespace) -> dict:
             continue
         if not ((candidate / "cursors").is_dir() or (candidate / "hyprcursors").is_dir()):
             raise ValueError(f"{candidate} does not look like a cursor theme directory")
-        shutil.rmtree(candidate)
-        removed.append(str(candidate))
-    if not removed:
+        matches.append(candidate)
+
+    if not matches:
         raise FileNotFoundError(f"User cursor theme not found: {name}")
-    return {"ok": True, "removed": removed}
+    if len(matches) > 1:
+        joined = ", ".join(str(m) for m in matches)
+        raise ValueError(f"Multiple installations of '{name}' found ({joined}). Specify --dir to delete only one.")
+
+    target = matches[0]
+    shutil.rmtree(target)
+    synced = _sync_store_index_after_remove(name, target, roots)
+    return {"ok": True, "removed": [str(target)], "storeSynced": synced}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2670,6 +2738,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_install.add_argument("theme_dir")
     p_install.add_argument("--name", default="")
     p_install.add_argument("--out-dir", default="")
+    p_install.add_argument("--overwrite", action="store_true")
 
     p_two = sub.add_parser("two-images", help="Quickly build a cursor theme from 1 normal + 1 hover/link image.")
     p_two.add_argument("--normal", required=True)
@@ -2703,6 +2772,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_rm = sub.add_parser("remove", help="Delete a user-installed cursor theme from ~/.local/share/icons or ~/.icons.")
     p_rm.add_argument("name")
+    p_rm.add_argument("--dir", default="")
     p_rm.add_argument("--icons-dir", default="")
 
     return parser

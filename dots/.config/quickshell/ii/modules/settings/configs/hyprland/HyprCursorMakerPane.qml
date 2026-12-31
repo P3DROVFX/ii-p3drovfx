@@ -703,7 +703,7 @@ HyprPane {
         const name = maker.sanitizedName || maker.readyTheme.suggestedName || "CustomCursor";
         maker.busy = true;
         maker.setStatus(Translation.tr("Installing %1…").arg(name), "download", false);
-        buildProc.command = maker._runPy(["install-theme", maker.readyTheme.linuxThemeDir, "--name", name]);
+        buildProc.command = maker._runPy(["install-theme", maker.readyTheme.linuxThemeDir, "--name", name, "--overwrite"]);
         buildProc.running = true;
     }
 

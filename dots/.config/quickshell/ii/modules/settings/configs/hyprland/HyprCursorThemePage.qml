@@ -24,6 +24,9 @@ HyprSubPage {
 
     property string confirmDeleteName: ""
 
+    property string confirmDeleteDir: ""
+    property string deleteError: ""
+
     readonly property string homeDir: FileUtils.trimFileProtocol(String(Directories.home ?? ""))
     readonly property string scriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland/cursor_studio.py`)
     readonly property string query: search.text.trim().toLowerCase()
@@ -41,25 +44,59 @@ HyprSubPage {
         return page.homeDir !== "" && dir.startsWith(page.homeDir) ? "~" + dir.slice(page.homeDir.length) : dir;
     }
 
+    function themeFullPath(dir: string, name: string): string {
+        const base = String(dir ?? "").replace(/\/+$/, "");
+        const n = String(name ?? "");
+        if (base === "" || n === "") return base;
+        if (base.endsWith("/" + n)) return base;
+        return `${base}/${n}`;
+    }
+
     function isUserOwned(dir: string): bool {
         if (page.homeDir === "") return false;
         return dir.startsWith(page.homeDir + "/.local/share/icons")
             || dir.startsWith(page.homeDir + "/.icons");
     }
 
-    function removeTheme(name: string) {
+    function removeTheme(name: string, dir: string) {
         if (removeProc.running) return;
+        const fullDir = page.themeFullPath(dir, name);
         page.confirmDeleteName = "";
-        removeProc.command = ["python3", page.scriptPath, "remove", name];
+        page.confirmDeleteDir = "";
+        page.deleteError = "";
+        removeProc.command = ["python3", page.scriptPath, "remove", name, "--dir", fullDir];
         removeProc.running = true;
     }
 
     Process {
         id: removeProc
-        onExited: code => {
-            if (code === 0)
-                HyprlandEnv.refreshThemes();
+        stdout: StdioCollector {
+            id: removeOut
         }
+        onExited: code => {
+            if (code === 0) {
+                page.deleteError = "";
+                HyprlandEnv.refreshThemes();
+                CursorStore.refreshInstalled();
+                CursorStore.checkUpdates();
+            } else {
+                let msg = Translation.tr("Could not delete cursor theme.");
+                try {
+                    const data = JSON.parse(String(removeOut.text));
+                    if (data?.error) msg = String(data.error);
+                } catch (_err) {}
+                page.deleteError = msg;
+            }
+        }
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        visible: page.deleteError !== ""
+        text: page.deleteError
+        wrapMode: Text.WordWrap
+        font.pixelSize: Appearance.font.pixelSize.smaller
+        color: Appearance.m3colors.m3error
     }
 
     HyprSearchField {
@@ -124,7 +161,7 @@ HyprSubPage {
 
         readonly property bool current: tile.theme.name === HyprlandEnv.cursorTheme
         readonly property bool removable: !tile.current && page.isUserOwned(String(tile.theme.dir ?? ""))
-        readonly property bool confirming: page.confirmDeleteName === tile.theme.name
+        readonly property bool confirming: page.confirmDeleteName === tile.theme.name && page.confirmDeleteDir === String(tile.theme.dir ?? "")
         readonly property color ink: tile.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
 
         buttonRadius: Appearance.rounding.large
@@ -190,8 +227,12 @@ HyprSubPage {
                     colBackground: tile.confirming ? Appearance.m3colors.m3error : "transparent"
                     colBackgroundHover: tile.confirming ? Appearance.m3colors.m3error : Appearance.colors.colLayer3Hover
                     onClicked: {
-                        if (tile.confirming) page.removeTheme(tile.theme.name);
-                        else page.confirmDeleteName = tile.theme.name;
+                        if (tile.confirming) {
+                            page.removeTheme(tile.theme.name, String(tile.theme.dir ?? ""));
+                        } else {
+                            page.confirmDeleteName = tile.theme.name;
+                            page.confirmDeleteDir = String(tile.theme.dir ?? "");
+                        }
                     }
                     contentItem: RowLayout {
                         spacing: 4

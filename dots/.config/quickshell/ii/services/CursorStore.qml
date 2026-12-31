@@ -23,6 +23,13 @@ Singleton {
         return "python3";
     }
 
+    property var _allDiscoverResults: []
+    property bool _hasDiscoverCache: false
+    property string _currentQuery: ""
+    property int _discoverSeq: 0
+    property int _activeDiscoverSeq: 0
+    property var _pendingDiscover: null
+
     property var discoverResults: []
     property bool discovering: false
     property string discoverError: ""
@@ -37,9 +44,31 @@ Singleton {
     property string statusText: ""
     property bool statusError: false
     property var pendingPublishTheme: null
+    property var installConflict: null
+    property var publishInitPrompt: null
 
     property string _pendingInstallTheme: ""
     property bool _pendingInstallApply: false
+    property string _awaitingApplyTheme: ""
+    property string _awaitingApplyVersion: ""
+
+    Connections {
+        target: HyprlandEnv
+        function onCursorApplyFinished(theme: string, ok: bool, error: string) {
+            if (root._awaitingApplyTheme === "" || theme !== root._awaitingApplyTheme) return;
+            const ver = root._awaitingApplyVersion || "1.0.0";
+            root._awaitingApplyTheme = "";
+            root._awaitingApplyVersion = "";
+            if (ok) {
+                root._setStatus(Translation.tr("Installed and applied %1 (v%2).").arg(theme).arg(ver), false);
+            } else {
+                root._setStatus(
+                    Translation.tr("Installed %1 (v%2), but could not apply it: %3").arg(theme).arg(ver).arg(error || Translation.tr("unknown error")),
+                    true
+                );
+            }
+        }
+    }
 
     function _runPy(args: var): var {
         return [
@@ -58,15 +87,58 @@ Singleton {
         root.statusError = isErr;
     }
 
-    function discover(query: string, limit: int, force: bool) {
-        if (discoverProc.running) return;
+    function _matchesQuery(row: var, query: string): bool {
+        const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(t => t !== "");
+        if (terms.length === 0) return true;
+        const haystack = [
+            row?.slug ?? "",
+            row?.cursorId ?? "",
+            row?.name ?? "",
+            row?.title ?? "",
+            row?.description ?? "",
+            row?.author ?? ""
+        ].join(" ").toLowerCase();
+        return terms.every(t => haystack.indexOf(t) >= 0);
+    }
+
+    function _applyLocalFilter() {
+        const q = root._currentQuery;
+        root.discoverResults = Array.from(root._allDiscoverResults ?? []).filter(r => root._matchesQuery(r, q));
+    }
+
+    function _startDiscover(limit: int, force: bool) {
+        root._discoverSeq += 1;
+        root._activeDiscoverSeq = root._discoverSeq;
         root.discovering = true;
         root.discoverError = "";
         root.discoverStale = false;
-        const args = ["discover", "--query", String(query ?? ""), "--limit", String(limit || 30)];
+        const args = ["discover", "--query", "", "--limit", String(limit || 30)];
         if (force) args.push("--force");
+        discoverProc.seq = root._activeDiscoverSeq;
         discoverProc.command = root._runPy(args);
         discoverProc.running = true;
+    }
+
+    function discover(query: string, limit: int, force: bool) {
+        root._currentQuery = String(query ?? "");
+        const lim = limit || 30;
+        if (root._hasDiscoverCache && !force) {
+            root._applyLocalFilter();
+            return;
+        }
+        if (discoverProc.running) {
+            root._pendingDiscover = { "limit": lim, "force": Boolean(force) };
+            return;
+        }
+        root._startDiscover(lim, Boolean(force));
+    }
+
+    function clearInstallConflict() {
+        root.installConflict = null;
+    }
+
+    function clearPublishInitPrompt() {
+        root.publishInitPrompt = null;
     }
 
     function refreshInstalled() {
@@ -82,15 +154,18 @@ Singleton {
         updatesProc.running = true;
     }
 
-    function installPack(slug: string, nameOverride: string, applyNow: bool) {
+    function installPack(slug: string, nameOverride: string, applyNow: bool, overwrite: bool) {
         if (actionProc.running || slug === "") return;
+        root.installConflict = null;
         root.working = true;
         root.busySlug = slug;
-        root._pendingInstallApply = applyNow;
+        root._pendingInstallApply = Boolean(applyNow);
         root._setStatus(Translation.tr("Installing %1…").arg(slug), false);
         const args = ["install", slug];
         if (nameOverride && nameOverride.trim() !== "")
             args.push("--name", nameOverride.trim());
+        if (overwrite)
+            args.push("--overwrite");
         actionProc.action = "install";
         actionProc.command = root._runPy(args);
         actionProc.running = true;
@@ -98,17 +173,19 @@ Singleton {
 
     function updatePack(themeName: string, applyNow: bool) {
         if (actionProc.running || themeName === "") return;
+        root.installConflict = null;
         root.working = true;
         root.busySlug = themeName;
-        root._pendingInstallApply = applyNow;
+        root._pendingInstallApply = Boolean(applyNow);
         root._setStatus(Translation.tr("Updating %1…").arg(themeName), false);
         actionProc.action = "update";
         actionProc.command = root._runPy(["update", themeName]);
         actionProc.running = true;
     }
 
-    function publishPack(packPath: string, repoName: string, cursorId: string, description: string, version: string, isPrivate: bool, overwrite: bool) {
+    function publishPack(packPath: string, repoName: string, cursorId: string, description: string, version: string, isPrivate: bool, overwrite: bool, initCollection: bool) {
         if (actionProc.running) return;
+        root.publishInitPrompt = null;
         const repo = (repoName && repoName.trim() !== "") ? repoName.trim() : "ii-cursors";
         const cid = (cursorId && cursorId.trim() !== "") ? cursorId.trim() : "";
         root.working = true;
@@ -125,6 +202,7 @@ Singleton {
         if (description && description.trim() !== "") args.push("--description", description.trim());
         if (isPrivate) args.push("--private");
         if (overwrite) args.push("--overwrite");
+        if (initCollection) args.push("--init-collection");
         actionProc.action = "publish";
         actionProc.command = root._runPy(args);
         actionProc.running = true;
@@ -141,20 +219,33 @@ Singleton {
 
     Process {
         id: discoverProc
+        property int seq: 0
         stdout: StdioCollector {
             id: discoverOut
         }
         onExited: code => {
+            const isLatest = discoverProc.seq === root._activeDiscoverSeq;
+            const pending = root._pendingDiscover;
+            root._pendingDiscover = null;
             root.discovering = false;
-            let data = null;
-            try { data = JSON.parse(String(discoverOut.text)); } catch (_err) {}
-            if (code !== 0 || !data || !data.ok) {
-                root.discoverError = data?.error ?? Translation.tr("Could not reach GitHub.");
-                return;
+
+            if (isLatest) {
+                let data = null;
+                try { data = JSON.parse(String(discoverOut.text)); } catch (_err) {}
+                if (code !== 0 || !data || !data.ok) {
+                    root.discoverError = data?.error ?? Translation.tr("Could not reach GitHub.");
+                } else {
+                    root._allDiscoverResults = data.results ?? [];
+                    root._hasDiscoverCache = true;
+                    root._applyLocalFilter();
+                    root.discoverStale = data.stale === true;
+                    if (data.warning) root.discoverError = String(data.warning);
+                }
             }
-            root.discoverResults = data.results ?? [];
-            root.discoverStale = data.stale === true;
-            if (data.warning) root.discoverError = String(data.warning);
+
+            if (pending) {
+                root._startDiscover(pending.limit, pending.force);
+            }
         }
     }
 
@@ -199,20 +290,45 @@ Singleton {
             let data = null;
             try { data = JSON.parse(String(actionOut.text)); } catch (_err) {}
             if (code !== 0 || !data || !data.ok) {
+                if (data && data.conflict === true) {
+                    root.installConflict = {
+                        "slug": String(data.slug ?? ""),
+                        "theme": String(data.theme ?? ""),
+                        "existingDir": String(data.existingDir ?? ""),
+                        "suggestedRename": String(data.suggestedRename ?? (String(data.theme ?? "Cursor") + "-2")),
+                        "applyNow": root._pendingInstallApply,
+                        "message": String(data.error ?? Translation.tr("A local theme with this name already exists."))
+                    };
+                    root._setStatus(root.installConflict.message, true);
+                    return;
+                }
+                if (data && data.needsInitConfirm === true) {
+                    root.publishInitPrompt = {
+                        "repoSlug": String(data.repoSlug ?? ""),
+                        "message": String(data.error ?? Translation.tr("This repository is not yet a Cursor Store collection."))
+                    };
+                    root._setStatus(root.publishInitPrompt.message, true);
+                    return;
+                }
                 root._setStatus(data?.error ?? Translation.tr("Action failed."), true);
                 return;
             }
             if (actionProc.action === "install" || actionProc.action === "update") {
                 const theme = String(data.theme ?? "");
-                root._setStatus(
-                    root._pendingInstallApply
-                        ? Translation.tr("Installed and applied %1 (v%2).").arg(theme).arg(data.version ?? "1.0.0")
-                        : Translation.tr("Installed %1 (v%2).").arg(theme).arg(data.version ?? "1.0.0"),
-                    false
-                );
+                const ver = String(data.version ?? "1.0.0");
+                if (root._pendingInstallApply && theme !== "") {
+                    root._awaitingApplyTheme = theme;
+                    root._awaitingApplyVersion = ver;
+                    root._setStatus(Translation.tr("Installed %1 (v%2). Applying cursor…").arg(theme).arg(ver), false);
+                } else {
+                    root._awaitingApplyTheme = "";
+                    root._awaitingApplyVersion = "";
+                    root._setStatus(Translation.tr("Installed %1 (v%2).").arg(theme).arg(ver), false);
+                }
                 HyprlandEnv.refreshAfterCursorInstall(theme, root._pendingInstallApply);
                 root.refreshInstalled();
-                root.discover("", 30, false);
+                root.checkUpdates();
+                root.discover(root._currentQuery, 30, true);
             } else if (actionProc.action === "publish") {
                 const repoLabel = data.repoSlug || data.slug;
                 const cursorLabel = data.cursorId || data.theme || data.slug;
@@ -223,10 +339,12 @@ Singleton {
                     false
                 );
                 root.refreshInstalled();
+                root.checkUpdates();
             } else if (actionProc.action === "unlink") {
                 root._setStatus(Translation.tr("Unlinked %1 from GitHub updates.").arg(data.theme), false);
                 root.refreshInstalled();
-                root.discover("", 30, false);
+                root.checkUpdates();
+                root.discover(root._currentQuery, 30, true);
             }
         }
     }

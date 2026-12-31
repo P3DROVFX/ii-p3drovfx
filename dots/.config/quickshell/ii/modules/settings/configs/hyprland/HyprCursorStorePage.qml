@@ -170,6 +170,143 @@ HyprSubPage {
         color: CursorStore.statusError ? Appearance.m3colors.m3error : Appearance.colors.colSubtext
     }
 
+    // Install conflict prompt (Replace / Rename / Cancel)
+    Rectangle {
+        id: conflictCard
+        visible: CursorStore.installConflict !== null
+        Layout.fillWidth: true
+        implicitHeight: conflictCol.implicitHeight + 24
+        radius: Appearance.rounding.large
+        color: Appearance.colors.colSecondaryContainer
+
+        property string renameValue: ""
+        Connections {
+            target: CursorStore
+            function onInstallConflictChanged() {
+                if (CursorStore.installConflict)
+                    conflictCard.renameValue = String(CursorStore.installConflict.suggestedRename ?? "");
+            }
+        }
+
+        ColumnLayout {
+            id: conflictCol
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                margins: 12
+            }
+            spacing: 8
+
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colOnSecondaryContainer
+                text: CursorStore.installConflict ? String(CursorStore.installConflict.message ?? "") : ""
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                MaterialTextField {
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("New local theme name")
+                    text: conflictCard.renameValue
+                    onTextChanged: {
+                        if (conflictCard.renameValue !== text) conflictCard.renameValue = text;
+                    }
+                }
+
+                HyprPill {
+                    prominent: true
+                    enabled: !CursorStore.working && conflictCard.renameValue.trim() !== ""
+                    materialIcon: "drive_file_rename_outline"
+                    mainText: Translation.tr("Install renamed")
+                    onClicked: {
+                        const c = CursorStore.installConflict;
+                        if (c) CursorStore.installPack(String(c.slug), conflictCard.renameValue.trim(), Boolean(c.applyNow), false);
+                    }
+                }
+
+                HyprPill {
+                    enabled: !CursorStore.working
+                    materialIcon: "swap_horiz"
+                    mainText: Translation.tr("Replace")
+                    onClicked: {
+                        const c = CursorStore.installConflict;
+                        if (c) CursorStore.installPack(String(c.slug), String(c.theme), Boolean(c.applyNow), true);
+                    }
+                }
+
+                HyprPill {
+                    materialIcon: "close"
+                    mainText: Translation.tr("Cancel")
+                    onClicked: CursorStore.clearInstallConflict()
+                }
+            }
+        }
+    }
+
+    // Non-collection existing repo confirmation prompt
+    Rectangle {
+        visible: CursorStore.publishInitPrompt !== null
+        Layout.fillWidth: true
+        implicitHeight: initCol.implicitHeight + 24
+        radius: Appearance.rounding.large
+        color: Appearance.colors.colSecondaryContainer
+
+        ColumnLayout {
+            id: initCol
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                margins: 12
+            }
+            spacing: 8
+
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colOnSecondaryContainer
+                text: CursorStore.publishInitPrompt ? String(CursorStore.publishInitPrompt.message ?? "") : ""
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Item { Layout.fillWidth: true }
+
+                HyprPill {
+                    materialIcon: "close"
+                    mainText: Translation.tr("Cancel")
+                    onClicked: CursorStore.clearPublishInitPrompt()
+                }
+
+                HyprPill {
+                    prominent: true
+                    enabled: !CursorStore.working
+                    materialIcon: "create_new_folder"
+                    mainText: Translation.tr("Initialize collection & publish")
+                    onClicked: CursorStore.publishPack(
+                        page.publishPackPath,
+                        page.publishRepoName.trim(),
+                        page.publishCursorId.trim(),
+                        page.publishDescription.trim(),
+                        page.publishVersion.trim() || "1.0.0",
+                        page.publishPrivate,
+                        page.publishOverwrite,
+                        true
+                    )
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Tab 0: Browse
 
     ColumnLayout {
@@ -191,7 +328,7 @@ HyprSubPage {
                 id: searchField
                 Layout.fillWidth: true
                 placeholderText: Translation.tr("Search community cursors…")
-                onTextChanged: searchDebounce.restart()
+                onTextChanged: CursorStore.discover(searchField.text, 30, false)
                 onAccepted: {
                     searchDebounce.stop();
                     CursorStore.discover(searchField.text, 30, true);
@@ -391,6 +528,7 @@ HyprSubPage {
                     }
 
                     HyprPill {
+                        visible: instRow.modelData.localExists !== false
                         materialIcon: "check"
                         mainText: Translation.tr("Apply")
                         onClicked: HyprlandEnv.applyCursor(String(instRow.modelData.theme), HyprlandEnv.cursorSize)
@@ -600,7 +738,8 @@ HyprSubPage {
                     page.publishDescription.trim(),
                     page.publishVersion.trim() || "1.0.0",
                     page.publishPrivate,
-                    page.publishOverwrite
+                    page.publishOverwrite,
+                    false
                 )
             }
         }
@@ -733,7 +872,12 @@ HyprSubPage {
                         : card.entry.updateAvailable ? Translation.tr("Update")
                         : card.entry.installed ? Translation.tr("Reinstall")
                         : (page.applyOnInstall ? Translation.tr("Install & apply") : Translation.tr("Install"))
-                    onClicked: CursorStore.installPack(String(card.entry.slug), "", page.applyOnInstall)
+                    onClicked: {
+                        if (card.entry.installed && String(card.entry.installedTheme ?? "") !== "")
+                            CursorStore.updatePack(String(card.entry.installedTheme), page.applyOnInstall);
+                        else
+                            CursorStore.installPack(String(card.entry.slug), "", page.applyOnInstall, false);
+                    }
                 }
 
                 Item { Layout.fillWidth: true }
