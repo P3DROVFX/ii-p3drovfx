@@ -323,7 +323,10 @@ PopupWindow {
 
     visible: (everShown || active) && (compactMode || _parentShown)
     color: "transparent"
-    readonly property Region cardRegion: Region { item: popupBackground }
+    // Taken from a stand-in at the card's resting rect, not the card: the
+    // region is measured through the open motion's scale and slide and not
+    // re-measured after, which left the header (and its close button) outside.
+    readonly property Region cardRegion: Region { item: cardHitArea }
     readonly property Region noRegion: Region {}
     mask: active ? cardRegion : noRegion
 
@@ -473,6 +476,14 @@ PopupWindow {
     implicitHeight: compactMode
         ? dockRoot.maxWindowPreviewHeight + (isVertical ? 0 : dockRoot.windowControlsHeight) + _extra + 5
         : isVertical ? dockWindow?.height ?? 0 : dockRoot.maxWindowPreviewHeight + dockRoot.windowControlsHeight + _extra + 5 + _lensRoom
+
+    Item {
+        id: cardHitArea
+        x: popupBackground.x
+        y: popupBackground.y
+        width: popupBackground.width
+        height: popupBackground.height
+    }
 
     StyledRectangularShadow {
         target: popupBackground
