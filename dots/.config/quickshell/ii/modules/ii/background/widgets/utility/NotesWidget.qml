@@ -351,6 +351,11 @@ AbstractBackgroundWidget {
                     onClicked: root.notesWindowOpen = false
                 }
 
+                StyledDropShadow {
+                    target: dialogCard
+                    visible: Config.options.background.widgets.enableShadows ?? true
+                }
+
                 // Dialog card container
                 Rectangle {
                     id: dialogCard
@@ -364,11 +369,6 @@ AbstractBackgroundWidget {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: mouse => mouse.accepted = true
-                    }
-
-                    StyledDropShadow {
-                        target: dialogCard
-                        visible: Config.options.background.widgets.enableShadows ?? true
                     }
 
                     ColumnLayout {
