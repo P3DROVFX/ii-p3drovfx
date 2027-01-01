@@ -40,7 +40,10 @@ happens (`~/Projects/ii-tools/tools/measure.sh` checks this).
   phone that is not connected (at the address it last connected from) and to the LAN
   broadcast: at start (0, 3, 10, 30 and 90 s) and again after a resume. The app listens
   there while it stays connected and retries that PC at once, instead of waiting out a
-  backoff that a sleeping phone stretches to many minutes.
+  backoff that a sleeping phone stretches to many minutes. A connected phone hears the
+  broadcast too: it sends `ping` and drops its socket only if nothing comes back in 8 s.
+  Apps up to 1.7.2 drop it at once when it is over 10 s old, so while some phone is
+  connected the 30 and 90 s ones go only to the phones that are away.
 
 - **USB** (no network needed): while the helper runs, the shell (`IiLinkUsbService`) sets
   `adb reverse tcp:<port> tcp:<port>` on each phone plugged in with USB debugging allowed

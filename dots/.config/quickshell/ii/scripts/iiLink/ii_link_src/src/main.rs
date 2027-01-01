@@ -1097,6 +1097,8 @@ async fn announce(sock: Arc<UdpSocket>, state: State) {
         }
         next += 1;
         let (msg, port, targets) = {
+    /// How many of them are broadcast whoever is connected.
+    const SETTLING: usize = 3;
             let s = state.lock().unwrap();
             let away: Vec<&Peer> = s.peers.iter().filter(|p| !s.conns.contains_key(&p.id)).collect();
             if away.is_empty() {
@@ -1104,10 +1106,10 @@ async fn announce(sock: Arc<UdpSocket>, state: State) {
                 continue;
             }
             let msg = format!("iilink!{}", json!({"iilink": 1, "port": s.port, "fp": s.fingerprint, "name": s.name}));
-            let targets: Vec<IpAddr> = away.iter().filter_map(|p| p.addr.parse().ok()).collect();
-            (msg, s.port, targets)
+            let all = next <= SETTLING || s.conns.is_empty();
+            (msg, s.port, announce_targets(&s.peers, |id| s.conns.contains_key(id), all))
         };
-        for ip in targets.into_iter().chain(std::iter::once(IpAddr::from([255, 255, 255, 255]))) {
+        for ip in targets {
             let _ = sock.send_to(msg.as_bytes(), SocketAddr::new(ip, port)).await;
         }
     }
@@ -1137,6 +1139,21 @@ async fn main() {
     let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
 
     // One-shot: forget a device while the helper is not running.
+/// Where an announce goes: the last address of each phone that is away, unless a connected one
+/// has it now (the router gave it to someone else), and everyone when `all`.
+fn announce_targets(peers: &[Peer], connected: impl Fn(&str) -> bool, all: bool) -> Vec<IpAddr> {
+    let taken: Vec<&str> = peers.iter().filter(|p| connected(&p.id)).map(|p| p.addr.as_str()).collect();
+    let mut targets: Vec<IpAddr> = peers
+        .iter()
+        .filter(|p| !connected(&p.id) && !taken.contains(&p.addr.as_str()))
+        .filter_map(|p| p.addr.parse().ok())
+        .collect();
+    if all {
+        targets.push(IpAddr::from([255, 255, 255, 255]));
+    }
+    targets
+}
+
     if args.get(1).map(String::as_str) == Some("unpair") {
         let id = arg(&args, "--id").unwrap_or_default();
         let mut peers = load_peers(&dir);
@@ -1280,5 +1297,30 @@ async fn main() {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod announce_tests {
+    use super::*;
+
+    fn peer(id: &str, addr: &str) -> Peer {
+        Peer { id: id.into(), name: String::new(), model: String::new(), token_hash: String::new(), paired_at: 0, last_seen: 0, addr: addr.into() }
+    }
+
+    /// An old phone, paired and never around, must not have the connected one told it lost its
+    /// socket: neither by broadcast nor at an address the router has since given to it.
+    #[test]
+    fn a_connected_phone_is_left_alone() {
+        let all = IpAddr::from([255, 255, 255, 255]);
+        let here = peer("here", "192.168.0.10");
+        let old = peer("old", "192.168.0.10");
+        let away = peer("away", "192.168.0.11");
+        let peers = [here, old, away];
+        let up = |id: &str| id == "here";
+        let theirs: IpAddr = "192.168.0.11".parse().unwrap();
+        assert_eq!(announce_targets(&peers, up, false), vec![theirs]);
+        assert_eq!(announce_targets(&peers, up, true), vec![theirs, all]);
+        assert_eq!(announce_targets(&[peer("never", "")], |_| false, true), vec![all]);
     }
 }
