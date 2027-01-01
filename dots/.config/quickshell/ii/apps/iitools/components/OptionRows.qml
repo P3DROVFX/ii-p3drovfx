@@ -13,7 +13,7 @@ ColumnLayout {
     id: root
     property var rows: []
     property color surface: MonitorStyle.l1
-    spacing: MonitorStyle.tight
+    spacing: 5
 
     // Each kind is a direct child of this column: that is how the rows know which one is first and
     // last, and why there is no Repeater of Loaders here.
@@ -40,6 +40,7 @@ ColumnLayout {
             id: row
             required property var spec
             readonly property var value: root.valueOf(spec)
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -62,6 +63,7 @@ ColumnLayout {
             id: row
             required property var spec
             readonly property real value: Number(root.valueOf(spec) ?? spec.from)
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -90,6 +92,7 @@ ColumnLayout {
         id: stepper
         AppStepperRow {
             required property var spec
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -108,6 +111,7 @@ ColumnLayout {
             id: row
             required property var spec
             readonly property bool keeps: spec.type === "field"
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -137,6 +141,7 @@ ColumnLayout {
             required property var spec
             readonly property bool many: spec.type === "choices"
             readonly property var value: root.valueOf(spec)
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -159,6 +164,7 @@ ColumnLayout {
             id: row
             required property var spec
             property bool sure: false
+            Layout.minimumHeight: 64
             colSurface: root.surface
             title: spec.title
             description: root.say(spec.description)
@@ -188,6 +194,7 @@ ColumnLayout {
         AppSettingRow {
             id: row
             required property var spec
+            Layout.minimumHeight: 60
             colSurface: root.surface
             title: spec.title
             visible: spec.when?.() ?? true

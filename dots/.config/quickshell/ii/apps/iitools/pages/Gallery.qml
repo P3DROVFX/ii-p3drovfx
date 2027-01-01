@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import Quickshell.Widgets
+import qs.gallery
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
@@ -67,17 +69,34 @@ Item {
     }
 
     // ── The grid ──
-    ListView {
-        id: list
+    ClippingRectangle {
         anchors.fill: parent
         visible: root.ready && ToolsStore.photo === "" && root.items.length > 0
-        clip: true
-        model: root.lines.length
-        cacheBuffer: 400
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        Controls.ScrollBar.vertical: StyledScrollBar {}
-        WheelGlide { target: list }
+        topLeftRadius: MonitorStyle.radiusCard
+        topRightRadius: MonitorStyle.radiusCard
+        bottomLeftRadius: 0
+        bottomRightRadius: 0
+        color: "transparent"
+        contentUnderBorder: true
+
+        ListView {
+            id: list
+            anchors.fill: parent
+            clip: true
+            model: root.lines.length
+            cacheBuffer: 400
+            boundsBehavior: Flickable.StopAtBounds
+            reuseItems: true
+            Controls.ScrollBar.vertical: StyledScrollBar {}
+            WheelGlide { target: list }
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && contentY > 1
+            layer.effect: EdgeFadeMask {
+                readonly property real h: Math.max(1, list.height)
+                startClear: 0
+                startSolid: Math.min(0.05, 18 / h)
+                endSolid: 1
+                endClear: 1
+            }
         onContentYChanged: ask.restart()
         onVisibleChanged: if (visible) ask.restart()
         header: Item {
@@ -192,6 +211,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
     // Asks the phone for the thumbnails near what is on screen, and for the next page near the end.

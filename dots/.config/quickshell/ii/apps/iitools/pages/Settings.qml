@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell.Widgets
+import qs.gallery
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
@@ -10,8 +12,18 @@ import qs.monitor.components
 Item {
     id: root
     readonly property var category: ToolsOptions.categories.find(c => c.id === ToolsStore.category) ?? ToolsOptions.categories[0]
-    readonly property int across: Math.max(1, Math.min(3, Math.floor((root.width + 20) / 460)))
+    readonly property int across: root.width >= 1080 ? 2 : 1
     Follow { topics: ["link", "contacts"] }
+
+    onCategoryChanged: {
+        if (!MonitorStyle.still)
+            catEnter.restart();
+    }
+    ParallelAnimation {
+        id: catEnter
+        NumberAnimation { target: categoryBody; property: "opacity"; from: 0; to: 1; duration: MonitorStyle.spatial; easing.type: Easing.OutCubic }
+        NumberAnimation { target: catShift; property: "y"; from: 14; to: 0; duration: MonitorStyle.spatial; easing.type: Easing.OutCubic }
+    }
 
     // Sections go to the shortest column so far, in reading order.
     readonly property var dealt: {
@@ -23,11 +35,28 @@ Item {
         }
         return columns.map(c => c.ids);
     }
-    Scroller {
-        id: page
+    ClippingRectangle {
         anchors.fill: parent
-        spacing: 18
-        end: 104
+        topLeftRadius: 24
+        topRightRadius: 24
+        bottomLeftRadius: 0
+        bottomRightRadius: 0
+        color: "transparent"
+        contentUnderBorder: true
+
+        Scroller {
+            id: page
+            anchors.fill: parent
+            spacing: 18
+            end: 112
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && contentY > 1
+            layer.effect: EdgeFadeMask {
+                readonly property real h: Math.max(1, page.height)
+                startClear: 0
+                startSolid: Math.min(0.05, 18 / h)
+                endSolid: 1
+                endClear: 1
+            }
         Flickable { // the subjects, in one line that scrolls when it has to
             id: tabs
             width: page.width
@@ -75,63 +104,71 @@ Item {
                 }
             }
         }
-        Loader {
+        Column {
+            id: categoryBody
             width: page.width
-            active: root.category.id === "link"
-            visible: active
-            height: item?.implicitHeight ?? 0
-            sourceComponent: PairCard {}
-        }
-        Repeater {
-            model: root.category.id === "modules" ? ToolsOptions.modules : []
-            Column {
-                id: group
-                required property var modelData
-                required property int index
-                width: page.width
-                spacing: 10
-                Column {
-                    x: 6
-                    MText { text: group.modelData.name; size: 18; leading: 24; axes: MonitorStyle.axesStrong }
-                    MText { text: group.modelData.about; size: 13; leading: 18; color: MonitorStyle.sub }
-                }
-                Grid {
-                    id: tiles
-                    columns: Math.max(1, Math.floor((page.width + 8) / 238))
-                    spacing: 8
-                    Repeater {
-                        model: group.modelData.list
-                        ModuleTile {
-                            required property var modelData
-                            required property int index
-                            width: (page.width - 8 * (tiles.columns - 1)) / tiles.columns
-                            spec: modelData
-                            turn: index + group.index
-                        }
-                    }
-                }
+            spacing: 22
+            transform: Translate { id: catShift }
+
+            Loader {
+                width: parent.width
+                active: root.category.id === "link"
+                visible: active
+                height: item?.implicitHeight ?? 0
+                sourceComponent: PairCard {}
             }
-        }
-        Row {
-            id: columns
-            spacing: 20
             Repeater {
-                model: root.dealt
+                model: root.category.id === "modules" ? ToolsOptions.modules : []
                 Column {
-                    id: column
+                    id: group
                     required property var modelData
-                    width: (page.width - 20 * (root.across - 1)) / root.across
-                    spacing: 22
-                    Repeater {
-                        model: column.modelData
-                        OptionSection {
-                            required property string modelData
-                            width: column.width
-                            section: modelData
+                    required property int index
+                    width: categoryBody.width
+                    spacing: 12
+                    Column {
+                        x: 6
+                        MText { text: group.modelData.name; size: 19; leading: 26; axes: MonitorStyle.axesStrong }
+                        MText { text: group.modelData.about; size: 14; leading: 19; color: MonitorStyle.sub }
+                    }
+                    Grid {
+                        id: tiles
+                        columns: Math.max(1, Math.floor((categoryBody.width + 10) / 260))
+                        spacing: 10
+                        Repeater {
+                            model: group.modelData.list
+                            ModuleTile {
+                                required property var modelData
+                                required property int index
+                                width: (categoryBody.width - 10 * (tiles.columns - 1)) / tiles.columns
+                                spec: modelData
+                                turn: index + group.index
+                            }
                         }
                     }
                 }
             }
+            Row {
+                id: columns
+                spacing: 24
+                Repeater {
+                    model: root.dealt
+                    Column {
+                        id: column
+                        required property var modelData
+                        width: (categoryBody.width - 24 * (root.across - 1)) / root.across
+                        spacing: 26
+                        Repeater {
+                            model: column.modelData
+                            OptionSection {
+                                required property string modelData
+                                width: column.width
+                                section: modelData
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }

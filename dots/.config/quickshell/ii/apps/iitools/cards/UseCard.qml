@@ -46,6 +46,10 @@ Item {
         topRightRadius: panel.live && !root.stacked ? 32 : panel.corners[1]
         bottomRightRadius: panel.live && !root.stacked ? 32 : panel.corners[2]
         bottomLeftRadius: panel.live && !root.stacked ? 32 : panel.corners[3]
+        Behavior on topLeftRadius { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+        Behavior on topRightRadius { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+        Behavior on bottomRightRadius { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+        Behavior on bottomLeftRadius { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
         Behavior on color { enabled: !MonitorStyle.still; ColorAnimation { duration: MonitorStyle.fast } }
 
         DynCard {
@@ -166,11 +170,14 @@ Item {
             }
             PhoneMockup {
                 id: mini
+                readonly property real maxW: root.stacked ? parent.width * 0.40 : parent.width * 0.46
                 anchors.right: parent.right
-                anchors.rightMargin: root.stacked ? 64 : 24
+                anchors.rightMargin: root.stacked ? 56 : 16
                 y: 10
-                height: 238
-                width: implicitWidth
+                height: Math.min(238, parent.height * 1.4)
+                maxWidth: maxW
+                width: Math.min(maxW, implicitWidth)
+                mockupOnly: true
                 shadow: false
                 picture: ToolsStore.phone?.picture ?? ""
                 device: ToolsStore.phoneKey

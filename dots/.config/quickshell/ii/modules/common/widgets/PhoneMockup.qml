@@ -24,17 +24,32 @@ Item {
     /// Which of the phone's two pictures: the lock screen's or the home screen's.
     property bool locked: true
     property bool shadow: true
+    /// Optional cap on width so custom/wide phone photos never overflow their container.
+    property real maxWidth: 0
+    /// Always render a phone mockup with live screen/wallpaper, even when `picture` is a custom photo not in screens.json.
+    property bool mockupOnly: false
     default property alias screenData: screenContent.data
 
     readonly property string file: String(root.picture).split("/").pop()
     /// {body, screen, camera} on the drawing's 64-unit grid, or null for the user's own photo.
     readonly property var geometry: root._screens[root.file] ?? null
-    readonly property bool hasScreen: root.geometry !== null
-    readonly property var _body: root.geometry?.body ?? [0, 0, 64, 64]
-    readonly property var _screen: root.geometry?.screen ?? [0, 0, 0, 0, 0]
-    readonly property var _camera: root.geometry?.camera ?? []
-    readonly property real _px: root.height / root._body[3]
-    readonly property real unit: root.height / 100
+    readonly property bool hasDrawing: root.geometry !== null
+    readonly property bool hasScreen: root.hasDrawing || root.mockupOnly
+    readonly property var _fallbackGeom: ({ body: [17.83, 3.4, 28.34, 57.2], screen: [19.63, 5.2, 24.74, 53.6, 2.8], camera: [31.45, 5.75, 1.1, 1.1] })
+    readonly property var _geom: root.geometry ?? (root.mockupOnly ? root._fallbackGeom : null)
+    readonly property var _body: root._geom?.body ?? [0, 0, 64, 64]
+    readonly property var _screen: root._geom?.screen ?? [0, 0, 0, 0, 0]
+    readonly property var _camera: root._geom?.camera ?? []
+    readonly property real _aspect: root.hasScreen
+        ? (root._body[2] / root._body[3])
+        : (bodyImage.status === Image.Ready && bodyImage.implicitHeight > 0
+            ? (bodyImage.implicitWidth / bodyImage.implicitHeight)
+            : 0.72)
+    readonly property real _fitHeight: root.maxWidth > 0 && root.height * root._aspect > root.maxWidth
+        ? root.maxWidth / Math.max(0.1, root._aspect)
+        : root.height
+    readonly property real _px: root._fitHeight / root._body[3]
+    readonly property real unit: root._fitHeight / 100
 
     property var _screens: ({})
     property var _wall: ({})
@@ -48,7 +63,7 @@ Item {
     readonly property string _wallDir: `${FileUtils.trimFileProtocol(Directories.state)}/user/iilink/phonewall/${root.device}`
 
     implicitHeight: 480
-    implicitWidth: root.height * root._body[2] / root._body[3]
+    implicitWidth: root._fitHeight * root._aspect
 
     FileView {
         path: `${FileUtils.trimFileProtocol(Directories.assetsPath)}/icons/phone/screens.json`
@@ -81,15 +96,26 @@ Item {
         blur: 6 * root.unit
         color: Qt.rgba(0, 0, 0, 0.4)
     }
-    Item {
+    // Sleek built-in phone frame when mockupOnly is true and no screens.json drawing matches.
+    Rectangle {
+        visible: root.mockupOnly && !root.hasDrawing
         anchors.fill: parent
-        clip: root.hasScreen
+        radius: 4.5 * root._px
+        color: "#151619"
+        border.width: Math.max(1.5, 0.55 * root._px)
+        border.color: ColorUtils.mix(Appearance.colors.colOutline, "#ffffff", 0.22)
+    }
+    Item {
+        visible: !root.mockupOnly || root.hasDrawing
+        anchors.fill: parent
+        clip: true
         Image {
-            x: -root._body[0] * root._px
-            y: -root._body[1] * root._px
-            width: 64 * root._px
-            height: width
-            source: root.picture === "" ? "" : String(root.picture).includes("://") ? root.picture : "file://" + root.picture
+            id: bodyImage
+            x: root.hasDrawing ? -root._body[0] * root._px : 0
+            y: root.hasDrawing ? -root._body[1] * root._px : 0
+            width: root.hasDrawing ? 64 * root._px : parent.width
+            height: root.hasDrawing ? width : parent.height
+            source: (root.mockupOnly && !root.hasDrawing) || root.picture === "" ? "" : String(root.picture).includes("://") ? root.picture : "file://" + root.picture
             sourceSize: Qt.size(512, 512)
             fillMode: Image.PreserveAspectFit
             asynchronous: true

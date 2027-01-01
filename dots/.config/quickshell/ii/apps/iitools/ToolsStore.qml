@@ -165,7 +165,7 @@ Singleton {
         media: { title: Translation.tr("Playing on the phone"), about: Translation.tr("The music, and a button to continue it on the PC"), icon: "music_note", sizes: [[2, 3], [4, 3]] },
         photos: { title: Translation.tr("Recent photos"), about: Translation.tr("The latest from the camera, and screenshots"), icon: "photo_library", sizes: [[2, 3], [4, 3], [4, 2]] },
         apps: { title: Translation.tr("Phone apps"), about: Translation.tr("The favorites, opened in a window"), icon: "apps", sizes: [[4, 2], [2, 3], [2, 2]] },
-        clip: { title: Translation.tr("Copied on the phone"), about: Translation.tr("Text and images that came from there"), icon: "content_paste", sizes: [[2, 2], [2, 3]] },
+        clip: { title: Translation.tr("Copied on the phone"), about: Translation.tr("Text and images that came from there"), icon: "content_paste", sizes: [[2, 3], [2, 2]] },
         perf: { title: Translation.tr("Phone performance"), about: Translation.tr("Memory, storage and temperature"), icon: "monitoring", sizes: [[4, 2], [2, 4], [2, 2]] },
         people: { title: Translation.tr("Favorite contacts"), about: Translation.tr("Call or send a message"), icon: "contacts", sizes: [[2, 2]] },
         screentime: { title: Translation.tr("Screen time"), about: Translation.tr("Phone use today and over the week"), icon: "timelapse", sizes: [[2, 2], [2, 3]] }

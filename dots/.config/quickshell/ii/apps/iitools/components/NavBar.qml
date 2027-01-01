@@ -1,15 +1,18 @@
 import QtQuick
 import QtQuick.Effects
+import Quickshell.Widgets
+import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
 import qs.monitor
 import qs.monitor.components
 
-/// The floating bar: five places and the settings, like the gallery's.
+/// The floating bar: five places and the settings, translucent with its own frosted backdrop blur.
 Row {
     id: root
     property real room: 1200
+    property Item backdrop: null
     readonly property bool narrow: root.room < 860
     readonly property var tabs: [
         { id: "home", icon: "home", name: Translation.tr("Home") },
@@ -19,34 +22,68 @@ Row {
         { id: "people", icon: "contacts", name: Translation.tr("Contacts") }
     ]
     readonly property int index: root.tabs.findIndex(t => t.id === ToolsStore.page)
-    readonly property real tabWidth: root.room <= 520 ? Math.max(44, (root.room - 96) / 5) : root.narrow ? 64 : 148
+    readonly property real tabGap: root.narrow ? 2 : 4
+    readonly property real tabWidth: root.room <= 520 ? Math.max(44, (root.room - 104) / 5) : root.narrow ? 64 : 154
+    readonly property color pillBase: MonitorStyle.m3.m3surfaceContainerHigh
+    readonly property color pillTint: Qt.rgba(pillBase.r, pillBase.g, pillBase.b, 0.42)
     readonly property int alerts: ToolsStore.connected ? PhoneLink.notifs.groups.reduce((n, g) => n + g.items.length, 0) : 0
     function live(id: string): bool {
         return ToolsStore.connected && (id === "screen" ? ToolsStore.mirrorState === "live" || PhoneLink.apps.running.length > 0
             : id === "camera" ? ToolsStore.cameraOn || ToolsStore.micOn : false);
     }
-    spacing: 8
+    spacing: 10
 
-    component Shade: RectangularShadow {
-        z: -1
+    component GlassBackdrop: Item {
+        id: glass
+        property real offsetX: 0
         anchors.fill: parent
-        offset.y: 6
-        blur: 20
-        spread: -6
-        color: Qt.rgba(0, 0, 0, 0.34)
+        // Opaque surface base blocks the sharp content underneath when shellTransparent is on,
+        // so only the blurred copy is visible inside the pill.
+        Rectangle {
+            anchors.fill: parent
+            color: root.pillBase
+        }
+        ShaderEffectSource {
+            id: cap
+            anchors.fill: parent
+            sourceItem: root.backdrop
+            sourceRect: Qt.rect(root.x + glass.offsetX, root.y, glass.width, glass.height)
+            textureSize: Qt.size(Math.max(16, Math.round(glass.width / 2.5)), Math.max(16, Math.round(glass.height / 2.5)))
+            smooth: true
+            visible: false
+        }
+        MultiEffect {
+            anchors.fill: parent
+            visible: root.backdrop !== null && GraphicsInfo.api !== GraphicsInfo.Software
+            source: cap
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blurMax: 64
+            blurMultiplier: 1.0
+            blur: 1.0
+            saturation: 0.35
+            opacity: 0.65
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: root.pillTint
+        }
     }
 
-    Rectangle {
-        width: root.tabWidth * root.tabs.length + 14
-        height: 66
-        radius: 33
-        color: MonitorStyle.hi
-        Shade { radius: 33 }
+    ClippingRectangle {
+        id: pill
+        width: root.tabWidth * root.tabs.length + root.tabGap * (root.tabs.length - 1) + 16
+        height: 68
+        radius: 34
+        color: "transparent"
+        contentUnderBorder: true
         Accessible.role: Accessible.PageTabList
 
+        GlassBackdrop { offsetX: pill.x }
+
         Rectangle {
-            x: 7 + Math.max(0, root.index) * root.tabWidth
-            y: 7
+            x: 8 + Math.max(0, root.index) * (root.tabWidth + root.tabGap)
+            y: 8
             width: root.tabWidth
             height: 52
             radius: 26
@@ -58,8 +95,9 @@ Row {
             Behavior on scale { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast } }
         }
         Row {
-            x: 7
-            y: 7
+            x: 8
+            y: 8
+            spacing: root.tabGap
             Repeater {
                 model: root.tabs
                 DynCard {
@@ -128,27 +166,42 @@ Row {
             }
         }
     }
-    DynCard {
-        id: gear
+    ClippingRectangle {
+        id: gearWrap
         readonly property bool here: ToolsStore.page === "settings"
-        width: 66
-        height: 66
-        radii: gear.here ? 22 : 33
-        base: gear.here ? MonitorStyle.p : MonitorStyle.hi
-        clickable: true
-        label: Translation.tr("Settings")
-        onClicked: ToolsStore.go("settings")
-        Shade { radius: gear.topLeftRadius }
-        MaterialSymbol {
-            anchors.centerIn: parent
-            text: "settings"
-            iconSize: 24
-            fill: gear.here ? 1 : 0
-            color: gear.here ? MonitorStyle.onp : MonitorStyle.tx
+        width: 68
+        height: 68
+        radius: here ? 22 : 34
+        color: "transparent"
+        contentUnderBorder: true
+        Behavior on radius { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+
+        GlassBackdrop {
+            visible: !gearWrap.here
+            offsetX: gearWrap.x
         }
-        Tip {
-            text: gear.label
-            shown: gear.hovered
+        DynCard {
+            id: gear
+            anchors.fill: parent
+            radii: gearWrap.radius
+            base: gearWrap.here ? MonitorStyle.p : "transparent"
+            color: gearWrap.here ? MonitorStyle.p : gear.hovered ? MonitorStyle.alpha(MonitorStyle.tx, 0.08) : "transparent"
+            clickable: true
+            label: Translation.tr("Settings")
+            onClicked: ToolsStore.go("settings")
+            MaterialSymbol {
+                anchors.centerIn: parent
+                text: "settings"
+                iconSize: 24
+                fill: gearWrap.here ? 1 : 0
+                color: gearWrap.here ? MonitorStyle.onp : MonitorStyle.tx
+                rotation: gearWrap.here ? 60 : 0
+                Behavior on rotation { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.spatial; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+            }
+            Tip {
+                text: gear.label
+                shown: gear.hovered
+            }
         }
     }
 }

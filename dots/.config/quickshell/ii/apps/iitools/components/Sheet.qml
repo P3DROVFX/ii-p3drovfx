@@ -1,12 +1,14 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
+import qs.gallery
 import qs.services
 import qs.iitools
 import qs.monitor
 import qs.monitor.components
 
 /// The panel at the side: details and options, never a place of its own.
-Rectangle {
+ClippingRectangle {
     id: root
     property string title: ""
     property string line: ""
@@ -19,7 +21,7 @@ Rectangle {
 
     radius: MonitorStyle.radiusCard
     color: MonitorStyle.hi
-    clip: true
+    contentUnderBorder: true
     focus: true
     Keys.onEscapePressed: ToolsStore.sheet = ""
 
@@ -61,16 +63,32 @@ Rectangle {
             onClicked: ToolsStore.sheet = ""
         }
     }
-    Scroller {
-        id: body
+    ClippingRectangle {
+        id: scrollMask
         anchors {
-            top: head.bottom; topMargin: 16
+            top: head.bottom; topMargin: 14
             left: parent.left; leftMargin: 16
             right: parent.right; rightMargin: 16
-            bottom: foot.top; bottomMargin: foot.children.length ? 10 : 0
+            bottom: foot.top; bottomMargin: foot.children.length ? 10 : 12
         }
-        spacing: 12
-        end: 20
+        radius: 20
+        color: "transparent"
+        contentUnderBorder: true
+
+        Scroller {
+            id: body
+            anchors.fill: parent
+            spacing: 12
+            end: 20
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && (contentY > 1 || contentY + height < contentHeight - 1)
+            layer.effect: EdgeFadeMask {
+                readonly property real h: Math.max(1, body.height)
+                startClear: 0
+                startSolid: body.contentY > 1 ? Math.min(0.08, 20 / h) : 0
+                endSolid: body.contentY + body.height < body.contentHeight - 1 ? Math.max(0.90, 1 - 24 / h) : 1
+                endClear: 1
+            }
+        }
     }
     Item {
         id: foot

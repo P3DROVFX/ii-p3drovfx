@@ -118,12 +118,15 @@ Item {
             height: root.highOf(card.place)
             radius: MonitorStyle.radiusCard
             color: card.cardId === "use" ? "transparent" : card.cardId === "media" ? MonitorStyle.sc : MonitorStyle.l1
-            scale: card.held ? 1.02 : 1
+            clip: card.cardId !== "use"
+            scale: card.held ? 1.02 : card.ready ? 1 : 0.96
+            opacity: card.ready ? 1 : 0
             Behavior on x { enabled: card.ready && !card.held && !MonitorStyle.still; Glide {} }
             Behavior on y { enabled: card.ready && !card.held && !MonitorStyle.still; Glide {} }
-            Behavior on width { enabled: card.ready && root.editing && !MonitorStyle.still; Glide {} }
-            Behavior on height { enabled: card.ready && root.editing && !MonitorStyle.still; Glide {} }
+            Behavior on width { enabled: card.ready && !MonitorStyle.still; Glide {} }
+            Behavior on height { enabled: card.ready && !MonitorStyle.still; Glide {} }
             Behavior on scale { enabled: !MonitorStyle.still; Glide {} }
+            Behavior on opacity { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.spatial; easing.type: Easing.OutCubic } }
             Component.onCompleted: Qt.callLater(() => card.ready = true)
 
             Loader {

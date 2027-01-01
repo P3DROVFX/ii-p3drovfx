@@ -55,17 +55,17 @@ Item {
         anchors.margins: 16
         visible: root.days.some(d => d > 0)
         MText { id: head; text: Translation.tr("SCREEN TIME TODAY"); size: 12; leading: 16; axes: MonitorStyle.axesStrong; color: MonitorStyle.sub }
-        MText { id: total; anchors.bottom: week.bottom; text: ToolsFormat.seconds(root.today); size: 50; leading: 45; axes: MonitorStyle.axesDigits }
+        MText { id: total; anchors.bottom: week.bottom; text: ToolsFormat.seconds(root.today); size: parent.width < 270 ? 34 : 44; leading: size * 0.92; axes: MonitorStyle.axesDigits }
         Row {
             id: week
-            anchors { left: total.right; leftMargin: 14; right: parent.right; top: head.bottom; topMargin: 8; bottom: list.top; bottomMargin: list.visible ? 10 : 0 }
-            spacing: 5
+            anchors { left: total.right; leftMargin: 12; right: parent.right; top: head.bottom; topMargin: 8; bottom: list.top; bottomMargin: list.visible ? 10 : 0 }
+            spacing: 4
             Repeater {
                 model: root.days
                 Item {
                     required property real modelData
                     required property int index
-                    width: (week.width - 30) / 7
+                    width: Math.max(8, (week.width - 24) / 7)
                     height: week.height
                     Rectangle {
                         anchors { bottom: letter.top; bottomMargin: 4; horizontalCenter: parent.horizontalCenter }

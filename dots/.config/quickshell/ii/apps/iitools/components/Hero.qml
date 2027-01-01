@@ -159,15 +159,21 @@ NeuralCard {
         id: phoneBox
         readonly property real from: root.form === "side" || root.form === "stack" ? words.y + words.height + 14 : root.pad
         readonly property real to: root.form === "band" ? actions.y - 14 : Math.min(actions.y, buttons.y) - 14
+        readonly property real maxPhoneWidth: root.form === "band" ? root.width * 0.36
+            : root.form === "side" || root.form === "stack" ? root.width * 0.44
+            : Math.min(230, root.width * 0.44)
         y: from
         height: Math.max(80, to - from)
-        width: phone.width
-        x: root.width - width - root.pad - (root.form === "band" ? root.width * 0.06 : 0)
+        width: Math.min(maxPhoneWidth, phone.implicitWidth)
+        x: root.width - width - root.pad - (root.form === "band" ? root.width * 0.04 : 0)
         PhoneMockup {
             id: phone
             anchors.verticalCenter: parent.verticalCenter
-            height: Math.min(parent.height, root.big ? 620 : 480)
-            width: implicitWidth
+            anchors.right: parent.right
+            height: Math.min(parent.height, root.big ? 560 : 440)
+            maxWidth: parent.maxPhoneWidth
+            width: Math.min(parent.maxPhoneWidth, implicitWidth)
+            mockupOnly: true
             picture: root.phone?.picture ?? ""
             device: ToolsStore.phoneKey
             locked: ToolsStore.mirrorState !== "live"
@@ -250,23 +256,33 @@ NeuralCard {
                 opacity: act.spec.ok ? 1 : 0.4
                 label: act.spec.label
                 onClicked: act.spec.run()
-                Column {
-                    anchors.centerIn: parent
-                    width: parent.width - 8
-                    spacing: root.rows === 2 ? 3 : 6
+                Item {
+                    anchors.fill: parent
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 4
                     MaterialSymbol {
+                        id: actIcon
                         anchors.horizontalCenter: parent.horizontalCenter
+                        y: root.rows === 2 ? 7 : 10
                         text: act.spec.icon
-                        iconSize: 22
+                        iconSize: 21
                         fill: act.spec.on ? 1 : 0
                         color: act.ink
                     }
                     MText {
-                        width: parent.width
+                        anchors {
+                            top: actIcon.bottom
+                            topMargin: 2
+                            bottom: parent.bottom
+                            bottomMargin: 4
+                            left: parent.left
+                            right: parent.right
+                        }
                         horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: act.spec.label
-                        size: root.tight ? 12 : 13
-                        leading: 15
+                        size: root.tight ? 11.5 : 12
+                        leading: 13
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         axes: MonitorStyle.axesStrong

@@ -29,9 +29,9 @@ NeuralCard {
     outcome: root.failed ? NeuralCard.Outcome.Failed : NeuralCard.Outcome.Settled
 
     // ── The place for the window ────────────────────────────────────────
-    readonly property real foot: root.bare ? 18 : 102
-    readonly property real roomHeight: Math.min(640, root.height - 18 - root.foot)
-    readonly property real phoneWidth: Math.min(root.width - 36 - 60 - 16, root.roomHeight * root.mirror.aspect)
+    readonly property real foot: root.bare ? 14 : 102
+    readonly property real roomHeight: Math.max(220, root.height - 14 - root.foot)
+    readonly property real phoneWidth: Math.max(120, Math.min(root.width - 24, root.roomHeight * root.mirror.aspect))
     readonly property real phoneHeight: root.phoneWidth / Math.max(0.2, root.mirror.aspect)
     readonly property bool covered: ToolsStore.sheet !== "" && root.Window.width <= 760
 
@@ -100,62 +100,42 @@ NeuralCard {
         }
     }
 
-    Row {
+    Item {
         id: phone
-        visible: root.framed
+        opacity: root.framed ? 1 : 0
+        visible: opacity > 0
+        scale: root.framed ? 1 : 0.96
+        Behavior on opacity { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.spatial; easing.type: Easing.OutCubic } }
         x: (root.width - width) / 2
-        y: 18 + (root.roomHeight - height) / 2
+        y: 14 + (root.roomHeight - height) / 2
+        width: root.phoneWidth
         height: root.phoneHeight
-        spacing: 16
         Rectangle {
-            width: root.phoneWidth
-            height: parent.height
-            radius: 34
+            anchors.fill: parent
+            radius: 32
             color: "#0b0b0e"
             Rectangle {
                 id: place
                 anchors.fill: parent
-                anchors.margins: 6
-                radius: 28
+                anchors.margins: 5
+                radius: 27
                 color: "black"
                 MaterialSymbol { anchors.centerIn: parent; visible: !root.mirror.attached; text: "smart_display"; iconSize: 48; color: Qt.rgba(1, 1, 1, 0.4) }
-            }
-        }
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 54
-            height: keys.height + 10
-            radius: 28
-            color: MonitorStyle.hi
-            Column {
-                id: keys
-                x: 5
-                y: 5
-                spacing: 3
-                Repeater {
-                    model: [["arrow_back", Translation.tr("Back"), "back"], ["circle", Translation.tr("Home"), "home"], ["crop_square", Translation.tr("Recents"), "recents"], ["volume_up", Translation.tr("Volume up"), "up"], ["volume_down", Translation.tr("Volume down"), "down"],
-                        ["notifications", Translation.tr("Notifications"), "shade"], ["power_settings_new", Translation.tr("Power"), "power"], ["open_in_new", Translation.tr("Open in a window"), ""]]
-                    RoundButton {
-                        required property var modelData
-                        quiet: true
-                        ink: MonitorStyle.tx
-                        icon: modelData[0]
-                        text: modelData[1]
-                        onClicked: modelData[2] ? PhoneLink.ask("mirror.key", modelData[2]) : ToolsStore.openMirrorWindow()
-                    }
-                }
             }
         }
     }
 
     // ── Without one ─────────────────────────────────────────────────────
     BigMessage {
-        visible: !root.framed
+        opacity: !root.framed ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(18, (root.height - (root.bare ? 0 : 84) - height) / 2)
-        width: Math.min(440, root.width - 36)
+        width: Math.min(340, root.width - 32)
         titleSize: root.width < 460 ? 26 : 34
-        shapeSize: root.height < 520 ? 96 : 136
+        shapeSize: root.height < 520 || root.width < 420 ? 96 : 136
         icon: !root.mirror.available ? "download" : root.windowed ? "open_in_new" : root.failed ? "phonelink_off" : "smart_display"
         shape: root.windowed ? MaterialShape.Shape.Cookie12Sided : root.going ? MaterialShape.Shape.Sunny : root.failed ? MaterialShape.Shape.Cookie6Sided : MaterialShape.Shape.Cookie9Sided
         tone: "primary"

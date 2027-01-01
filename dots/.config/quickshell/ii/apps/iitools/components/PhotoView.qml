@@ -24,7 +24,17 @@ Rectangle {
     color: MonitorStyle.l1
     clip: true
     focus: true
-    Component.onCompleted: root.forceActiveFocus()
+    opacity: 0
+    scale: MonitorStyle.still ? 1 : 0.96
+    Component.onCompleted: {
+        root.forceActiveFocus();
+        openAnim.restart();
+    }
+    ParallelAnimation {
+        id: openAnim
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: MonitorStyle.still ? 0 : MonitorStyle.spatial; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "scale"; to: 1; duration: MonitorStyle.still ? 0 : MonitorStyle.spatial; easing.type: Easing.OutCubic }
+    }
     Follow { topics: ["recents"] }
 
     function step(by: int): void {

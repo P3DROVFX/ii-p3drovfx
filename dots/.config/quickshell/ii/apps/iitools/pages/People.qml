@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell.Widgets
+import qs.gallery
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
@@ -48,11 +50,28 @@ Item {
         return columns;
     }
 
-    Scroller {
-        id: page
+    ClippingRectangle {
         anchors.fill: parent
-        spacing: 18
-        end: 104
+        topLeftRadius: 26
+        topRightRadius: 26
+        bottomLeftRadius: 0
+        bottomRightRadius: 0
+        color: "transparent"
+        contentUnderBorder: true
+
+        Scroller {
+            id: page
+            anchors.fill: parent
+            spacing: 18
+            end: 112
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && contentY > 1
+            layer.effect: EdgeFadeMask {
+                readonly property real h: Math.max(1, page.height)
+                startClear: 0
+                startSolid: Math.min(0.05, 18 / h)
+                endSolid: 1
+                endClear: 1
+            }
         Item {
             width: page.width
             height: 52
@@ -165,6 +184,7 @@ Item {
                 body: root.query !== "" ? Translation.tr("Try another name, or part of the number.") : !root.contacts.enabled ? Translation.tr("Turn on Sync contacts from phone in Settings → Alerts and contacts.")
                     : root.contacts.error || (PhoneLink.device.isIi ? Translation.tr("Allow Contacts in ii tools → Phone data.") : Translation.tr("Turn on contact sync in KDE Connect on the phone."))
             }
+        }
         }
     }
 }

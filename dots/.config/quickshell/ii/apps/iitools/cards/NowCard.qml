@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell.Widgets
+import qs.gallery
 import qs.services
 import qs.iitools
 import qs.iitools.components
@@ -11,7 +13,7 @@ Item {
     property int rows: 6
     /// Let everything show and the page scroll, instead of a list inside a card.
     property bool open: false
-    readonly property real fullHeight: root.open ? list.y + list.contentHeight + 12 : 0
+    readonly property real fullHeight: root.open ? title.y + title.height + 10 + list.contentHeight + 22 : 0
     readonly property var groups: PhoneLink.notifs.groups
     readonly property var lives: PhoneLink.notifs.lives
     property var opened: ({})
@@ -53,28 +55,43 @@ Item {
             ? Translation.tr("No notifications from the phone. If one is missing, check Notification access for ii tools on the phone.")
             : Translation.tr("Notifications are off in Settings → Modules.")
     }
-    Scroller {
-        id: list
-        anchors { left: parent.left; right: parent.right; top: title.bottom; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; topMargin: 10 }
-        interactive: !root.open
-        spacing: 8
-        end: 12
-        Repeater {
-            model: root.lives
-            LiveCard {
-                required property var modelData
-                live: modelData
-                width: list.width
+    ClippingRectangle {
+        anchors { left: parent.left; right: parent.right; top: title.bottom; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; topMargin: 10; bottomMargin: 10 }
+        radius: 20
+        color: "transparent"
+        contentUnderBorder: true
+
+        Scroller {
+            id: list
+            anchors.fill: parent
+            interactive: !root.open
+            spacing: 8
+            end: 12
+            layer.enabled: !root.open && GraphicsInfo.api !== GraphicsInfo.Software && (contentY > 1 || contentY + height < contentHeight - 1)
+            layer.effect: EdgeFadeMask {
+                readonly property real h: Math.max(1, list.height)
+                startClear: 0
+                startSolid: list.contentY > 1 ? Math.min(0.06, 16 / h) : 0
+                endSolid: list.contentY + list.height < list.contentHeight - 1 ? Math.max(0.92, 1 - 20 / h) : 1
+                endClear: 1
             }
-        }
-        Repeater {
-            model: root.groups
-            NotifGroup {
-                required property var modelData
-                group: modelData
-                width: list.width
-                open: root.opened[modelData.app] === true
-                onToggled: root.opened = Object.assign({}, root.opened, { [modelData.app]: !open })
+            Repeater {
+                model: root.lives
+                LiveCard {
+                    required property var modelData
+                    live: modelData
+                    width: list.width
+                }
+            }
+            Repeater {
+                model: root.groups
+                NotifGroup {
+                    required property var modelData
+                    group: modelData
+                    width: list.width
+                    open: root.opened[modelData.app] === true
+                    onToggled: root.opened = Object.assign({}, root.opened, { [modelData.app]: !open })
+                }
             }
         }
     }

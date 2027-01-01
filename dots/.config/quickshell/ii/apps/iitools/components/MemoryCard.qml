@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
@@ -11,14 +12,23 @@ DynCard {
     property PerfReader reader
     radii: 23
     base: MonitorStyle.pc
-    Graph {
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: Math.min(58, parent.height * 0.42)
-        values: PhoneLink.perf.ram
-        points: 30
-        alignment: Graph.Alignment.Right
-        color: MonitorStyle.onpc
-        fillOpacity: 0.18
+    ClippingRectangle {
+        anchors.fill: parent
+        topLeftRadius: root.topLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomRightRadius: root.bottomRightRadius
+        bottomLeftRadius: root.bottomLeftRadius
+        color: "transparent"
+        contentUnderBorder: true
+        Graph {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: Math.min(58, parent.height * 0.42)
+            values: PhoneLink.perf.ram
+            points: 30
+            alignment: Graph.Alignment.Right
+            color: MonitorStyle.onpc
+            fillOpacity: 0.18
+        }
     }
     MText { x: 16; y: 14; text: Translation.tr("MEMORY"); size: 12; axes: MonitorStyle.axesStrong; color: MonitorStyle.onpc }
     MaterialSymbol { visible: root.clickable; anchors { right: parent.right; top: parent.top; margins: 14 } text: "arrow_forward"; iconSize: 22; color: MonitorStyle.onpc }

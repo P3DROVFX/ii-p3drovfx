@@ -16,6 +16,8 @@ Rectangle {
     implicitHeight: column.height + 20
     radius: 20
     color: MonitorStyle.l2
+    clip: true
+    Behavior on implicitHeight { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.spatial; easing.type: Easing.OutCubic } }
 
     Column {
         id: column
@@ -67,6 +69,8 @@ Rectangle {
         }
         Column {
             visible: root.open
+            opacity: root.open ? 1 : 0
+            Behavior on opacity { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
             width: parent.width - 4
             spacing: 3
             Repeater {

@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell.Widgets
+import qs.gallery
 import qs.modules.common.widgets
 import qs.services
 import qs.iitools
@@ -6,12 +8,13 @@ import qs.iitools.components
 import qs.monitor
 import qs.monitor.components
 
-/// The mirror in the middle, what it does at one side and the phone's apps at the other.
+/// Controls on the left, the phone's apps in the middle, and the mirror tall in the right sidebar.
 Item {
     id: root
     readonly property bool wide: root.width >= 1240
     readonly property bool stacked: root.width < 860
     readonly property real barRoom: 104
+    readonly property real stageWidth: root.width >= 1660 ? 420 : 372
     Component.onCompleted: PhoneLink.ask("apps.load")
 
     Loader { // one scroller for everything on a narrow window, panes beside the stage otherwise
@@ -21,36 +24,63 @@ Item {
     Component {
         id: three
         Item {
-            MirrorPane { width: 320; height: parent.height; end: root.width < 1572 ? root.barRoom : 20 }
-            Stage { x: 332; width: parent.width - 332 - 376; height: parent.height }
-            AppsPane { x: parent.width - 364; width: 364; height: parent.height; end: root.width < 1572 ? root.barRoom : 20 }
+            MirrorPane { width: 312; height: parent.height - 12; end: root.barRoom }
+            AppsPane { x: 324; width: parent.width - 324 - root.stageWidth - 12; height: parent.height - 12; end: root.barRoom }
+            Stage { x: parent.width - root.stageWidth; width: root.stageWidth; height: parent.height - 12; bare: true }
         }
     }
     Component {
         id: two
         Item {
-            Stage { width: parent.width - 356; height: parent.height }
-            Scroller {
-                id: side
-                x: parent.width - 344
-                width: 344
+            ClippingRectangle {
+                width: parent.width - root.stageWidth - 12
                 height: parent.height
-                spacing: 12
-                end: root.barRoom
-                MirrorPane { width: side.width; height: implicitHeight; flat: true }
-                AppsPane { width: side.width; height: implicitHeight; flat: true }
+                topLeftRadius: MonitorStyle.radiusCard
+                topRightRadius: MonitorStyle.radiusCard
+                bottomLeftRadius: 0
+                bottomRightRadius: 0
+                color: "transparent"
+                contentUnderBorder: true
+
+                Scroller {
+                    id: side
+                    anchors.fill: parent
+                    spacing: 12
+                    end: root.barRoom + 12
+                    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && contentY > 1
+                    layer.effect: EdgeFadeMask {
+                        readonly property real h: Math.max(1, side.height)
+                        startClear: 0
+                        startSolid: Math.min(0.05, 18 / h)
+                        endSolid: 1
+                        endClear: 1
+                    }
+                    MirrorPane { width: side.width; height: implicitHeight; flat: true }
+                    AppsPane { width: side.width; height: implicitHeight; flat: true }
+                }
             }
+            Stage { x: parent.width - root.stageWidth; width: root.stageWidth; height: parent.height - 12; bare: false }
         }
     }
     Component {
         id: column
-        Scroller {
-            id: all
-            spacing: 12
-            end: root.barRoom
-            Stage { width: all.width; height: 620; bare: true; view: all }
-            MirrorPane { width: all.width; height: implicitHeight; flat: true }
-            AppsPane { width: all.width; height: implicitHeight; flat: true }
+        ClippingRectangle {
+            topLeftRadius: MonitorStyle.radiusCard
+            topRightRadius: MonitorStyle.radiusCard
+            bottomLeftRadius: 0
+            bottomRightRadius: 0
+            color: "transparent"
+            contentUnderBorder: true
+
+            Scroller {
+                id: all
+                anchors.fill: parent
+                spacing: 12
+                end: root.barRoom + 12
+                Stage { width: all.width; height: 620; bare: true; view: all }
+                MirrorPane { width: all.width; height: implicitHeight; flat: true }
+                AppsPane { width: all.width; height: implicitHeight; flat: true }
+            }
         }
     }
 }

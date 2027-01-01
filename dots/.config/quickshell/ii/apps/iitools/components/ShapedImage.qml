@@ -26,6 +26,18 @@ Item {
     readonly property real _h: root._boxed ? root.height : 100
     readonly property real _from: root.shape === "" ? 0 : -50
 
+    function _corner(i: int): real {
+        return Array.isArray(root.radii) || typeof root.radii === "object" ? Number(root.radii[i] ?? 0) : Number(root.radii ?? 0);
+    }
+    property real _r0: _corner(0)
+    property real _r1: _corner(1)
+    property real _r2: _corner(2)
+    property real _r3: _corner(3)
+    Behavior on _r0 { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+    Behavior on _r1 { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+    Behavior on _r2 { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+    Behavior on _r3 { enabled: !MonitorStyle.still; NumberAnimation { duration: MonitorStyle.fast; easing.type: Easing.OutCubic } }
+
     Image {
         id: picture
         visible: false
@@ -51,7 +63,7 @@ Item {
             fillItem: root.ready ? picture : null
             fillTransform: PlanarTransform.fromAffineMatrix(cover, 0, 0, cover,
                 root._from + (root._w - picture.implicitWidth * cover) / 2, root._from + (root._h - picture.implicitHeight * cover) / 2)
-            PathSvg { path: root.shape || root.outline || ToolsShapes.rounded(root.width, root.height, root.radii) }
+            PathSvg { path: root.shape || root.outline || ToolsShapes.rounded(root.width, root.height, [root._r0, root._r1, root._r2, root._r3]) }
         }
     }
 }

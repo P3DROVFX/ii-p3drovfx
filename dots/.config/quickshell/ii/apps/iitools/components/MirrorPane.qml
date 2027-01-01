@@ -73,6 +73,48 @@ Pane {
         text: root.inside ? Translation.tr("Stop the mirror") : Translation.tr("Close scrcpy")
         onClicked: ToolsStore.stopMirror()
     }
+    Column {
+        visible: root.live
+        width: parent.width
+        spacing: 8
+        Section { text: Translation.tr("Phone controls") }
+        Grid {
+            width: parent.width
+            columns: 4
+            spacing: 6
+            Repeater {
+                model: [
+                    ["arrow_back", Translation.tr("Back"), "back"],
+                    ["circle", Translation.tr("Home"), "home"],
+                    ["crop_square", Translation.tr("Recents"), "recents"],
+                    ["power_settings_new", Translation.tr("Power"), "power"],
+                    ["volume_down", Translation.tr("Volume down"), "down"],
+                    ["volume_up", Translation.tr("Volume up"), "up"],
+                    ["notifications", Translation.tr("Notifications"), "shade"],
+                    ["open_in_new", Translation.tr("Open in a window"), ""]
+                ]
+                DynCard {
+                    id: ctrl
+                    required property var modelData
+                    required property int index
+                    width: (parent.width - 18) / 4
+                    height: 44
+                    radii: ctrl.hovered ? 22 : 14
+                    base: MonitorStyle.l2
+                    clickable: true
+                    label: ctrl.modelData[1]
+                    onClicked: ctrl.modelData[2] ? PhoneLink.ask("mirror.key", ctrl.modelData[2]) : ToolsStore.openMirrorWindow()
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: ctrl.modelData[0]
+                        iconSize: 20
+                        color: MonitorStyle.tx
+                    }
+                    Tip { text: ctrl.label; shown: ctrl.hovered }
+                }
+            }
+        }
+    }
     Grid {
         id: switches
         columns: 2

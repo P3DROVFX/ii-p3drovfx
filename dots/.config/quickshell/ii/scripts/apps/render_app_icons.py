@@ -195,18 +195,13 @@ def _build_programs_svg(s: dict[str, str]) -> str:
 
 
 def _build_iitools_svg(s: dict[str, str]) -> str:
-    """The mark of ii tools (ii-iitools-symbolic.svg) on a nine sided cookie, as in the app's header."""
+    """Clean M3E tonal phone object matching ii-iitools-symbolic.svg (no outer cookie, so AppCard never nests cookies)."""
     mark = (ASSETS_ICONS_DIR / "ii-iitools-symbolic.svg").read_text(encoding="utf-8")
     drawing = re.search(r' d="([^"]+)"', mark)[1]
-    edge = []
-    for i in range(180):
-        turn = i * math.tau / 180
-        reach = 120 / 1.06 * (1 + 0.06 * math.cos(9 * turn))
-        edge.append(f"{128 + reach * math.sin(turn):.1f} {128 - reach * math.cos(turn):.1f}")
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <path fill="{s["dark"]}" d="M{"L".join(edge)}Z"/>
-  <path fill="{s["paper1"]}" fill-rule="evenodd" transform="translate(15 15) scale(2.09)" d="{drawing}"/>
+  <rect x="46" y="20" width="164" height="216" rx="42" fill="{s["dark"]}"/>
+  <path fill="{s["paper1"]}" fill-rule="evenodd" transform="translate(-18.6 -45.8) scale(2.715)" d="{drawing}"/>
 </svg>
 '''
 
@@ -540,7 +535,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         return
 
     fp_data = {
-        "v": 11,
+        "v": 12,
         "default": use_default,
         "keys": palette.fingerprint(),
         "t": shades["t_mid"],
