@@ -401,8 +401,8 @@ fetch_one() {
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/cpp-helpers.XXXXXX")" || return 1
     TEMPS+=("$tmp")
     local base="https://github.com/$RELEASES_REPO/releases/download/$tag"
-    if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/$name" "$base/$name-x86_64" ||
-        ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
+    if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 --speed-limit 1 --speed-time 20 -o "$tmp/$name" "$base/$name-x86_64" ||
+        ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 --speed-limit 1 --speed-time 20 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
         printf 'cpp-helpers: no prebuilt %s for this source (%s) yet\n' "$name" "${hash:0:16}" >&2
         return 1
     fi
