@@ -316,8 +316,8 @@ fetch_one() {
     }
     base="https://github.com/$RELEASES_REPO/releases/download/$tag"
     tmp="$(mktemp -d)" || return 1
-    if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/$name" "$base/$name-$arch" ||
-        ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
+    if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 --speed-limit 1 --speed-time 20 -o "$tmp/$name" "$base/$name-$arch" ||
+        ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 --speed-limit 1 --speed-time 20 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
         rm -rf "$tmp"
         printf 'rust-helpers: no prebuilt %s for these sources (%s) on %s yet\n' "$name" "${tag##*-}" "$arch" >&2
         return 1
