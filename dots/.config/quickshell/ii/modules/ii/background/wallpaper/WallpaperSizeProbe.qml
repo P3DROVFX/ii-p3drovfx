@@ -7,12 +7,19 @@ Process {
     
     signal sizeDetected(int width, int height)
     
-    readonly property bool isVideo: path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv") || path.endsWith(".avi") || path.endsWith(".mov")
+    readonly property string lowerPath: String(path ?? "").toLowerCase()
+    readonly property bool isVideo: lowerPath.endsWith(".mp4") || lowerPath.endsWith(".webm") || lowerPath.endsWith(".mkv") || lowerPath.endsWith(".avi") || lowerPath.endsWith(".mov") || lowerPath.endsWith(".m4v") || lowerPath.endsWith(".ogv")
+    readonly property bool isAvif: lowerPath.endsWith(".avif")
     // -ping reads the header only. Without it identify decodes the whole picture
     // (0.3 s for a 24 MP JPEG, ~1 s at login with one probe per screen), and the
     // wallpaper plane waits for this answer before it can decode at all.
-    command: isVideo ? ["magick", "identify", "-format", "%w %h", path + "[0]"]
-        : ["magick", "identify", "-ping", "-format", "%w %h", path]
+    // ImageMagick builds without libheif/AVIF delegates fail on .avif, so probe
+    // those (and any format identify cannot decode) with ffprobe instead.
+    command: isVideo
+        ? ["sh", "-c", 'magick identify -format "%w %h" "$1[0]" 2>/dev/null || ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1:nokey=1 "$1" 2>/dev/null', "_", path]
+        : (isAvif
+            ? ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "default=noprint_wrappers=1:nokey=1", path]
+            : ["sh", "-c", 'magick identify -ping -format "%w %h" "$1" 2>/dev/null || ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1:nokey=1 "$1" 2>/dev/null', "_", path])
 
     stdout: StdioCollector {
         id: collector

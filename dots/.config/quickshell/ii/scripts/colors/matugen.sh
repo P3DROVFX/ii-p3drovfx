@@ -51,6 +51,36 @@ matugen_resolve() {
     fi
 }
 
+_matugen_compat_image() {
+    local src="$1"
+    local lower="${src,,}"
+    if [[ "$lower" != *.avif ]] || [[ ! -f "$src" ]] || ! command -v ffmpeg &>/dev/null; then
+        printf '%s' "$src"
+        return 0
+    fi
+
+    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/matugen_compat"
+    mkdir -p "$cache_dir" 2>/dev/null || { printf '%s' "$src"; return 0; }
+
+    local real_src hash cached tmp
+    real_src="$(readlink -f -- "$src" 2>/dev/null || printf '%s' "$src")"
+    hash="$(printf '%s' "$real_src" | md5sum | awk '{print $1}')"
+    cached="$cache_dir/${hash}.png"
+
+    if [[ ! -s "$cached" || "$src" -nt "$cached" ]]; then
+        tmp="$cache_dir/.${hash}.$$.png"
+        if ffmpeg -v error -nostdin -y -i "$src" -frames:v 1 -f image2 -c:v png "$tmp" 2>/dev/null && [[ -s "$tmp" ]]; then
+            mv -f "$tmp" "$cached"
+        else
+            rm -f "$tmp"
+            printf '%s' "$src"
+            return 0
+        fi
+    fi
+
+    printf '%s' "$cached"
+}
+
 _matugen_filter_args() {
     _matugen_args=()
     while (($#)); do
@@ -59,6 +89,11 @@ _matugen_filter_args() {
                 --source-color-index) shift; (($#)) && shift; continue ;;
                 --source-color-index=*) shift; continue ;;
             esac
+        fi
+        if [[ "$1" == "image" && $# -ge 2 ]]; then
+            _matugen_args+=("$1" "$(_matugen_compat_image "$2")")
+            shift 2
+            continue
         fi
         _matugen_args+=("$1")
         shift

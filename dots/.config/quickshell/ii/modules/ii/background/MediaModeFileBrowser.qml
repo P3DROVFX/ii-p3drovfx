@@ -525,7 +525,7 @@ Item {
                                         if (fileDelegate.isAudio)
                                             return "audio_file";
                                         const ext = fileDelegate.name.split('.').pop().toLowerCase();
-                                        if (["jpg", "jpeg", "png", "webp", "gif"].includes(ext))
+                                        if (["jpg", "jpeg", "png", "webp", "avif", "gif"].includes(ext))
                                             return "image";
                                         if (["mp4", "mkv", "avi", "webm"].includes(ext))
                                             return "movie";

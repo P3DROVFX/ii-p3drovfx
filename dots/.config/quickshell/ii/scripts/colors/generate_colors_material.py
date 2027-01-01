@@ -100,10 +100,22 @@ if args.palette is not None:
     if 'primary' not in palette:
         parser.error('--palette requires a primary color')
 
+def _open_image_compat(path):
+    try:
+        return Image.open(path)
+    except Exception:
+        import io
+        import subprocess
+        png_bytes = subprocess.check_output(
+            ["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+            stderr=subprocess.DEVNULL,
+        )
+        return Image.open(io.BytesIO(png_bytes))
+
 if palette:
     hct = Hct.from_int(hex_to_argb(palette['primary']))
 elif args.path is not None:
-    image = Image.open(args.path)
+    image = _open_image_compat(args.path)
 
     if image.format == "GIF":
         image.seek(1)
@@ -140,7 +152,7 @@ else:
             pass
     if wall_path and os.path.isfile(wall_path):
         try:
-            image = Image.open(wall_path)
+            image = _open_image_compat(wall_path)
             if image.format == "GIF":
                 image.seek(1)
             if image.mode in ["L", "P"]:

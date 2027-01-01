@@ -169,7 +169,9 @@ def make_thumbnail(src: str, out: str, size: int) -> bool:
         if ext in VIDEO_EXTS:
             ok = make_with_ffmpeg(src, tmp, size)
         else:
-            ok = make_with_pillow(src, tmp, size, file_uri(src), mtime) or make_with_magick(src, tmp, size)
+            ok = (make_with_pillow(src, tmp, size, file_uri(src), mtime)
+                  or make_with_magick(src, tmp, size)
+                  or make_with_ffmpeg(src, tmp, size))
         if ok and os.path.getsize(tmp) > 0:
             os.replace(tmp, out)
             return True

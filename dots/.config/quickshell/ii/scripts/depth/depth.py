@@ -409,10 +409,23 @@ def cmd_segment(root, args):
 
     started = time.monotonic()
     emit(event="working", key=key, model=entry["id"])
-    with Image.open(image) as img:
-        # Qt draws the file without EXIF rotation (Image.autoTransform defaults to
-        # false), so the cutout keeps the raw orientation too.
-        rgb = np.asarray(img.convert("RGB"))
+    try:
+        with Image.open(image) as img:
+            # Qt draws the file without EXIF rotation (Image.autoTransform defaults to
+            # false), so the cutout keeps the raw orientation too.
+            rgb = np.asarray(img.convert("RGB"))
+    except Exception:
+        bgr = cv2.imread(image, cv2.IMREAD_COLOR)
+        if bgr is not None:
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        else:
+            import io
+            png_bytes = subprocess.check_output(
+                ["ffmpeg", "-v", "error", "-nostdin", "-i", image, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+                stderr=subprocess.DEVNULL,
+            )
+            with Image.open(io.BytesIO(png_bytes)) as img:
+                rgb = np.asarray(img.convert("RGB"))
     h0, w0 = rgb.shape[:2]
     alpha = run_model(root, entry, rgb)
     # A slight pull-in of the edge: the model's outer fringe is mostly background.
