@@ -76,23 +76,25 @@ Item {
         return !!LlamaCppCatalog.runningModels[modelName];
     }
 
-    /** Registers a curated family as a local llama.cpp model and selects it. */
+    /** Selects a running local llama.cpp model, adding a catalog entry if needed. */
     function useModel(modelName: string) {
         const name = LlamaCppCatalog.normalizeModelName(modelName);
-        if (name.length === 0)
+        if (name.length === 0 || !root.isRunning(name))
             return;
-        const existing = Config.options?.ai?.customModels ?? [];
-        const kept = existing.filter(entry => !(String(entry?.provider ?? "") === "llamacpp"
-            && String(entry?.value ?? entry?.model ?? entry?.name ?? "") === name));
-        Config.options.ai.customModels = kept.concat([{
-            provider: "llamacpp",
-            value: name,
-            title: LlamaCppCatalog.guessModelName(name),
-            description: Translation.tr("Local llama.cpp model | %1").arg(name),
-            homepage: "https://github.com/ggml-org/llama.cpp",
-            endpoint: LlamaCppCatalog.defaultEndpoint + "/v1/chat/completions",
-            api_format: "openai"
-        }]);
+        if (!Ai.catalog.models["llamacpp:" + name]) {
+            const existing = Config.options?.ai?.customModels ?? [];
+            const kept = existing.filter(entry => !(String(entry?.provider ?? "") === "llamacpp"
+                && String(entry?.value ?? entry?.model ?? entry?.name ?? "") === name));
+            Config.options.ai.customModels = kept.concat([{
+                provider: "llamacpp",
+                value: name,
+                title: LlamaCppCatalog.guessModelName(name),
+                description: Translation.tr("Local llama.cpp model | %1").arg(name),
+                homepage: "https://github.com/ggml-org/llama.cpp",
+                endpoint: LlamaCppCatalog.defaultEndpoint + "/v1/chat/completions",
+                api_format: "openai"
+            }]);
+        }
         Ai.setModel("llamacpp:" + name, false);
         root.backRequested();
     }
@@ -334,7 +336,7 @@ Item {
                     implicitHeight: root.actionExtent
                     Layout.alignment: Qt.AlignVCenter
                     buttonRadius: Appearance.rounding.full
-                    enabled: modelRow.running || LlamaCppCatalog.runningError.length > 0
+                    enabled: modelRow.running
                     colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer3
                     colBackgroundHover: enabled ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer3
                     colRipple: enabled ? Appearance.colors.colPrimaryActive : Appearance.colors.colLayer3Active

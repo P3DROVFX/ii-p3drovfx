@@ -201,11 +201,13 @@ ApiStrategy {
             const baseName = String(model.value ?? model.model ?? "").split(":")[0].toLowerCase();
             const level = thinkingLevel(model);
             // Ollama accepts booleans for Qwen/DeepSeek and named levels for
-            // GPT-OSS. Explicitly sending this prevents a thinking model from
-            // spending the whole response in its reasoning channel.
-            baseData.think = !model.thinking || level === "off"
-                ? false
-                : baseName.startsWith("gpt-oss") ? level : true;
+            // GPT-OSS. Only send `think` to thinking-capable models; non-thinking
+            // models like Llama 3.2 reject `think: false` with HTTP 400.
+            if (model.thinking) {
+                baseData.think = level === "off"
+                    ? false
+                    : baseName.startsWith("gpt-oss") ? level : true;
+            }
             // `/api/chat` does not understand OpenAI's `max_tokens`.  Without
             // its native cap, a reasoning model can exhaust Ollama's default
             // generation budget on thought alone and finish with no answer.

@@ -354,7 +354,7 @@ QtObject {
             icon: "ollama-symbolic",
             description: Translation.tr("Local | Models installed on this machine"),
             homepage: "https://ollama.com",
-            endpoint: "http://localhost:11434/v1/chat/completions",
+            endpoint: "http://127.0.0.1:11434/v1/chat/completions",
             requires_key: false,
             local: true,
             capabilities: {
@@ -543,7 +543,7 @@ QtObject {
                 icon: catalog.guessModelLogo(modelName),
                 description: Translation.tr("Local Ollama model | %1").arg(modelName),
                 homepage: `https://ollama.com/library/${modelName}`,
-                endpoint: "http://localhost:11434/api/chat",
+                endpoint: "http://127.0.0.1:11434/api/chat",
                 api_format: "openai",
                 quirks: {
                     nativeOllama: true

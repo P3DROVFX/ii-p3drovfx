@@ -136,13 +136,18 @@ def list_llamacpp_models() -> list[dict]:
     generation = payload.get("default_generation_settings")
     contexts = as_list(generation.get("n_ctx")) if isinstance(generation, dict) else as_list(payload.get("n_ctx"))
     models: list[dict] = []
-    for index, path in enumerate(paths):
+    count = max(len(paths), len(aliases))
+    for index in range(count):
+        path = paths[index] if index < len(paths) else ""
         alias = aliases[index] if index < len(aliases) else ""
         name = str(alias or path).strip()
+        if name.startswith("/"):
+            name = os.path.basename(name)
         if not name:
             continue
         try:
-            ctx = int(contexts[index]) if index < len(contexts) else 0
+            ctx_val = contexts[index] if index < len(contexts) else (contexts[0] if contexts else 0)
+            ctx = int(ctx_val)
         except (TypeError, ValueError):
             ctx = 0
         models.append({

@@ -111,10 +111,16 @@ Singleton {
     property bool downloadNotificationPending: false
 
     function normalizeModelName(modelName): string {
-        const normalized = String(modelName ?? "").trim();
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(normalized))
+        let normalized = String(modelName ?? "").trim();
+        if (normalized.startsWith("/")) {
+            const parts = normalized.split("/").filter(p => p.length > 0);
+            normalized = parts.length > 0 ? parts[parts.length - 1] : "";
+        }
+        if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*(?::[A-Za-z0-9][A-Za-z0-9._/-]*)?$/.test(normalized))
             return "";
-        return normalized;
+        const repository = normalized.split(":")[0];
+        const unsafeSegment = repository.split("/").some(segment => segment.length === 0 || segment === "." || segment === "..");
+        return unsafeSegment ? "" : normalized;
     }
 
     function guessModelName(model: string): string {
@@ -158,11 +164,14 @@ Singleton {
         else if (typeof props.model_path === "string" && props.model_path.length > 0)
             entries.push(props.model_path);
         const aliases = Array.isArray(props.model_alias) ? props.model_alias
-            : (typeof props.model_alias === "string" ? [props.model_alias] : []);
-        const contexts = Array.isArray(props.n_ctx) ? props.n_ctx : [];
+            : (typeof props.model_alias === "string" && props.model_alias.length > 0 ? [props.model_alias] : []);
+        const rawCtx = props.default_generation_settings?.n_ctx ?? props.n_ctx;
+        const contexts = Array.isArray(rawCtx) ? rawCtx
+            : (rawCtx !== undefined && rawCtx !== null ? [rawCtx] : []);
 
-        for (let i = 0; i < entries.length; i++) {
-            const def = root.normalizeRunningModel(aliases[i] ?? "", entries[i], contexts[i]);
+        const count = Math.max(entries.length, aliases.length);
+        for (let i = 0; i < count; i++) {
+            const def = root.normalizeRunningModel(aliases[i] ?? "", entries[i] ?? "", contexts[i] ?? contexts[0]);
             if (!def)
                 continue;
             result[def.value] = def;

@@ -195,7 +195,7 @@ Scope {
             "Content-Type": "application/json"
         };
         const headerString = Object.entries(headers).filter(([k, v]) => v && v.length > 0).map(([k, v]) => `-H '${k}: ${v}'`).join(" ");
-        const authHeader = root.strategy.buildAuthorizationHeader(root.apiKeyEnvVarName);
+        const authHeader = root.model.requires_key ? root.strategy.buildAuthorizationHeader(root.apiKeyEnvVarName) : "";
         const quotedEndpoint = `'${CF.StringUtils.shellSingleQuoteEscape(root.endpoint)}'`;
 
         const quotedBody = `'${CF.StringUtils.shellSingleQuoteEscape(root.bodyPath)}'`;
