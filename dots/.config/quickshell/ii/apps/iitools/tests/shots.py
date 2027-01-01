@@ -72,7 +72,12 @@ def compositor():
     env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY")}
     if shutil.which("kwin_wayland"):
         p = subprocess.Popen(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--width", "1920", "--height", "1200", "--socket", display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
-        return p, display
+        socket = Path(env["XDG_RUNTIME_DIR"]) / display
+        for _ in range(100):
+            if socket.exists():
+                return p, display
+            time.sleep(0.1)
+        raise SystemExit("no compositor")
     # sway picks the name of its display, so it is asked to write it down.
     conf = Path(tempfile.mkdtemp(prefix=display)) / "config"
     said = conf.with_name("display")

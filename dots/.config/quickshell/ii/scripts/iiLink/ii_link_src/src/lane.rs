@@ -24,7 +24,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
@@ -54,6 +54,8 @@ const STALL: Duration = Duration::from_secs(20);
 const BLOCK: usize = 1 << 20;
 /// How often a file on its way in datagrams is looked at for its progress.
 const LOOK: Duration = Duration::from_millis(150);
+/// How often the shell hears how far a file for the phone got.
+const TELL_EVERY: Duration = Duration::from_millis(250);
 /// Blocks read ahead of the socket: the disk never waits for the network or the other way.
 const AHEAD: usize = 4;
 
@@ -62,7 +64,8 @@ pub enum Job {
     /// Phone → PC: its bytes go into this file.
     Up { dev: String, inc: files::Incoming, tx: mpsc::UnboundedSender<Message> },
     /// PC → phone: this file goes out.
-    Down { dev: String, id: u64, path: PathBuf, size: u64, delete: bool, purpose: Value, name: String },
+    /// `stop` is raised when the shell gives it up (`cancelFile`).
+    Down { dev: String, id: u64, path: PathBuf, size: u64, delete: bool, purpose: Value, name: String, stop: Arc<AtomicBool> },
 }
 
 impl Job {
@@ -161,7 +164,7 @@ async fn serve_with(mut stream: TcpStream, acceptor: TlsAcceptor, claim: impl Fn
     let Some(job) = claim(&token) else { return };
     match job {
         Job::Up { dev, inc, tx } => receive(tls, dev, inc, tx, udp).await,
-        Job::Down { dev, id, path, size, delete, .. } => send(tls, dev, id, path, size, delete).await,
+        Job::Down { dev, id, path, size, delete, stop, .. } => send(tls, dev, id, path, size, delete, &stop).await,
     }
 }
 
@@ -307,7 +310,7 @@ async fn ack<S: AsyncWrite + Unpin>(tls: &mut S, code: u8) {
     .await;
 }
 
-async fn send<S: AsyncWrite + Unpin>(mut tls: S, dev: String, id: u64, path: PathBuf, size: u64, delete: bool) {
+async fn send<S: AsyncWrite + Unpin>(mut tls: S, dev: String, id: u64, path: PathBuf, size: u64, delete: bool, stop: &AtomicBool) {
     let (blocks, mut rx) = mpsc::channel::<Vec<u8>>(AHEAD);
     let read_path = path.clone();
     tokio::task::spawn_blocking(move || {
@@ -333,11 +336,19 @@ async fn send<S: AsyncWrite + Unpin>(mut tls: S, dev: String, id: u64, path: Pat
         }
     });
     let mut sent = 0u64;
+    let mut told = Instant::now();
     while let Some(block) = rx.recv().await {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
         if !matches!(timeout(STALL, tls.write_all(&block)).await, Ok(Ok(()))) {
             break;
         }
         sent += block.len() as u64;
+        if sent < size && told.elapsed() >= TELL_EVERY {
+            told = Instant::now();
+            emit(json!({"ev": "fileSendProgress", "dev": dev, "id": id, "sent": sent, "size": size}));
+        }
     }
     let ok = sent == size && matches!(timeout(STALL, tls.shutdown()).await, Ok(Ok(())));
     if ok && delete {
@@ -445,7 +456,7 @@ mod tests {
         let out = base.join("out.bin");
         let payload = data(BLOCK * 2 + 123);
         fs::write(&out, &payload).unwrap();
-        let job = Job::Down { dev: "dev".into(), id: 9, path: out.clone(), size: payload.len() as u64, delete: true, purpose: json!("share"), name: "out.bin".into() };
+        let job = Job::Down { dev: "dev".into(), id: 9, path: out.clone(), size: payload.len() as u64, delete: true, purpose: json!("share"), name: "out.bin".into(), stop: Arc::default() };
         let server = {
             let acceptor = acceptor.clone();
             let mut job = Some(job);

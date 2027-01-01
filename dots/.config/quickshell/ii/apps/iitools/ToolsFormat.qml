@@ -41,6 +41,9 @@ Singleton {
         const v = bytes / 1073741824;
         return number(v, v >= 100 || Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1);
     }
+    function size(bytes: real): string {
+        return bytes >= 1073741824 ? `${number(bytes / 1073741824, 1)} GB` : bytes >= 1048576 ? `${number(bytes / 1048576, bytes >= 104857600 ? 0 : 1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${Math.round(bytes)} B`;
+    }
     function rate(bytes: real): string {
         return bytes >= 1048576 ? `${number(bytes / 1048576, 1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
     }

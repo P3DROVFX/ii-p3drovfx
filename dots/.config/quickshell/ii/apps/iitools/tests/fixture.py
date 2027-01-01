@@ -89,6 +89,11 @@ def build(folder: Path, shell: Path, live=False, state="on", backend="ii"):
                     "albums": [{"id": "cam", "name": "Câmera", "count": 842, "cover": "0"}, {"id": "shot", "name": "Capturas", "count": 216, "cover": "4"}, {"id": "trip", "name": "Viagem", "count": 148, "cover": "8"}, {"id": "dl", "name": "Downloads", "count": 52, "cover": "13"}]},
         "files": {"thumbs": [str(i) for i in range(31)], "full": {}, "progress": {}, "errors": {}, "saved": []},
         "recents": {"state": "ready", "thumbs": str(thumbs), "items": items[:6]},
+        "transfers": {"open": 2, "items": [
+            {"key": "a", "dir": "out", "device": "Pixel de Exemplo", "name": "ferias-na-praia-completo.mp4", "size": 1_932_735_283, "done": 811_748_818, "speed": 48_234_496, "state": "running", "why": "", "at": NOW},
+            {"key": "b", "dir": "out", "device": "Pixel de Exemplo", "name": "contrato.pdf", "size": 0, "done": 0, "speed": 0, "state": "queued", "why": "", "at": NOW},
+            {"key": "c", "dir": "in", "device": "Pixel de Exemplo", "name": "IMG_20261231_0004.jpg", "size": 4_404_019, "done": 4_404_019, "speed": 0, "state": "done", "why": "", "at": NOW - 4 * MIN},
+            {"key": "d", "dir": "out", "device": "Pixel de Exemplo", "name": "backup.zip", "size": 9_404_019_000, "done": 0, "speed": 0, "state": "failed", "why": "too_large", "at": NOW - 9 * MIN}]},
         "clip": {"enabled": True, "items": [{"kind": "text", "text": "Endereço de exemplo, Rua Modelo, 100", "path": "", "at": NOW - 10_000}, {"kind": "image", "text": "Captura de tela", "path": str(thumbs / "4.jpg"), "at": NOW - 6 * MIN}, {"kind": "text", "text": "https://exemplo.com/receita", "path": "", "at": NOW - 20 * MIN}]},
         "perf": {"available": True, "live": True, "ram": [0.52 + 0.1 * math.sin(i / 3) for i in range(30)], "sample": {
             "dev": "demo", "name": "Pixel 10 Pro", "device": {"model": "Pixel 10 Pro", "android": "17"}, "uptime": 76 * 3_600_000, "at": NOW,

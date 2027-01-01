@@ -36,6 +36,7 @@ Singleton {
     property var files: ({ thumbs: [], full: {}, progress: {}, errors: {}, saved: [] })
     property var recents: ({ state: "", items: [], thumbs: "" })
     property var clip: ({ enabled: true, items: [] })
+    property var transfers: ({ open: 0, items: [] })
     property var perf: ({ available: true, live: false, sample: null, ram: [] })
     property var contacts: ({ enabled: true, ready: false, list: [], favorites: [], hidden: 0 })
     property var link: ({ peers: [], pcs: [], pcFound: [], addresses: [], notifApps: [], web: { peers: [], devices: 0 }, build: {}, pairing: null })

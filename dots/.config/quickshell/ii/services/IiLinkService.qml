@@ -4835,7 +4835,7 @@ Singleton {
         const dev = root._peerOf(deviceId);
         if (root.connections[dev] === undefined || !path)
             return false;
-        root.send({ op: "sendFile", dev: dev, id: 800000 + root._fileSerial++, path: path, purpose: "share" });
+        PhoneTransfers.send(dev, root._devName(dev), String(path));
         return true;
     }
 
@@ -5059,6 +5059,7 @@ Singleton {
         const refuse = code => {
             Quickshell.execDetached(["rm", "-f", "--", path]);
             root.sendTo(dev, { t: "err", id: id, code: code });
+            PhoneTransfers.failed("in", dev, id);
         };
         if (root._isWeb(dev) && !root._webAllowedFilePurposes.includes(String(ev.purpose ?? "")))
             return refuse("disabled");
@@ -5200,6 +5201,7 @@ Singleton {
             if (code !== 0 || dest === "") {
                 if (root._transferMatches(p.dev, p.id))
                     root._setTransfer({ state: "failed" });
+                PhoneTransfers.failed("in", p.dev, p.id);
                 return root.sendTo(p.dev, { t: "err", id: p.id, code: "write" });
             }
             if (p.target === "ai") {
@@ -5211,6 +5213,7 @@ Singleton {
             // The popup turns into "Received", with Open and Show in folder.
             if (root._transferMatches(p.dev, p.id))
                 root._setTransfer({ state: "done", path: dest, name: dest.split("/").pop() });
+            PhoneTransfers.finished("in", p.dev, p.id, dest);
             root.sendTo(p.dev, { t: "ok", id: p.id });
         }
     }
@@ -6097,6 +6100,13 @@ Singleton {
         case "ping":
             root.sendTo(dev, { t: "pong", id: Number(m.id ?? 0) });
             return;
+        // The phone's word on a file sent to it.
+        case "ok":
+            PhoneTransfers.finished("out", dev, m.id, "");
+            return;
+        case "err":
+            PhoneTransfers.failed("out", dev, m.id, m.code);
+            return;
         case "quiet":
             root._setQuiet(dev, m.on === true);
             return;
@@ -6514,9 +6524,23 @@ Singleton {
                     name: String(ev.name ?? ""), size: Number(ev.size ?? 0), received: 0, state: "receiving", path: ""
                 };
                 GlobalStates.phoneFilePopupOpen = true;
+                PhoneTransfers.incoming(root.transfer.dev, root.transfer.from, root.transfer.id, root.transfer.name, root.transfer.size);
             }
             break;
+        case "fileSendStart":
+            PhoneTransfers.progress("out", String(ev.dev), ev.id, 0, Number(ev.size ?? 0));
+            break;
+        case "fileSendProgress":
+            PhoneTransfers.progress("out", String(ev.dev), ev.id, Number(ev.sent ?? 0), Number(ev.size ?? 0));
+            break;
+        case "fileSent":
+            PhoneTransfers.sent(String(ev.dev), ev.id);
+            break;
+        case "fileSendFailed":
+            PhoneTransfers.failed("out", String(ev.dev), ev.id);
+            break;
         case "fileProgress":
+            PhoneTransfers.progress("in", String(ev.dev), ev.id, Number(ev.received ?? 0), 0);
             if (root._transferMatches(String(ev.dev), ev.id))
                 root._setTransfer({ received: Number(ev.received ?? 0) });
             break;
@@ -6544,6 +6568,7 @@ Singleton {
             PhoneGalleryService.handleEvent(ev);
             break;
         case "fileAbort":
+            PhoneTransfers.failed("in", String(ev.dev), ev.id);
             if (root._transferMatches(String(ev.dev), ev.id) && root.transfer.state === "receiving")
                 root._setTransfer({ state: "failed" });
             break;

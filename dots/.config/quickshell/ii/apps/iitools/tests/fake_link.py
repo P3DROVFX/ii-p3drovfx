@@ -91,6 +91,23 @@ def answer(m):
         out(ev="galleryThumbs", dev=DEV, ids=[str(i) for i in m["ids"]])
 
 
+stopped = set()
+
+
+def take_file(order):
+    """A file that arrives in a second; one called "full" finds no room, one called "slow" takes long."""
+    i, name = order["id"], Path(order["path"]).name
+    size, steps = 10_000_000, 200 if "slow" in name else 5
+    out(ev="fileSendStart", dev=DEV, id=i, size=size)
+    for n in range(1, steps + 1):
+        time.sleep(0.25)
+        if i in stopped:
+            return out(ev="fileSendFailed", dev=DEV, id=i)
+        out(ev="fileSendProgress", dev=DEV, id=i, sent=size * n // steps, size=size)
+    out(ev="fileSent", dev=DEV, id=i)
+    phone(**({"t": "err", "id": i, "code": "too_large"} if "full" in name else {"t": "ok", "id": i}))
+
+
 def main():
     threading.Thread(target=performance, daemon=True).start()
     arrive()
@@ -102,6 +119,10 @@ def main():
             out(ev="pairing", url="iitools://pair?x=1", qr=["101", "010", "101"], expires=now() + 120_000)
         elif order.get("op") in ("unpair", "pairCancel", "cancelPair"):
             out(ev="pairingEnd")
+        elif order.get("op") == "sendFile":
+            threading.Thread(target=take_file, args=(order,), daemon=True).start()
+        elif order.get("op") == "cancelFile":
+            stopped.add(order["id"])
         elif message:
             answer(message)
 

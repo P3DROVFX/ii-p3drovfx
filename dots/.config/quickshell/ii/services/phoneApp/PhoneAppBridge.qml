@@ -81,6 +81,7 @@ Scope {
         Topic { name: "files"; read: root._readFiles },
         Topic { id: recentsTopic; name: "recents"; read: root._readRecents },
         Topic { name: "clip"; read: root._readClip },
+        Topic { name: "transfers"; read: root._readTransfers },
         Topic { id: perfTopic; name: "perf"; read: root._readPerf },
         Topic { name: "contacts"; read: root._readContacts },
         Topic { name: "link"; read: root._readLink },
@@ -311,6 +312,24 @@ Scope {
             items: (IiLinkService.phoneClipHistory ?? []).slice(0, 6).map(c => ({ kind: c.kind, text: String(c.text ?? "").slice(0, 400), path: c.path ?? "", at: c.at ?? 0 }))
         };
     }
+    /// Files of ii link, both ways, the ones under way first.
+    function _readTransfers(): var {
+        const t = PhoneTransfers.list;
+        const waits = t.filter(x => x.state === "queued").reverse(); // in the order they will go
+        const now = t.filter(x => PhoneTransfers.isOpen(x) && x.state !== "queued");
+        return {
+            open: now.length + waits.length,
+            items: [...now, ...waits, ...t.filter(x => !PhoneTransfers.isOpen(x))].slice(0, 8).map(x => ({
+                key: x.key, dir: x.dir, device: x.device, name: x.name, size: x.size, done: x.done,
+                speed: Math.round(x.speed), state: x.state, why: x.why ?? "", at: x.at
+            }))
+        };
+    }
+    function _openTransfer(key: string, folder: bool): void {
+        const path = PhoneTransfers.list.find(t => t.key === key)?.path;
+        if (path)
+            Quickshell.execDetached(folder ? [`${Directories.scriptPath}/filemanager/launch.sh`, "--select", path] : ["xdg-open", path]);
+    }
     function _readPerf(): var {
         return { available: IiLinkService.phonePerfAvailable, live: IiLinkService.phonePerf !== null && IiLinkService.phonePerfDev === IiLinkService.phonePerf.dev, sample: IiLinkService.phonePerf, ram: Array.from(IiLinkService.phonePerfRam) };
     }
@@ -519,6 +538,12 @@ Scope {
             if ((IiLinkService.phoneClipHistory ?? []).some(c => c.path === path))
                 IiLinkService.copyFileToClipboard(path);
         },
+
+        "transfers.cancel": key => PhoneTransfers.cancel(String(key)),
+        "transfers.retry": key => PhoneTransfers.retry(String(key)),
+        "transfers.open": key => root._openTransfer(String(key), false),
+        "transfers.reveal": key => root._openTransfer(String(key), true),
+        "transfers.clear": () => PhoneTransfers.clear(),
 
         "contacts.refresh": () => PhoneContactsService.refresh(),
         "contacts.star": id => PhoneContactsService.toggleFavorite(String(id)),

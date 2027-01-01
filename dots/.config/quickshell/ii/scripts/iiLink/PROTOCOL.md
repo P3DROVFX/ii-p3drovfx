@@ -778,7 +778,7 @@ instead of the WebSocket, at the network's speed and up to 16 GiB (lane.rs, File
   withdraws the offer. An offer not taken in 15 s is dropped with `err` `timeout`.
 - **PC → phone:** for a phone with `fileLane` in its `caps`, `sendFile` of a file of at
   least 1 MiB sends the header with `"lane":"<token>"` and no binary frames; the phone pulls
-  the bytes over the lane, and `fileSent` follows once they are written. A phone that
+  the bytes over the lane (`fileSendProgress`), and `fileSent` follows once they are written. A phone that
   cannot reach it answers `{"t":"lane","id":N,"err":"connect"}` and gets the file over the
   WebSocket (up to 64 MiB), else `fileSendFailed`. The phone answers `ok`/`err` as before,
   `too_large` too when its storage cannot hold the file.
@@ -913,6 +913,8 @@ events `pcPeers {list:[{fp,name,hosts,pairedAt,lastSeen}]}`, `pcConnected {pc,na
 | `{"ev":"msg","dev","m":{…}}` | A message from an authenticated phone. |
 | `{"ev":"fileStart","dev","id","name","size","purpose","target"}` | A file header was accepted; bytes follow. |
 | `{"ev":"fileProgress","dev","id","received"}` | At most every 1 % and 150 ms. |
+| `{"ev":"fileSendStart","dev","id","size"}` | A `sendFile` was taken, before its first byte. |
+| `{"ev":"fileSendProgress","dev","id","sent","size"}` | A file on its way to a phone over a lane, at most every 250 ms. Over the WebSocket (small files) there is none. |
 | `{"ev":"fileAbort","dev","id"}` | A file dropped before its end (bad chunk, new header, socket closed). |
 | `{"ev":"file","dev","id","path","name","purpose","target"}` | A file arrived whole (see *Files*). |
 | `{"ev":"galleryThumbs","dev","ids":[…]}` | Coalesced `galleryThumb` item ids (numbers), at most every 100 ms per phone and flushed on disconnect. |
@@ -931,6 +933,7 @@ events `pcPeers {list:[{fp,name,hosts,pairedAt,lastSeen}]}`, `pcConnected {pc,na
 | `{"op":"send","dev":"<id>"\|"*","m":{…}}` | |
 | `{"op":"kick","dev"}` | Close a connection. |
 | `{"op":"sendFile","dev","id","path","name"?,"purpose","delete"?}` | A file to a phone: the same `file` header and binary frames, the other way. `fileSent` / `fileSendFailed` with the id once queued; `delete` removes the file then. |
+| `{"op":"cancelFile","dev","id"}` | Gives up a `sendFile` going over a lane; `fileSendFailed` follows. |
 | `{"op":"camera","a":"arm","dev","sid","device":"/dev/videoN","mirror":bool,"rotate":0\|90\|180\|270}` or `{…,"sink":"pipewire"}` | Arm a session (one at a time; a new one ends the old with `stopped`). v4l2: `ffmpeg -f h264 -i pipe:0 … -f v4l2 <device>`, plus the PipeWire node below fed the same pictures on a queue of its own (best effort: it may drop pictures or die without ending the session), because a loopback device with `exclusive_caps=1` is output-only until written and sends no uevent when it turns into a camera, so WirePlumber never makes it a source and PipeWire apps (Firefox, OBS, the camera portal) would not see it; skipped when `pw-dump` already lists a `Video/Source` with that `api.v4l2.path`; a size the device refuses (an app holds it) is scaled and padded into the old one. PipeWire: `gst-launch-1.0 fdsrc ! rawvideoparse ! videoconvert ! pipewiresink mode=provide` with `media.class=Video/Source`, `media.role=Camera`, node `ii-tools-camera`. `rotate` adds to the phone's `rot`. Two stages: the decoder (`ffmpeg`, H.264 → raw I420 at the session's size, turned, mirrored, fitted) restarts on any picture change; the writer (the device or the node) stays open the whole session and repeats the last picture every 200 ms while none comes, so the camera never vanishes; a writer that ends anyway (an app opening the device) is opened again at the same size, and only the third end in 30 s ends the session with `device`. The writers' and the decoder's errors go to the shell's log (`camera writer: …`, `camera decoder: …`). The first picture fixes the size; a later aspect or turn is fitted into it. A dropped socket has 20 s to reconnect with the same token (the phone retries by itself); `{"t":"bye"}` on the socket ends at once. |
 | `{"op":"camera","a":"config","mirror":bool,"rotate":0\|90\|180\|270}` | Update `ffmpeg` mirror/rotation live (restarts `ffmpeg`). |
 | `{"op":"camera","a":"stop"}` | Stop the armed/running camera helper session. |

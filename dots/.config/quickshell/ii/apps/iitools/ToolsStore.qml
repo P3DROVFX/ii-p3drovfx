@@ -150,7 +150,7 @@ Singleton {
 
     readonly property alias settings: settings
     /// Home's cards as [id, size]: the first ones someone sees.
-    readonly property var defaultCards: ["use:0", "now:0", "media:0", "photos:0", "apps:0", "clip:0"]
+    readonly property var defaultCards: ["use:0", "now:0", "media:0", "photos:0", "apps:0", "clip:0", "transfers:0"]
     readonly property var cards: settings.cards.map(c => {
         const [id, size] = c.split(":");
         return { id: id, size: Number(size) || 0 };
@@ -166,6 +166,7 @@ Singleton {
         photos: { title: Translation.tr("Recent photos"), about: Translation.tr("The latest from the camera, and screenshots"), icon: "photo_library", sizes: [[2, 3], [4, 3], [4, 2]] },
         apps: { title: Translation.tr("Phone apps"), about: Translation.tr("The favorites, opened in a window"), icon: "apps", sizes: [[4, 2], [2, 3], [2, 2]] },
         clip: { title: Translation.tr("Copied on the phone"), about: Translation.tr("Text and images that came from there"), icon: "content_paste", sizes: [[2, 3], [2, 2]] },
+        transfers: { title: Translation.tr("Transfers"), about: Translation.tr("Files going to the phone and coming from it"), icon: "swap_vert", sizes: [[2, 3], [4, 3], [2, 2]] },
         perf: { title: Translation.tr("Phone performance"), about: Translation.tr("Memory, storage and temperature"), icon: "monitoring", sizes: [[4, 2], [2, 4], [2, 2]] },
         people: { title: Translation.tr("Favorite contacts"), about: Translation.tr("Call or send a message"), icon: "contacts", sizes: [[2, 2]] },
         screentime: { title: Translation.tr("Screen time"), about: Translation.tr("Phone use today and over the week"), icon: "timelapse", sizes: [[2, 2], [2, 3]] }
@@ -201,9 +202,18 @@ Singleton {
         atomicWrites: true
         blockLoading: true
         onAdapterUpdated: if (PhoneLink.fixture === "") writeAdapter()
+        onLoaded: {
+            if (settings.offered.includes("transfers"))
+                return;
+            settings.offered = [...settings.offered, "transfers"];
+            if (!root.cards.some(c => c.id === "transfers"))
+                root.setCards([...root.cards, { id: "transfers", size: 0 }]);
+        }
         JsonAdapter {
             id: settings
-            property list<string> cards: ["use:0", "now:0", "media:0", "photos:0", "apps:0", "clip:0"]
+            property list<string> cards: ["use:0", "now:0", "media:0", "photos:0", "apps:0", "clip:0", "transfers:0"]
+            /// Cards added to the app since, already put on a Home that was there before them.
+            property list<string> offered: []
             /// The mirror opens inside the app; off, in scrcpy's own window. The sidebar has its own switch.
             property bool embed: true
             /// The webcam's picture shows on its page. Off at first: decoding video costs tens of MB.

@@ -1670,6 +1670,7 @@ mod tests {
             pc_dialing: HashMap::new(),
             pc_files: HashMap::new(),
             lanes: HashMap::new(),
+            sending: HashMap::new(),
             lane_phones: HashSet::new(),
             web_peers: Vec::new(),
             web_conns: HashMap::new(),

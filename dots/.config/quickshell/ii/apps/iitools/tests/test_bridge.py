@@ -70,7 +70,7 @@ def live():
     try:
         with World({**os.environ, "WAYLAND_DISPLAY": display}) as world:
             app = App(world.socket)
-            topics = ["device", "notifs", "call", "mirror", "apps", "camera", "mic", "level", "gallery", "files", "recents", "clip", "perf", "contacts", "link", "config"]
+            topics = ["device", "notifs", "call", "mirror", "apps", "camera", "mic", "level", "gallery", "files", "recents", "clip", "transfers", "perf", "contacts", "link", "config"]
             app.send(sub=topics)
             check("every topic arrives", app.until(lambda t: set(topics) <= set(t)), sorted(set(topics) - set(app.topics)))
             check("the phone is there", there := app.until(lambda t: t["device"]["active"]["reachable"] and t["device"]["active"]["charge"] == 78), app.topics.get("device"))
@@ -95,6 +95,22 @@ def live():
             check("the pictures' made-up topics have the real shape", not lacking, lacking)
             unknown = {p for p in paths() if p not in app.topics["config"]}
             check("every option the app shows exists", not unknown, sorted(unknown))
+
+            with tempfile.TemporaryDirectory() as tmp:
+                files = [Path(tmp) / n for n in ("a.bin", "full.bin", "slow.bin", "last.bin")]
+                for f in files:
+                    f.write_bytes(b"x")
+                    app.send(call="device.sendFile", args=[str(f)])
+                state = lambda t, name: next((x["state"] for x in t["transfers"]["items"] if x["name"] == name), "")
+                check("files wait for their turn", app.until(lambda t: state(t, "a.bin") == "running" and state(t, "last.bin") == "queued"), app.topics.get("transfers"))
+                check("a file on its way says how much", app.until(lambda t: any(0 < x["done"] < x["size"] and x["speed"] > 0 for x in t["transfers"]["items"])))
+                check("and arrives", app.until(lambda t: state(t, "a.bin") == "done"), app.topics.get("transfers"))
+                check("one the phone refuses has failed", app.until(lambda t: state(t, "full.bin") == "failed" and any(x["why"] == "too_large" for x in t["transfers"]["items"])), app.topics.get("transfers"))
+                app.until(lambda t: state(t, "slow.bin") == "running")
+                app.send(call="transfers.cancel", args=[next((x["key"] for x in app.topics["transfers"]["items"] if x["name"] == "slow.bin"), "")])
+                check("a cancelled one lets the next go", app.until(lambda t: state(t, "slow.bin") == "cancelled" and state(t, "last.bin") == "done"), app.topics.get("transfers"))
+                app.send(call="transfers.clear")
+                check("and the finished ones are cleared", app.until(lambda t: not t["transfers"]["items"]))
 
             reply = next((i for g in app.topics["notifs"]["groups"] for i in g["items"] if i["reply"]), {"id": ""})
             app.send(call="notifs.reply", args=[reply["id"], "Certo!"])
@@ -134,7 +150,7 @@ def live():
             check("a window that comes back", again.until(lambda t: t["device"]["active"]))
             again.close()
             log = world.out.read_text(errors="replace")
-            noise = [line for line in log.splitlines() if "PhoneApp" in line and ("Error" in line or "undefined" in line)]
+            noise = [line for line in log.splitlines() if any(n in line for n in ("PhoneApp", "PhoneTransfers", "ProgressService")) and ("Error" in line or "undefined" in line)]
             check("no errors in the shell", not noise, "\n".join(noise[:8]))
             check("refusals are said", "refused option" in log and "unknown command" in log)
     finally:
