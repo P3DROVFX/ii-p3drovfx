@@ -49,7 +49,7 @@ StyledPopup {
         readonly property var _visList: [
             clockHero.visible,
             worldClocksLoader.visible && worldClocksLoader.active,
-            columnLayout.children[2].visible, // info column Layout
+            infoColumn.visible,
             localSendLoader.visible && localSendLoader.active,
             alarmsCard.visible
         ]
@@ -224,6 +224,10 @@ StyledPopup {
             id: infoColumn
             Layout.fillWidth: true
             spacing: 12
+            // Out of the column when it has nothing to show: empty, it left a second gap.
+            readonly property bool timerShown: !root.compact
+                && (LocalSend.currentTransfer === null || LocalSend.droppedFiles.length > 0)
+            visible: infoColumn.timerShown || LocalSend.available
             
             property bool startAnim: columnLayout.startAnim
             onStartAnimChanged: {
@@ -257,7 +261,7 @@ StyledPopup {
 
             InfoPill {
                 id: infoPill
-                visible: !root.compact ? LocalSend.currentTransfer == null || LocalSend.droppedFiles.length > 0 : false
+                visible: infoColumn.timerShown
                 
                 readonly property bool isTimerActive: TimerService.pomodoroRunning || TimerService.stopwatchRunning || root.stopwatchPaused || (TimerService.stopwatchTime > 0)
 
