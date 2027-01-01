@@ -56,6 +56,7 @@ Singleton {
     })
 
     readonly property real volume: (Config.options.sounds.volume ?? 100) / 100
+    readonly property bool activePlayback: soundProcess0.running || soundProcess1.running || blipProcess.running || playersLoader.active
     readonly property list<string> _extensions: ["oga", "ogg", "wav"]
 
     function rescan() {
@@ -202,7 +203,10 @@ Singleton {
             soundProcess.url = url;
             soundProcess.playerName = playerName;
             // Through sh, so a missing pw-play is an exit code (127) as well.
-            soundProcess.exec(["sh", "-c", 'exec pw-play --volume "$1" -P "{ application.name = quickshell }" -- "$2" 2>/dev/null',
+            // Mark as an Event stream + shell-sound marker so mixers and the
+            // expanded OSD ignore transient shell feedback ticks (shell sounds
+            // already have their own fixed slider).
+            soundProcess.exec(["sh", "-c", 'exec pw-play --volume "$1" --media-role Event -P "{ application.name = quickshell ii.shell.sound = true }" -- "$2" 2>/dev/null',
                 "sh", Math.max(0, Math.min(1, root.volume)).toFixed(3), url.replace(/^file:\/\//, "")]);
         }
 

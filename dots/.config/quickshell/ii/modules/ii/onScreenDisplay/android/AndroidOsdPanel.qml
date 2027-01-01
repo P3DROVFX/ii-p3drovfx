@@ -77,16 +77,6 @@ Item {
                 onMoved: value => root.osd.setSinkVolume(value)
             }
 
-            Repeater {
-                model: root.audio ? Audio.outputAppNodes : []
-
-                AndroidOsdStreamSlider {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    node: modelData
-                }
-            }
-
             AndroidOsdPanelSlider {
                 visible: root.audio
                 label: Translation.tr("System sounds")
@@ -99,6 +89,16 @@ Item {
                     Config.options.sounds.volume = Math.round(value * 100);
                     if (value > 0)
                         Config.options.sounds.enable = true;
+                }
+            }
+
+            Repeater {
+                model: root.audio ? Audio.outputAppNodes : []
+
+                AndroidOsdStreamSlider {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    node: modelData
                 }
             }
 

@@ -39,9 +39,32 @@ Singleton {
     function isMultiOutputNode(node) {
         return node.name === root.multiOutputSinkName || node.name.startsWith(`output.${root.multiOutputSinkName}_`)
     }
+    // Transient UI sound effects (pw-play volume blips, event sounds, or SoundService's
+    // in-process fallback) must not pop in and out as app sliders; shell sounds have
+    // their own fixed slider bound to Config.options.sounds.volume.
+    function isShellSoundNode(node) {
+        if (!node) return false;
+        const props = node.properties ?? {};
+        if (props["ii.shell.sound"] === "true")
+            return true;
+        if (String(props["media.role"] ?? "").toLowerCase() === "event")
+            return true;
+        const nodeName = String(node.name ?? "").toLowerCase();
+        const binary = String(props["application.process.binary"] ?? "").toLowerCase();
+        if (binary === "pw-play" || nodeName === "pw-play")
+            return true;
+        const appName = String(props["application.name"] ?? "").toLowerCase();
+        const desc = String(node.description ?? "").toLowerCase();
+        if (SoundService.activePlayback
+                && (appName === "quickshell" || appName === "qs"
+                    || binary === "quickshell" || binary === "qs"
+                    || nodeName === "quickshell" || desc === "quickshell"))
+            return true;
+        return false;
+    }
     function appNodes(isSink) {
         return Pipewire.nodes.values.filter((node) => { // Should be list<PwNode> but it breaks ScriptModel
-            return root.correctType(node, isSink) && node.isStream && !root.isMultiOutputNode(node)
+            return root.correctType(node, isSink) && node.isStream && !root.isMultiOutputNode(node) && !root.isShellSoundNode(node)
         })
     }
     function devices(isSink) {
