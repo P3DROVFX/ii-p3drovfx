@@ -612,6 +612,23 @@ PopupWindow {
         columnSpacing: 6
         rowSpacing: 6
 
+        // Not `live`: a live view asks for its next frame as soon as it draws
+        // one, and drawing it makes the compositor produce that next frame, so
+        // the preview of a still window repainted at the panel's full rate for
+        // as long as it was open. Hyprland answers a capture only when the
+        // screen changes; a pause between two requests breaks the loop, and a
+        // still window then costs nothing. Moving content shows at 30 fps.
+        Timer {
+            id: captureTimer
+            interval: 33
+            repeat: true
+            running: previewPopup.show && page.isFront && page.app !== null
+            onTriggered: {
+                for (let i = 0; i < windowRepeater.count; i++)
+                    windowRepeater.itemAt(i)?.view.captureFrame();
+            }
+        }
+
         Repeater {
             id: windowRepeater
             model: ScriptModel { values: page.windows }
@@ -620,6 +637,7 @@ PopupWindow {
             delegate: RippleButton {
                 id: windowButton
                 required property var modelData
+                readonly property alias view: screencopyView
                 readonly property bool frameReady: screencopyView.hasContent
                 onFrameReadyChanged: page.updateReady()
                 padding: 0
@@ -685,7 +703,7 @@ PopupWindow {
                             id: screencopyView
                             anchors.centerIn: parent
                             captureSource: previewPopup.active ? windowButton.modelData : null
-                            live: true
+                            live: false // paced by captureTimer
                             paintCursor: true
                             // Fits the frame inside the slot; it is the
                             // display size, not the capture size.
