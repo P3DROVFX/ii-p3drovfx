@@ -101,8 +101,11 @@ def has_bin(names):
 
 
 def has_python(module):
+    # A folder without the module in it still has a spec, but no origin: at-spi2-core
+    # leaves gi/overrides behind on a system that never had PyGObject.
     try:
-        return importlib.util.find_spec(module) is not None
+        spec = importlib.util.find_spec(module)
+        return spec is not None and spec.origin is not None
     except (ImportError, ValueError):
         return False
 
