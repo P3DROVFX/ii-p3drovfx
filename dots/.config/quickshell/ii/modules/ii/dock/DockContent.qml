@@ -2793,6 +2793,27 @@ Item {
             }
         }
 
+        // A newly pinned app joins the pinned ones, before the open ones.
+        var leftoverPinned = remainingApps.filter(a => a.appData?.pinned ?? false);
+        if (leftoverPinned.length > 0) {
+            remainingApps = remainingApps.filter(a => !(a.appData?.pinned ?? false));
+            var pinnedTarget = -1;
+            for (var pi = result.length - 1; pi >= 0; pi--) {
+                if (result[pi].type === "app" && (result[pi].appData?.pinned ?? false)) {
+                    pinnedTarget = pi + 1;
+                    break;
+                }
+            }
+            if (pinnedTarget === -1)
+                pinnedTarget = result.findIndex(r => r.type === "app");
+            if (pinnedTarget !== -1) {
+                for (var pm = 0; pm < leftoverPinned.length; pm++)
+                    result.splice(pinnedTarget + pm, 0, leftoverPinned[pm]);
+            } else {
+                remainingApps = leftoverPinned.concat(remainingApps);
+            }
+        }
+
         if (remainingApps.length > 0) {
             var targetIndex = -1;
             for (var idx = result.length - 1; idx >= 0; idx--) {
