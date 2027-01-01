@@ -873,11 +873,15 @@ Item {
                                     color: Appearance.colors.colSurfaceContainerHighest
                                     clip: true
 
-                                    CliphistImage {
-                                        entry: entryRow.rawEntry
-                                        maxWidth: 36
-                                        maxHeight: 36
+                                    // Only for a picture: a text row's would be decoded too.
+                                    Loader {
                                         anchors.centerIn: parent
+                                        active: entryRow.isImage
+                                        sourceComponent: CliphistImage {
+                                            entry: entryRow.rawEntry
+                                            maxWidth: 36
+                                            maxHeight: 36
+                                        }
                                     }
                                 }
 
