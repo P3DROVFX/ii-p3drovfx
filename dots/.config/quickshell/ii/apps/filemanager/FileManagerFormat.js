@@ -342,3 +342,53 @@ function asList(v) {
         out.push(v[i]);
     return out;
 }
+
+// What tells one network server from another: the same for a saved address and for a mounted
+// one, whatever the user name, a default port or a final slash in it.
+function serverKey(uri) {
+    var clean = String(uri === undefined || uri === null ? "" : uri).trim().replace(/\/+$/, "").toLowerCase();
+    var m = clean.match(/^(smb|sftp|ftps|ftpis|ftp):\/\/([^\/]+)(\/.*)?$/);
+    if (!m)
+        return clean;
+    var scheme = m[1] === "ftpis" ? "ftps" : m[1];
+    var hostPort = m[2].replace(/^[^@]*@/, "");
+    if (scheme === "smb")
+        return scheme + "://" + hostPort + (m[3] || "");
+    return scheme + "://" + hostPort
+        .replace(/:21$/, scheme === "ftp" || scheme === "ftps" ? "" : ":21")
+        .replace(/:22$/, scheme === "sftp" ? "" : ":22");
+}
+
+// The group of a date: "today", "yesterday", a day ("2026-12-28") of the last week, or a month
+// ("2026-12"). `today` is the first millisecond of today.
+function dateGroup(mtimeMs, today) {
+    var ms = Number(mtimeMs || 0);
+    if (ms <= 0)
+        return "never";
+    var d = new Date(ms);
+    var day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    // Rounded: a day is 23 or 25 hours long when the clocks change.
+    var ago = Math.round((today - day.getTime()) / 86400000);
+    if (ago < 0)
+        return "later";
+    if (ago === 0)
+        return "today";
+    if (ago === 1)
+        return "yesterday";
+    var month = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+    return ago < 7 ? month + "-" + ("0" + d.getDate()).slice(-2) : month;
+}
+
+// A number that is the same inside a group and higher in a newer one.
+function dateGroupRank(mtimeMs, today) {
+    var key = dateGroup(mtimeMs, today);
+    if (key === "never")
+        return 0;
+    if (key === "later")
+        return 1e9;
+    if (key === "today" || key === "yesterday")
+        return key === "today" ? 1e9 - 1 : 1e9 - 2;
+    var p = key.split("-");
+    // Days of a month stand over the rest of it, which is older than them.
+    return (Number(p[0]) * 12 + Number(p[1])) * 100 + (p.length > 2 ? Number(p[2]) : 0);
+}

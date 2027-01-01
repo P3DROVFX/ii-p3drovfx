@@ -21,7 +21,9 @@ RippleButton {
     property int indentLevel: 0
     // Quieter trailing text for metadata (a size or a path) rather than a value.
     property bool trailingSubtle: false
-    readonly property int _badgeSize: root.indentLevel >= 2 ? 20 : (root.indentLevel === 1 ? 24 : 32)
+    /// 46 is the one of the design. Lower ones are for who wants more rows on the screen.
+    property real rowHeight: 46
+    readonly property int _badgeSize: Math.min(root.rowHeight - 8, root.indentLevel >= 2 ? 20 : (root.indentLevel === 1 ? 24 : 32))
     property string symbol: "folder"
     property string label: ""
     property string badgeText: ""
@@ -63,7 +65,7 @@ RippleButton {
     readonly property real rBig: Math.round(23 * Appearance.rounding.scale)
     readonly property real rSmall: Math.round(6 * Appearance.rounding.scale)
 
-    implicitHeight: 46
+    implicitHeight: root.rowHeight
     padding: 0
     toggled: root.current
     opacity: (root.editing && root.hiddenRow) ? 0.45 : 1.0
@@ -152,7 +154,7 @@ RippleButton {
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: root.dragOver ? "download" : root.symbol
-                        iconSize: root.indentLevel >= 2 ? 13 : (root.indentLevel === 1 ? 15 : 18)
+                        iconSize: Math.min(root._badgeSize * 0.7, root.indentLevel >= 2 ? 13 : (root.indentLevel === 1 ? 15 : 18))
                         fill: 1
                         color: (!root.current && !root.dragOver && root.editing && root.isPinRow)
                             ? Appearance.colors.colOnSecondaryContainer
@@ -178,7 +180,7 @@ RippleButton {
                 visible: !root.collapsed
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
-                spacing: 4
+                spacing: root.rowHeight < 40 ? 1 : 4
 
                 StyledText {
                     Layout.fillWidth: true

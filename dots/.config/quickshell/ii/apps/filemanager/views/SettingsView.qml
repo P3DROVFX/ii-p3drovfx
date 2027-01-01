@@ -486,6 +486,48 @@ Item {
                 }
 
                 SettingsRow {
+                    position: "middle"
+                    icon: "density_medium"
+                    title: Translation.tr("Sidebar density")
+                    subtitle: Translation.tr("Height of its rows. Drag its edge to change the width, double-click it to reset")
+
+                    Repeater {
+                        model: [
+                            { id: "comfortable", label: Translation.tr("Comfortable"), icon: "density_large" },
+                            { id: "compact", label: Translation.tr("Compact"), icon: "density_medium" },
+                            { id: "dense", label: Translation.tr("Dense"), icon: "density_small" }
+                        ]
+                        M3EChip {
+                            required property var modelData
+                            Layout.alignment: Qt.AlignVCenter
+                            label: modelData.label
+                            symbol: modelData.icon
+                            selected: root.store.sidebarDensity === modelData.id
+                            onClicked: {
+                                root.store.sidebarDensity = modelData.id;
+                                root.store.scheduleSave();
+                            }
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "content_paste"
+                    title: Translation.tr("Clipboard in the sidebar")
+                    subtitle: Translation.tr("Shows the files that were copied or cut, ready to paste")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        checked: root.store.sidebarClipboard
+                        onClicked: {
+                            root.store.sidebarClipboard = checked;
+                            root.store.scheduleSave();
+                        }
+                    }
+                }
+
+                SettingsRow {
                     position: "bottom"
                     icon: "view_sidebar"
                     title: Translation.tr("Sidebars & details scale")
@@ -572,7 +614,7 @@ Item {
                     position: "top"
                     icon: "grid_view"
                     title: Translation.tr("Default folder view")
-                    subtitle: Translation.tr("Layout used when opening a folder for the first time")
+                    subtitle: Translation.tr("For every folder that has no layout of its own")
 
                     M3EChip {
                         Layout.alignment: Qt.AlignVCenter
@@ -580,8 +622,7 @@ Item {
                         symbol: "grid_view"
                         selected: root.store.defaultView === "grid"
                         onClicked: {
-                            root.store.defaultView = "grid";
-                            root.store.scheduleSave();
+                            root.store.setDefaultView("grid");
                         }
                     }
 
@@ -591,8 +632,7 @@ Item {
                         symbol: "view_list"
                         selected: root.store.defaultView === "list"
                         onClicked: {
-                            root.store.defaultView = "list";
-                            root.store.scheduleSave();
+                            root.store.setDefaultView("list");
                         }
                     }
                 }

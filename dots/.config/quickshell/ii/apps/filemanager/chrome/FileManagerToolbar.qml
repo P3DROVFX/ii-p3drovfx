@@ -97,7 +97,7 @@ Rectangle {
             return [];
         const mr = root.matchedRoot();
         let mount = mr ? String(mr.mount ?? "/") : "/";
-        let rootLabel = mr ? String(mr.label ?? "System") : "System";
+        let rootLabel = mr ? (root.store.rootNames[mount] ?? String(mr.label ?? "System")) : "System";
         let rootIcon = mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2";
         // "~" for the home folder, unless a drive mounted inside it is the closer root.
         const home = String(Quickshell.env("HOME"));
@@ -967,6 +967,7 @@ Rectangle {
                             { icon: viewSplit.curDir === 1 ? "arrow_downward" : "arrow_upward", label: viewSplit.curDir === 1 ? Translation.tr("Descending") : Translation.tr("Ascending"), onClick: () => root.store.setPane({ dir: viewSplit.curDir === 1 ? -1 : 1 }) }
                         ],
                         [
+                            { icon: "calendar_view_day", label: Translation.tr("Group by date"), checked: root.store.groupsByDate(root.loc), disabled: root.loc !== "recent" && root.isVirtual, onClick: () => root.store.setGroupsByDate(root.loc, !root.store.groupsByDate(root.loc)) },
                             { icon: "visibility", label: Translation.tr("Show hidden files"), checked: root.store.showHidden, onClick: () => root.store.setShowHidden(!root.store.showHidden) }
                         ]
                     ], { align: "right", width: 250, onClose: () => { root.viewMenuOpen = false; } });

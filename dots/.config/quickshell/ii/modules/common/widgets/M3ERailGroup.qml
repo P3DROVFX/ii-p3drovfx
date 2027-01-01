@@ -41,7 +41,8 @@ Item {
     property bool dragging: false
 
     readonly property int rowCount: (root.rows ?? []).length
-    readonly property real entryH: 46
+    property real rowHeight: 46
+    readonly property real entryH: root.rowHeight
     readonly property real rowSpacing: 3
     readonly property real totalH: rowCount <= 0 ? 0 : (rowCount * entryH + (rowCount - 1) * rowSpacing)
 
@@ -97,6 +98,7 @@ Item {
                 required property int index
 
                 Layout.fillWidth: true
+                rowHeight: root.rowHeight
                 collapsed: root.collapsed
                 indentLevel: Number(modelData.indentLevel ?? 0)
                 trailingSubtle: !!modelData.trailingSubtle
@@ -228,6 +230,7 @@ Item {
 
             M3ERailItem {
                 id: editRowContent
+                rowHeight: root.rowHeight
                 width: wrapper.width
                 height: wrapper.height
                 anchors.left: parent ? parent.left : undefined

@@ -58,6 +58,10 @@ FocusScope {
 
     // positionViewAtIndex ignores bottomMargin, which would leave the item under the SelectionBar.
     function _revealIndex(i: int): void {
+        if (root.grouped) {
+            groupView.reveal(i);
+            return;
+        }
         const grid = root.viewMode === "grid";
         const view = grid ? fileGrid : fileList;
         view.positionViewAtIndex(i, grid ? GridView.Contain : ListView.Contain);
@@ -73,7 +77,7 @@ FocusScope {
         root.typeAheadQuery = root.typeAheadQuery + ch;
         typeAheadClearTimer.restart();
         const q = root.typeAheadQuery.toLowerCase();
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         for (let i = 0; i < list.length; i++) {
             const nm = String(list[i]?.name ?? "").toLowerCase();
             if (nm.startsWith(q)) {
@@ -339,6 +343,56 @@ FocusScope {
         return (local ? 0 : 4) + match;
     }
 
+    // ── Date groups ─────────────────────────────────────────────────────
+    readonly property bool canGroup: !root.isTrash && (root.canWrite || root.loc === "recent")
+    readonly property bool grouped: root.canGroup && root.searchQuery.length === 0 && !!root.store?.groupsByDate(root.loc)
+    /// What is on the page, in its order: everything, less what a folded group hides.
+    readonly property var shownItems: root.grouped ? [].concat(...root.dateGroups.filter(g => g.open).map(g => g.items)) : root.visibleItems
+    /// [{ key, label, items, open }], in the order of visibleItems.
+    readonly property var dateGroups: {
+        if (!root.grouped)
+            return [];
+        const folded = root.store.foldedGroups;
+        const out = [];
+        let last = null;
+        for (const item of root.visibleItems) {
+            const key = Fmt.dateGroup(item.mtime, root.today);
+            if (!last || last.key !== key) {
+                last = { key: key, label: root.groupLabel(key), items: [], open: !folded[`${root.loc}|${key}`] };
+                out.push(last);
+            }
+            last.items.push(item);
+        }
+        return out;
+    }
+    // "Today" moves on at midnight, and a laptop that slept finds out within a minute.
+    property real today: new Date().setHours(0, 0, 0, 0)
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.grouped
+        triggeredOnStart: true
+        onTriggered: root.today = new Date().setHours(0, 0, 0, 0)
+    }
+    function groupLabel(key: string): string {
+        if (key === "today")
+            return Translation.tr("Today");
+        if (key === "yesterday")
+            return Translation.tr("Yesterday");
+        if (key === "later")
+            return Translation.tr("In the future");
+        if (key === "never")
+            return Translation.tr("No date");
+        const parts = key.split("-").map(Number);
+        const locale = Qt.locale(Translation.languageCode);
+        const day = new Date(parts[0], parts[1] - 1, parts[2] || 1);
+        const text = parts.length === 3 ? locale.toString(day, "dddd, d MMMM")
+            : `${locale.standaloneMonthName(day.getMonth())} ${parts[0]}`;
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+    readonly property Flickable currentView: root.grouped ? groupView : root.viewMode === "grid" ? fileGrid : fileList
+    readonly property real listRowHeight: Math.round(38 + Math.max(0, Math.min(1, (root.tileSize - 88) / 152)) * 50)
+
     readonly property var visibleItems: {
         const list = root.rawItems ?? [];
         const filt = root.activeFilter;
@@ -351,10 +405,17 @@ FocusScope {
         const sd = root.sortDir;
         const query = root.canWrite ? root.searchQuery.toLowerCase() : "";
         const prefix = root.loc.replace(/\/+$/, "") + "/";
+        const grouped = root.grouped;
         filtered.sort((a, b) => {
             if (query) {
                 const rank = root.searchRank(a, prefix, query) - root.searchRank(b, prefix, query);
                 if (rank) return rank;
+            }
+            if (grouped) {
+                // The newest day first; what is inside each day follows the sort that was chosen.
+                const ka = Fmt.dateGroupRank(a.mtime, root.today), kb = Fmt.dateGroupRank(b.mtime, root.today);
+                if (ka !== kb)
+                    return (kb - ka) * (sk === "date" ? sd : 1);
             }
             const aDir = !!(a.isDir || a.kind === "folder");
             const bDir = !!(b.isDir || b.kind === "folder");
@@ -395,21 +456,18 @@ FocusScope {
     // ── Real data loader ────────────────────────────────────────────────
     function _restoreScroll(savedY: real): void {
         Qt.callLater(() => {
-            if (root.viewMode === "grid") {
-                gridScroll.stop();
-                const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
-                fileGrid.contentY = Math.max(0, Math.min(maxY, savedY));
-            } else {
-                listScroll.stop();
-                const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
-                fileList.contentY = Math.max(0, Math.min(maxY, savedY));
-            }
+            for (const scroll of [gridScroll, listScroll])
+                scroll.stop();
+            groupView.stopScroll();
+            const view = root.currentView;
+            const maxY = Math.max(0, view.contentHeight - view.height + view.bottomMargin);
+            view.contentY = Math.max(0, Math.min(maxY, savedY));
         });
     }
 
     function reload(preserveScroll): void {
         const keepScroll = !!preserveScroll;
-        const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
+        const savedY = keepScroll ? root.currentView.contentY : 0;
         const token = ++root._loadToken;
         const target = root.loc;
         const q = root.searchQuery;
@@ -584,7 +642,7 @@ FocusScope {
         if (rev.length > 0 && rev === root._shownRev)
             return;
         const replaces = root.rawItems.length > 0;
-        const y = replaces ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
+        const y = replaces ? root.currentView.contentY : 0;
         root._shownRev = rev;
         root.rawItems = items;
         if (replaces)
@@ -610,6 +668,10 @@ FocusScope {
             }
             return;
         }
+        const inside = root.dateGroups.find(g => !g.open && g.items.some(i => i.path === want));
+        if (inside)
+            root.store.foldGroup(root.loc, inside.key, false);
+        foundIdx = root.shownItems.findIndex(i => i.path === want);
         root.store.setPane({ sel: [want], anchor: want }, root.paneIndex);
         if (root.store.pendingOpenDetails && root.store.detailsMode !== "pinned") {
             root.store.detailsMode = "pinned";
@@ -789,6 +851,7 @@ FocusScope {
         // A wheel glide already in flight must not move content under the rubber band
         gridScroll.stop();
         listScroll.stop();
+        groupView.stopScroll();
         root.marqueePressed = true;
         root.marqueeActive = false;
         root.marqueeStartX = Math.max(0, Math.min(contentHost.width, hostX));
@@ -816,9 +879,13 @@ FocusScope {
         root.marqueeW = r - l;
         root.marqueeH = b - t;
 
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         const hits = [];
-        if (root.viewMode === "grid" && fileGrid.cols > 0 && fileGrid.cellWidth > 0 && fileGrid.cellHeight > 0) {
+        if (root.grouped) {
+            const p0 = contentHost.mapToItem(groupView, l, t);
+            for (const item of groupView.itemsIn(p0.x, p0.y, r - l, b - t))
+                hits.push(item.path);
+        } else if (root.viewMode === "grid" && fileGrid.cols > 0 && fileGrid.cellWidth > 0 && fileGrid.cellHeight > 0) {
             const p0 = contentHost.mapToItem(fileGrid, l, t);
             const p1 = contentHost.mapToItem(fileGrid, r, b);
             const cl = p0.x + fileGrid.contentX;
@@ -843,8 +910,8 @@ FocusScope {
             const cb = p1.y + fileList.contentY;
             if (p1.x > 0 && p0.x < fileList.width) {
                 for (let i = 0; i < list.length; i++) {
-                    const iy = i * 54 + 1;
-                    if ((iy + 48) > ct && iy < cb)
+                    const iy = i * (root.listRowHeight + fileList.spacing) + 1;
+                    if ((iy + root.listRowHeight - 2) > ct && iy < cb)
                         hits.push(list[i].path);
                 }
             }
@@ -962,9 +1029,11 @@ FocusScope {
     // ── Selection & File Actions ────────────────────────────────────────
     function selectItem(item, mouse): void {
         root.commitActiveRenameNow();
+        // Out of the search box or the toolbar, where the keys of the folder do nothing.
+        root.forceActiveFocus();
         root.store.focusPane(root.paneIndex);
         const path = String(item?.path ?? "");
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         const mods = mouse ? mouse.modifiers : Qt.NoModifier;
         const anchor = String(root.pane?.anchor ?? "");
 
@@ -1019,7 +1088,7 @@ FocusScope {
     }
 
     function selectAll(): void {
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         const paths = [];
         for (let i = 0; i < list.length; i++)
             paths.push(list[i].path);
@@ -1027,7 +1096,7 @@ FocusScope {
     }
 
     function invertSelection(): void {
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         const paths = [];
         for (let i = 0; i < list.length; i++) {
             if (!root.selMap[list[i].path])
@@ -1356,12 +1425,13 @@ FocusScope {
             { id: "paste", icon: "content_paste", label: hasClip ? Translation.tr("Paste %1 %2").arg(clipCount).arg(clipCount === 1 ? Translation.tr("item") : Translation.tr("items")) : Translation.tr("Paste"), shortcut: "Ctrl+V", disabled: !hasClip || !root.canWrite, onClick: () => root.pasteHere("") },
             { id: "selectAll", icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
             { id: "view", icon: root.viewMode === "grid" ? "view_list" : "grid_view", label: root.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), onClick: () => root.store.setPane({ view: root.viewMode === "grid" ? "list" : "grid" }, root.paneIndex) },
+            { id: "dateGroups", icon: "calendar_view_day", label: Translation.tr("Group by date"), checked: root.grouped, disabled: !root.canGroup, onClick: () => root.store.setGroupsByDate(root.loc, !root.grouped) },
             { id: "terminal", icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(root.canWrite ? root.loc : root.store.homePath) }
         ], { width: 240, target: root.loc });
     }
 
     function _moveSelectionToIndex(nextIdx: int, extendRange: bool): void {
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         if (list.length === 0)
             return;
         const clamped = Math.max(0, Math.min(list.length - 1, nextIdx));
@@ -1391,7 +1461,7 @@ FocusScope {
     }
 
     function _currentFocusIndex(): int {
-        const list = root.visibleItems ?? [];
+        const list = root.shownItems ?? [];
         if (list.length === 0 || root.selList.length === 0)
             return -1;
         const lastSel = String(root.selList[root.selList.length - 1] ?? "");
@@ -1403,7 +1473,8 @@ FocusScope {
     }
 
     // ── Keyboard shortcuts inside FolderView ────────────────────────────
-    Keys.onPressed: event => {
+    Keys.onPressed: event => root.handleKey(event)
+    function handleKey(event: var): void {
         if (!root.active || root.renamingPath.length > 0)
             return;
         if (newFabMenu.open && event.key === Qt.Key_Escape) {
@@ -1420,7 +1491,7 @@ FocusScope {
         if (!ctrl && !alt && !meta && (event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 || event.key === Qt.Key_Up || event.key === Qt.Key_Down
                 || event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
-            const list = root.visibleItems ?? [];
+            const list = root.shownItems;
             if (list.length > 0) {
                 const cur = root._currentFocusIndex();
                 const cols = root.viewMode === "grid" ? Math.max(1, fileGrid.cols) : 1;
@@ -1428,6 +1499,8 @@ FocusScope {
                 if (event.key === Qt.Key_Home) nextIdx = 0;
                 else if (event.key === Qt.Key_End) nextIdx = list.length - 1;
                 else if (cur < 0) nextIdx = 0;
+                else if (root.grouped && (event.key === Qt.Key_Up || event.key === Qt.Key_Down))
+                    nextIdx = groupView.lineStep(cur, event.key === Qt.Key_Down ? 1 : -1);
                 else if (event.key === Qt.Key_Right) nextIdx = cur + 1;
                 else if (event.key === Qt.Key_Left) nextIdx = cur - 1;
                 else if (event.key === Qt.Key_Down) nextIdx = cur + cols;
@@ -1464,7 +1537,7 @@ FocusScope {
         } else if (ctrl && event.key === Qt.Key_C && root.selList.length > 0) {
             root.store.setClip(root.selList, "copy");
             event.accepted = true;
-        } else if (ctrl && event.key === Qt.Key_X && root.selList.length > 0 && root.canWrite) {
+        } else if (ctrl && event.key === Qt.Key_X && root.selList.length > 0 && !root.isTrash) {
             root.store.setClip(root.selList, "cut");
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_V && root.canWrite) {
@@ -1803,7 +1876,7 @@ FocusScope {
             // ── GRID VIEW (Virtualized; interactive:false disables drag-flick so marquee works everywhere) ─
             GridView {
                 id: fileGrid
-                visible: root.viewMode === "grid" && root.visibleItems.length > 0
+                visible: root.viewMode === "grid" && !root.grouped && root.visibleItems.length > 0
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
@@ -1836,7 +1909,7 @@ FocusScope {
                     enabled: fileGrid.reflowing
                     NumberAnimation { duration: Appearance.animation.elementMoveSmall.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animationCurves.expressiveEffects }
                 }
-                model: root.viewMode === "grid" ? root.visibleItems : []
+                model: root.viewMode === "grid" && !root.grouped ? root.visibleItems : []
 
                 // Same smooth wheel/touchpad engine as apps/gallery: animated
                 // wheel steps + kinetic touchpad glide. The view stays
@@ -1851,63 +1924,16 @@ FocusScope {
 
                 ScrollBar.vertical: StyledScrollBar {}
 
-                delegate: FileTileDelegate {
+                delegate: FolderTile {
                     required property var modelData
                     required property int index
+                    view: root
+                    item: modelData
+                    itemIndex: index
                     width: fileGrid.tileWidth
                     height: Math.round(fileGrid.tileWidth + fileGrid.labelHeight)
                     slotShift: (fileGrid.cellWidth - fileGrid.tileWidth) / 2
-                    item: modelData
-                    itemIndex: index
-                    tileSize: root.tileSize
                     glide: fileGrid.reflowing
-                    selected: !!root.selMap[modelData.path]
-                    cut: !!root.cutMap[modelData.path]
-                    dropOver: root.overFolderPath === modelData.path
-                    renaming: root.renamingPath === modelData.path
-                    starred: root.store.isStarred(modelData.path)
-                    subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
-                    customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
-                    customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
-                    repoBranch: {
-                        if (!(modelData.isDir || modelData.kind === "folder")) return "";
-                        const p = String(modelData.path ?? "");
-                        const gitList = GitService.repos ?? [];
-                        for (let i = 0; i < gitList.length; i++) {
-                            if (String(gitList[i]?.path ?? "") === p) {
-                                const b = String(gitList[i]?.branch ?? "git");
-                                return b.indexOf("/") >= 0 ? b.split("/").pop() : b;
-                            }
-                        }
-                        const tracked = root.store?.trackedRepos ?? [];
-                        for (let j = 0; j < tracked.length; j++) {
-                            if (String(tracked[j]) === p)
-                                return "git";
-                        }
-                        return "";
-                    }
-                    gitState: root.searchQuery.length > 0 ? "" : String(root.gitStates[modelData.path] ?? "")
-                    fromPhone: {
-                        const p = String(modelData.path ?? "");
-                        return String(modelData.origin ?? "") === "phone" ||
-                               p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
-                               p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
-                    }
-                    tags: root.store.tagsFor(modelData.path)
-                    dragSurface: root.dragSurface
-                    dragEnabled: !root.isTrash
-
-                    onClicked: mouse => root.selectItem(modelData, mouse)
-                    onDoubleClicked: root.openItem(modelData)
-                    onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
-                    onRenameCommitted: newName => root.commitRename(modelData, newName)
-                    onRenameCancelled: {
-                        root.store.activeRenameInput = null;
-                        root.store.setPane({ renaming: "" }, root.paneIndex);
-                    }
-                    onRenameInputActivated: input => root.store.activeRenameInput = input
-                    onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
-                    onDragStarted: copyMode => root.startItemDrag(modelData, copyMode)
                 }
             }
 
@@ -1991,7 +2017,7 @@ FocusScope {
                     reuseItems: true
                     spacing: 4
                     interactive: false
-                    model: root.viewMode === "list" ? root.visibleItems : []
+                    model: root.viewMode === "list" && !root.grouped ? root.visibleItems : []
 
                     TouchpadScrollHandler {
                         id: listScroll
@@ -2003,43 +2029,29 @@ FocusScope {
 
                     ScrollBar.vertical: StyledScrollBar {}
 
-                    delegate: FileListDelegate {
+                    delegate: FolderRow {
                         required property var modelData
-                        width: fileList.width
+                        view: root
                         item: modelData
-                        tileSize: root.tileSize
-                        selected: !!root.selMap[modelData.path]
-                        cut: !!root.cutMap[modelData.path]
-                        dropOver: root.overFolderPath === modelData.path
-                        renaming: root.renamingPath === modelData.path
-                        starred: root.store.isStarred(modelData.path)
-                        subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
-                        customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
-                        customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
-                        gitState: root.searchQuery.length > 0 ? "" : String(root.gitStates[modelData.path] ?? "")
-                        fromPhone: {
-                            const p = String(modelData.path ?? "");
-                            return String(modelData.origin ?? "") === "phone" ||
-                                   p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
-                                   p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
-                        }
-                        tags: root.store.tagsFor(modelData.path)
-                        dragSurface: root.dragSurface
-                        dragEnabled: !root.isTrash
-
-                        onClicked: mouse => root.selectItem(modelData, mouse)
-                        onDoubleClicked: root.openItem(modelData)
-                        onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
-                        onRenameCommitted: newName => root.commitRename(modelData, newName)
-                        onRenameCancelled: {
-                            root.store.activeRenameInput = null;
-                            root.store.setPane({ renaming: "" }, root.paneIndex);
-                        }
-                        onRenameInputActivated: input => root.store.activeRenameInput = input
-                        onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
-                        onDragStarted: copyMode => root.startItemDrag(modelData, copyMode)
+                        width: fileList.width
                     }
                 }
+            }
+
+            // ── DATE GROUPS, of tiles or of lines ───────────────────────
+            GroupedFiles {
+                id: groupView
+                view: root
+                visible: root.grouped && root.visibleItems.length > 0
+                x: fileGrid.x
+                y: root.viewMode === "list" ? 40 : 0 // under the header with the columns
+                width: root.viewMode === "grid" ? fileGrid.width : parent.width - 2 * fileGrid.x
+                height: parent.height - y
+                groups: visible ? root.dateGroups : []
+                tiles: root.viewMode === "grid"
+                columns: tiles ? fileGrid.cols : 1
+                cellWidth: tiles ? fileGrid.cellWidth : width
+                lineHeight: tiles ? fileGrid.cellHeight : root.listRowHeight + 4
             }
 
             // ── Rubber-band Marquee Selection Box (exact prototype .marquee) ─
@@ -2144,7 +2156,10 @@ FocusScope {
                 function resolveDropTarget(localX: real, localY: real, internal: bool): var {
                     const dragPaths = internal ? (root.store.dragPaths ?? []) : [];
                     let hoverIdx = -1;
-                    if (root.viewMode === "grid" && fileGrid.visible) {
+                    if (root.grouped) {
+                        const p = externalDropArea.mapToItem(groupView, localX, localY);
+                        hoverIdx = groupView.indexAtPoint(p.x, p.y);
+                    } else if (root.viewMode === "grid" && fileGrid.visible) {
                         const gp = externalDropArea.mapToItem(fileGrid, localX, localY);
                         if (gp.x >= 0 && gp.y >= 0 && gp.x <= fileGrid.width && gp.y <= fileGrid.height)
                             hoverIdx = fileGrid.indexAt(gp.x + fileGrid.contentX, gp.y + fileGrid.contentY);
@@ -2153,8 +2168,8 @@ FocusScope {
                         if (lp.x >= 0 && lp.y >= 0 && lp.x <= fileList.width && lp.y <= fileList.height)
                             hoverIdx = fileList.indexAt(lp.x + fileList.contentX, lp.y + fileList.contentY);
                     }
-                    if (hoverIdx >= 0 && hoverIdx < root.visibleItems.length) {
-                        const cand = root.visibleItems[hoverIdx];
+                    if (hoverIdx >= 0 && hoverIdx < root.shownItems.length) {
+                        const cand = root.shownItems[hoverIdx];
                         if (cand && (cand.isDir || cand.kind === "folder") && !root.isTrash && dragPaths.indexOf(cand.path) < 0) {
                             root.overFolderPath = cand.path;
                             root.paneDropOver = false;

@@ -127,9 +127,39 @@ M3ESideSheetSlot {
                         root.store.showToast(Translation.tr("Connected to %1").arg(uri), panel.protocolIcon(proto), "", null);
                     } else {
                         panel.discoveredShares = Array.isArray(res?.shares) ? res.shares : [];
-                        panel.errorText = String(res?.error ?? Translation.tr("Connection failed"));
+                        // A saved server connected from the list: its fields are still empty.
+                        if (res?.needsPassword && overrideUri)
+                            panel.fill({ uri: uri, username: user, domain: dom, error: res.error });
+                        else
+                            panel.errorText = String(res?.error ?? Translation.tr("Connection failed"));
                     }
-                });
+                }, panel.rememberServer);
+            }
+
+            /// A saved server that needs its password typed.
+            function fill(srv: var): void {
+                const proto = panel.detectProtocol(srv.uri);
+                panel.protocol = proto === "ftps" ? "ftp" : proto || "smb";
+                panel.useFtps = proto === "ftps";
+                panel.anonymous = false;
+                uriField.text = srv.uri;
+                userField.text = srv.username ?? "";
+                domainField.text = srv.domain ?? "";
+                passField.text = "";
+                panel.errorText = String(srv.error ?? "");
+                passField.forceActiveFocus();
+            }
+            function takeRetry(): void {
+                const srv = root.store?.serverRetry;
+                if (!srv)
+                    return;
+                root.store.serverRetry = null;
+                panel.fill(srv);
+            }
+            Component.onCompleted: panel.takeRetry()
+            Connections {
+                target: root.store
+                function onServerRetryChanged() { panel.takeRetry(); }
             }
 
             ColumnLayout {

@@ -131,14 +131,20 @@ Item {
     readonly property string userName: String(Quickshell.env("USER") ?? "user")
     property string hostName: "linux"
 
+    signal pasteRequested()
+    property real rowHeight: ({ compact: 38, dense: 32 })[root.store?.sidebarDensity] ?? 46
+    Behavior on rowHeight {
+        enabled: !FileManagerStyle.reducedMotion && !!root.store?.prefsLoaded
+        animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+    }
     readonly property real _scaledRailWidth: Math.round(
-        (root.collapsed ? FileManagerStyle.railWidthCollapsed : FileManagerStyle.railWidthExpanded)
+        (root.collapsed ? FileManagerStyle.railWidthCollapsed : root.store?.sidebarWidth ?? FileManagerStyle.railWidthExpanded)
         * Math.max(0.5, root.sidebarScale))
 
     implicitWidth: root._scaledRailWidth
 
     Behavior on implicitWidth {
-        enabled: !FileManagerStyle.reducedMotion
+        enabled: !FileManagerStyle.reducedMotion && !resizer.pressed
         animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
     }
     // Same contract as M3ESideSheetSlot, so the panes can lay out for the rail's final width.
@@ -201,6 +207,8 @@ Item {
                         root.store.showToast(Translation.tr("Connected to %1").arg(lbl), icon, "", null);
                     } else {
                         root.store.showToast(String(res?.error ?? Translation.tr("Connection failed")), "error", "", null);
+                        // Ready for the password, or to correct what is wrong with the address.
+                        root.store.serverRetry = { uri: String(srv.uri || ""), username: String(srv.username || ""), domain: String(srv.domain || ""), error: res?.error ?? "" };
                         root.store.connectServerOpen = true;
                     }
                 }
@@ -578,21 +586,7 @@ Item {
         const out = [];
         const seenMounts = {};
         const seenUris = {};
-        const serverKey = u => {
-            const clean = String(u ?? "").trim().replace(/\/+$/, "").toLowerCase();
-            const m = clean.match(/^(smb|sftp|ftps|ftpis|ftp):\/\/([^\/]+)(\/.*)?$/);
-            if (!m)
-                return clean;
-            const scheme = m[1] === "ftpis" ? "ftps" : m[1];
-            const hostPort = m[2].replace(/^[^@]*@/, "");
-            const path = m[3] || "";
-            if (scheme === "smb")
-                return `${scheme}://${hostPort}${path}`;
-            const strippedPort = hostPort
-                .replace(/:21$/, scheme === "ftp" || scheme === "ftps" ? "" : ":21")
-                .replace(/:22$/, scheme === "sftp" ? "" : ":22");
-            return `${scheme}://${strippedPort}`;
-        };
+        const serverKey = Fmt.serverKey;
         // A saved server the user named keeps that name once it is mounted too.
         const savedByKey = {};
         const savedList = root.store?.savedServers ?? [];
@@ -606,8 +600,7 @@ Item {
             if (r.type !== "network" && r.type !== "cloud")
                 continue;
             const savedMatch = r.uri ? savedByKey[serverKey(r.uri)] : null;
-            const lbl = (savedMatch && savedMatch.renamed && savedMatch.label)
-                ? String(savedMatch.label) : String(r.label ?? r.mount);
+            const lbl = root.store?.rootNames?.[String(r.mount)] ?? String(r.label ?? r.mount);
             seenMounts[String(r.mount)] = true;
             if (r.uri)
                 seenUris[serverKey(r.uri)] = true;
@@ -1270,6 +1263,7 @@ Item {
 
                                 M3ERailGroup {
                                     id: secRailGroup
+                                    rowHeight: root.rowHeight
                                     visible: secDelegate.computedRows.length > 0
                                     Layout.fillWidth: true
                                     collapsed: root.collapsed
@@ -1919,9 +1913,18 @@ Item {
             collapsed: root.collapsed
         }
 
+        // ── What is on the clipboard, ready to paste ────────────────────
+        ClipboardDeck {
+            Layout.fillWidth: true
+            store: root.store
+            collapsed: root.collapsed
+            onPasteRequested: root.pasteRequested()
+        }
+
         // ── Pinned Trash row ────────────────────────────────────────────
         M3ERailGroup {
             id: trashGroup
+            rowHeight: root.rowHeight
             Layout.fillWidth: true
             Layout.topMargin: 8
             collapsed: root.collapsed
@@ -1946,6 +1949,42 @@ Item {
             ]
             onRowTriggered: row => root.handleRowClick(row)
         }
+        }
+    }
+
+    // ── Its edge, to make it wider or narrower ─────────────────────────
+    MouseArea {
+        id: resizer
+        property real grab: 0
+        visible: !root.collapsed
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: 7
+        z: 40
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: Qt.SplitHCursor
+        onPressed: mouse => grab = root.width - mapToItem(root, mouse.x, 0).x
+        onPositionChanged: mouse => {
+            if (pressed)
+                root.store.setSidebarWidth((mapToItem(root, mouse.x, 0).x + grab) / Math.max(0.5, root.sidebarScale));
+        }
+        onDoubleClicked: root.store.setSidebarWidth(FileManagerStyle.railWidthExpanded)
+
+        Rectangle {
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            width: 4
+            height: resizer.pressed ? 72 : 48
+            radius: 2
+            color: FileManagerStyle.colPrimary
+            opacity: resizer.pressed ? 1 : resizer.containsMouse ? 0.6 : 0
+            Behavior on opacity {
+                enabled: !FileManagerStyle.reducedMotion
+                animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
+            }
+            Behavior on height {
+                enabled: !FileManagerStyle.reducedMotion
+                animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
+            }
         }
     }
 
