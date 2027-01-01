@@ -141,7 +141,7 @@ StyledFlickable {
         Item {
             id: noPairedState
             Layout.fillWidth: true
-            Layout.preferredHeight: 210
+            Layout.preferredHeight: 260
             visible: KdeConnectService.available && KdeConnectService.serviceEnabled && !root.hasPairedDevices
             ColumnLayout {
                 anchors.fill: parent

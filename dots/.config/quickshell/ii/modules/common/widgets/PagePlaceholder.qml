@@ -15,7 +15,7 @@ Item {
     property alias title: widgetNameText.text
     property alias description: widgetDescriptionText.text
     property alias shape: shapeWidget.shape
-    property alias descriptionHorizontalAlignment: widgetDescriptionText.horizontalAlignment
+    property int descriptionHorizontalAlignment: Text.AlignHCenter
     property bool animateIconOnShow: false
     // Touch hosts render the same placeholder larger without forking it.
     property real sizeScale: 1.0
@@ -193,10 +193,8 @@ Item {
     ColumnLayout {
         id: contentColumn
         anchors.centerIn: parent
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: 20
-        anchors.rightMargin: 20
+        // Centred, it takes its text's own width, and a long sentence ran off both sides.
+        width: root.width > 40 ? Math.min(implicitWidth, root.width - 40) : implicitWidth
         spacing: 5
         scale: root.fitToParent && implicitHeight > 0 && root.height > 0
             ? Math.min(1.0, root.height / implicitHeight)
@@ -311,7 +309,7 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             font.pixelSize: Math.round(root.descriptionPixelSize * root.sizeScale)
             color: Appearance.m3colors.m3outline
-            horizontalAlignment: root.descriptionHorizontalAlignment ?? Text.AlignHCenter
+            horizontalAlignment: root.descriptionHorizontalAlignment
             wrapMode: Text.Wrap
 
             QtObject {
