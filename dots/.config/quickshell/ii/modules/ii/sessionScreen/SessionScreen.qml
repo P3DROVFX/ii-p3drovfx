@@ -149,6 +149,8 @@ Scope {
             }
 
             ColumnLayout { // Content column
+                LayoutMirroring.enabled: Config.interfaceRtl
+                LayoutMirroring.childrenInherit: true
                 id: contentColumn
                 anchors.centerIn: parent
                 spacing: 15

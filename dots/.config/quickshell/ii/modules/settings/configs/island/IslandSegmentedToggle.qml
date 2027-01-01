@@ -36,8 +36,8 @@ RowLayout {
             required property var modelData
             required property int index
 
-            readonly property bool first: segment.index === 0
-            readonly property bool last: segment.index === root.options.length - 1
+            readonly property bool first: segment.index === (root.LayoutMirroring.enabled ? root.options.length - 1 : 0)
+            readonly property bool last: segment.index === (root.LayoutMirroring.enabled ? 0 : root.options.length - 1)
             readonly property bool current: root.currentValue === segment.modelData.value
             readonly property real outer: Math.min(height / 2, Appearance.rounding.full)
             // Animated here rather than on the corners: RippleButton owns a Behavior on each.

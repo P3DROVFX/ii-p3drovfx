@@ -233,9 +233,13 @@ ColumnLayout {
                     Config.options.sidebar.position = newValue;
                 }
                 options: [{
+                    "displayName": Translation.tr("Auto"),
+                    "icon": "language",
+                    "value": "default"
+                }, {
                     "displayName": Translation.tr("Default"),
                     "icon": "vertical_align_center",
-                    "value": "default"
+                    "value": "standard"
                 }, {
                     "displayName": Translation.tr("Inverted"),
                     "icon": "swap_horiz",

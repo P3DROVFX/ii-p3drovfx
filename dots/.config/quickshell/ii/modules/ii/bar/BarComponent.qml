@@ -135,7 +135,7 @@ Item {
         },
         Translate {
             id: offsetTranslation
-            x: rootItem.vertical ? 0 : (rootItem.isBeingDragged ? rootItem.dragOffset : rootItem.reorderShift)
+            x: rootItem.vertical ? 0 : (Config.barRtl ? -1 : 1) * (rootItem.isBeingDragged ? rootItem.dragOffset : rootItem.reorderShift)
             y: (rootItem.isNotchMode && !rootItem.isWidgetVisibleInNotch)
                 ? -20
                 : (rootItem.vertical ? (rootItem.isBeingDragged ? rootItem.dragOffset : rootItem.reorderShift) : 0)
@@ -657,6 +657,8 @@ Item {
 
         Loader {
             id: itemLoader
+            LayoutMirroring.enabled: Config.interfaceRtl
+            LayoutMirroring.childrenInherit: true
             active: true
             Component.onCompleted: {
                 rootItem._itemLoaderReady = true;

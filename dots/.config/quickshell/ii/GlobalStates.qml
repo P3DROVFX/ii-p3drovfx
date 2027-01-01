@@ -2143,7 +2143,7 @@ Singleton {
     readonly property string effectiveLeftMonitor: {
         if (!Config.ready)
             return "";
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return activeLeftSidebarMonitor;
         case "inverted":
@@ -2160,7 +2160,7 @@ Singleton {
     readonly property string effectiveRightMonitor: {
         if (!Config.ready)
             return "";
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return activeRightSidebarMonitor;
         case "inverted":
@@ -3871,7 +3871,7 @@ Singleton {
     readonly property real leftSidebarTargetWidth: {
         if (!effectiveLeftOpen)
             return 0;
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return policiesDetached ? 0 : policiesWidth;
         case "inverted":
@@ -3890,7 +3890,7 @@ Singleton {
     readonly property real rightSidebarTargetWidth: {
         if (!effectiveRightOpen)
             return 0;
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return dashboardWidth;
         case "inverted":
@@ -3942,7 +3942,7 @@ Singleton {
     readonly property bool overviewDragging: gestureDragSurface === "overview"
     /// The same two sidebars by the screen edge they occupy, as Connect mode draws them.
     readonly property bool leftSidebarDragging: {
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "inverted":
             return dashboardDragging;
         case "left":
@@ -3954,7 +3954,7 @@ Singleton {
         }
     }
     readonly property bool rightSidebarDragging: {
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "inverted":
             return policiesDragging;
         case "left":
@@ -4031,7 +4031,7 @@ Singleton {
     readonly property real effectiveLeftParallaxProgress: {
         if (PanelFamily.nativeAppWindows)
             return 0;
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "inverted":
             return dashboardParallaxProgress;
         case "left":
@@ -4043,7 +4043,7 @@ Singleton {
         }
     }
     readonly property real effectiveRightParallaxProgress: {
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "inverted":
             return policiesParallaxProgress;
         case "left":
@@ -4270,7 +4270,7 @@ Singleton {
     readonly property bool effectiveLeftOpen: {
         if (PanelFamily.nativeAppWindows)
             return false;
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return policiesPanelOpen;
         case "inverted":
@@ -4284,7 +4284,7 @@ Singleton {
         }
     }
     readonly property bool effectiveRightOpen: {
-        switch (Config.options.sidebar.position) {
+        switch (Config.sidebarPosition) {
         case "default":
             return dashboardPanelOpen;
         case "inverted":
@@ -4882,7 +4882,7 @@ Singleton {
             if (root.activeLeftSidebarMonitor === "") {
                 root.activeLeftSidebarMonitor = Hyprland.focusedMonitor?.name ?? "";
             }
-            if (Config.options.sidebar.position == "right" || Config.options.sidebar.position == "left") {
+            if (Config.sidebarPosition == "right" || Config.sidebarPosition == "left") {
                 root.dashboardPanelOpen = false;
             }
         }
@@ -4905,7 +4905,7 @@ Singleton {
             }
             Notifications.timeoutAll();
             Notifications.markAllRead();
-            if (Config.options.sidebar.position == "right" || Config.options.sidebar.position == "left") {
+            if (Config.sidebarPosition == "right" || Config.sidebarPosition == "left") {
                 root.policiesPanelOpen = false;
             }
         }

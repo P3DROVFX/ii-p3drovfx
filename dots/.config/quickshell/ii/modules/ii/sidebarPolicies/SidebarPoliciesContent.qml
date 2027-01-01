@@ -12,6 +12,8 @@ import "phone"
 
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     required property var scopeRoot
     property int sidebarPadding: 12
     anchors.fill: parent

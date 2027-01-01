@@ -195,7 +195,7 @@ RippleButton {
             // Trailing navigation chevron
             MaterialSymbol {
                 Layout.alignment: Qt.AlignVCenter
-                text: "arrow_forward"
+                text: Config.interfaceRtl ? "arrow_back" : "arrow_forward"
                 iconSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colOnLayer2
                 opacity: root.enabled ? 0.65 : 0.3

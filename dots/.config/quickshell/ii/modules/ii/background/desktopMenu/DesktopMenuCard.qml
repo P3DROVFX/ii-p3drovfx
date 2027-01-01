@@ -33,6 +33,8 @@ import qs.modules.ii.background.shortcuts
  */
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     // The exit runs HERE, inside the live surface: GlobalStates only flags
     // `closing`, the card plays itself out and `exitFinished` lets the host
@@ -388,7 +390,7 @@ Item {
     // out to the left as the page comes in from the right, both fading, and
     // the page's own elements arrive a step apart (DesktopMenuColorsPage.reveal).
     // Compact moves half as far.
-    readonly property real pageSlide: root.dense ? 16 : 36
+    readonly property real pageSlide: (Config.interfaceRtl ? -1 : 1) * (root.dense ? 16 : 36)
     property real pageProgress: root.cascade || root.page === "" ? 0 : 1
     Behavior on pageProgress {
         enabled: !Appearance.reducedMotion && root.landed
@@ -503,8 +505,9 @@ Item {
         readonly property real gap: ContextMenus.cascadeGap
         readonly property Item content: root.cascade ? root.pageItem(root.shownPage) : null
         // In the card's own (unzoomed) units; the surface is in screen units.
-        readonly property bool flip: root.surfaceWidth > 0
-            && root.x + (root.width + side.gap + side.width) * root.zoom + 8 > root.surfaceWidth
+        readonly property bool flip: Config.interfaceRtl
+            ? root.surfaceWidth <= 0 || root.x >= (side.gap + side.width) * root.zoom + 8
+            : root.surfaceWidth > 0 && root.x + (root.width + side.gap + side.width) * root.zoom + 8 > root.surfaceWidth
         visible: root.cascade && root.sideProgress > 0 && side.content !== null
         width: root.pageWidthFor(root.shownPage)
         height: sideCard.implicitHeight

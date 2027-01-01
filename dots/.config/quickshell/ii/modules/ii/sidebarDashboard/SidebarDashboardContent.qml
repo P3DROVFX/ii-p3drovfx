@@ -40,6 +40,8 @@ import "SidebarPerformancePolicy.js" as PerformancePolicy
 
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     property int sidebarWidth: Appearance.sizes.sidebarWidth
     property int sidebarPadding: 10
     // When the outer dashboard tree is retained, preheat its async children

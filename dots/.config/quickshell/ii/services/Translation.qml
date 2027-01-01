@@ -29,14 +29,7 @@ Singleton {
         "A pass from a wallet app: the device's name set huge and cropped behind a scalloped seal and the battery.": "A pass from a wallet app: the device's name set huge and cropped behind a flower badge and the battery."
     })
 
-    property string languageCode: {
-        var configLang = Config?.options.language.ui ?? "auto";
-
-        if (configLang !== "auto")
-            return configLang;
-
-        return Qt.locale().name;
-    }
+    property string languageCode: Config.interfaceLocale
 
     TranslationScanner {
         id: scanLanguagesProcess

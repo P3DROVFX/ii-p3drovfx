@@ -16,6 +16,8 @@ import qs.modules.common.widgets
  */
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property bool opened: false
     property real anchorX: 0
@@ -264,7 +266,7 @@ Item {
 
                                         StyledText {
                                             Layout.fillWidth: true
-                                            text: String(rowBtn.modelData.label ?? "")
+                                            text: Config.menuLabel(String(rowBtn.modelData.label ?? ""))
                                             elide: Text.ElideRight
                                             font.pixelSize: 14
                                             font.weight: Font.Medium

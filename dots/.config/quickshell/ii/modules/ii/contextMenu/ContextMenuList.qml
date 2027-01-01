@@ -18,6 +18,8 @@ import qs.modules.ii.editMode
  */
 ColumnLayout {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property var rows: []
     property QtObject entrance: null

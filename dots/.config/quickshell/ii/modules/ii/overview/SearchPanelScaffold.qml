@@ -59,7 +59,7 @@ Item {
 
                 MaterialSymbol {
                     anchors.centerIn: parent
-                    text: "arrow_back"
+                    text: Config.interfaceRtl ? "arrow_forward" : "arrow_back"
                     iconSize: Appearance.font.pixelSize.large
                 }
             }

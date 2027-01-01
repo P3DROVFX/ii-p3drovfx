@@ -329,7 +329,7 @@ Singleton {
 
     /// The swipe that pulls a surface in. The opposite one pushes it back out.
     function _openDirection(id: string): string {
-        const position = Config.options?.sidebar?.position ?? "default";
+        const position = Config.sidebarPosition;
         switch (id) {
         case "sidebarLeft":
             return (position === "default" || position === "left") ? "right" : "left";

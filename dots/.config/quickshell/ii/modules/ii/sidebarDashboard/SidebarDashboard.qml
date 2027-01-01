@@ -28,7 +28,7 @@ Scope {
         && (GlobalStates.sidebarRightOpen || GlobalStates.dashboardSlideProgress > 0 || root.keepContentLoaded)
 
     readonly property bool isOnRight: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         return pos === "default" || pos === "right";
     }
 

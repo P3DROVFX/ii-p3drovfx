@@ -16,7 +16,8 @@ Text {
     renderType: Text.QtRendering
     verticalAlignment: Text.AlignVCenter
     property bool shouldUseNumberFont: /^[0-9\s.,]+$/.test(root.text.trim())
-    property var defaultFont: shouldUseNumberFont ? Appearance.font.family.numbers : Appearance.font.family.main
+    property var defaultFont: shouldUseNumberFont ? Appearance.font.family.numbers
+        : /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(root.text) ? "Noto Sans Arabic" : Appearance.font.family.main
     
     font {
         hintingPreference: Font.PreferDefaultHinting

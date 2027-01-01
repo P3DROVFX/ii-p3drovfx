@@ -20,6 +20,14 @@ WorkspacesPane {
     readonly property var arrangements: [
         {
             value: "default",
+            label: Translation.tr("Auto"),
+            icon: "language",
+            shape: "Circle",
+            summary: Config.interfaceRtl ? Translation.tr("Policies on the right, dashboard on the left")
+                : Translation.tr("Policies on the left, dashboard on the right")
+        },
+        {
+            value: "standard",
             label: Translation.tr("Default"),
             icon: "vertical_align_center",
             shape: "Cookie9Sided",

@@ -9,6 +9,8 @@ import qs.modules.common.widgets
  */
 RippleButton {
     id: row
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     property string symbol: ""
     property string label: ""
     property color colText: Appearance.m3colors.m3onSurface
@@ -35,7 +37,7 @@ RippleButton {
         }
         StyledText {
             Layout.fillWidth: true
-            text: row.label
+            text: Config.menuLabel(row.label)
             font.pixelSize: Appearance.font.pixelSize.small
             color: row.enabled ? row.colText : Appearance.m3colors.m3outline
             elide: Text.ElideRight

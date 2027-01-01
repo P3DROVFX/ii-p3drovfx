@@ -8,6 +8,8 @@ import qs.modules.common.widgets
 
 Rectangle {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property bool show: false
     default property alias contentData: contentColumn.data

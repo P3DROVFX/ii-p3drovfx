@@ -104,6 +104,34 @@ Item {
         Layout.fillWidth: true
     }
 
+    ContentSection {
+        icon: "format_textdirection_r_to_l"
+        title: Translation.tr("Interface direction")
+
+        Repeater {
+            model: [
+                { label: Translation.tr("Interface direction"), section: Config.options.language },
+                { label: Translation.tr("Bar widget order"), section: Config.options.bar },
+                { label: Translation.tr("Dock item order"), section: Config.options.dock }
+            ]
+            delegate: ContentSubsection {
+                required property var modelData
+                id: directionRow
+                title: modelData.label
+                Layout.fillWidth: true
+                ConfigSelectionArray {
+                    currentValue: directionRow.modelData.section.direction
+                    onSelected: value => directionRow.modelData.section.direction = value
+                    options: [
+                        { displayName: Translation.tr("Auto"), icon: "language", value: "auto" },
+                        { displayName: Translation.tr("Left to right"), icon: "format_textdirection_l_to_r", value: "ltr" },
+                        { displayName: Translation.tr("Right to left"), icon: "format_textdirection_r_to_l", value: "rtl" }
+                    ]
+                }
+            }
+        }
+    }
+
     AiTranslationPane {
         Layout.fillWidth: true
     }

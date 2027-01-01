@@ -169,6 +169,8 @@ Menu {
 
     component StyledContextMenuItem: MenuItem {
         id: itemRoot
+        LayoutMirroring.enabled: Config.interfaceRtl
+        LayoutMirroring.childrenInherit: true
         property string symbolName: ""
         property string shortcutHint: ""
 
@@ -204,7 +206,7 @@ Menu {
             StyledText {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
-                text: itemRoot.text
+                text: Config.menuLabel(itemRoot.text)
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: itemRoot.enabled ? Appearance.colors.colOnLayer0 : Appearance.colors.colSubtext
                 opacity: itemRoot.enabled ? 1.0 : 0.38

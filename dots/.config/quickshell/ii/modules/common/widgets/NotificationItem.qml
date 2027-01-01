@@ -11,6 +11,8 @@ import Quickshell.Services.Notifications
 
 Item { // Notification item area
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     property var notificationObject
     property bool expanded: false
     property bool popup: false

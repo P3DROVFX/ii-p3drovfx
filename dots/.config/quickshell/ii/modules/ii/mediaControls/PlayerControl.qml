@@ -15,6 +15,8 @@ import Quickshell.Services.Mpris
 
 Item { // Player instance
     id: root
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     required property MprisPlayer player
     property var artUrl: player?.trackArtUrl ?? ""
     property color artDominantColor: ColorUtils.mix((colorQuantizer?.colors[0] ?? Appearance.colors.colPrimary), Appearance.colors.colPrimaryContainer, 0.8) || Appearance.m3colors.m3secondaryContainer

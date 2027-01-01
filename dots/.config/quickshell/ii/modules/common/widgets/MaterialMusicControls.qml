@@ -5,6 +5,8 @@ import qs.services
 
 ButtonGroup {
     id: root
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property int baseButtonWidth: 50
     property int baseButtonHeight: 50
     property real playPauseButtonWidthScale: 1.5

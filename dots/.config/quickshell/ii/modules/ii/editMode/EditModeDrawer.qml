@@ -792,6 +792,8 @@ Item {
 
         ColumnLayout {
             id: column
+            LayoutMirroring.enabled: Config.interfaceRtl
+            LayoutMirroring.childrenInherit: true
             anchors.fill: parent
             anchors.margins: 14
             spacing: 8
@@ -825,7 +827,7 @@ Item {
 
                     MaterialSymbol {
                         anchors.centerIn: parent
-                        text: root.atRoot ? root.headerSymbol : "arrow_back"
+                        text: root.atRoot ? root.headerSymbol : Config.interfaceRtl ? "arrow_forward" : "arrow_back"
                         iconSize: 22
                         color: Appearance.colors.colOnSurface
                     }

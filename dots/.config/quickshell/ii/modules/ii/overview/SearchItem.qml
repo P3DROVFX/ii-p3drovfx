@@ -1009,7 +1009,7 @@ RippleButton {
 
                                         // Elegant Arrow Indicator
                                         MaterialSymbol {
-                                            text: "arrow_forward"
+                                            text: Config.interfaceRtl ? "arrow_back" : "arrow_forward"
                                             iconSize: Appearance.font.pixelSize.small
                                             color: root.isSelected ? root.colOnSelected : Appearance.colors.colPrimary
                                         }

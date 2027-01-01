@@ -23,6 +23,8 @@ import qs.modules.common.widgets
  */
 EditDragArea {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property string symbol: ""
     property string iconSource: ""
@@ -288,7 +290,7 @@ EditDragArea {
 
             StyledText {
                 Layout.fillWidth: true
-                text: root.title
+                text: Config.menuLabel(root.title)
                 font.pixelSize: root.dense ? Appearance.font.pixelSize.smallie + 1 : Appearance.font.pixelSize.small
                 font.weight: root.dense ? Font.Normal : Font.Medium
                 color: root.colOn
@@ -298,7 +300,7 @@ EditDragArea {
             StyledText {
                 Layout.fillWidth: true
                 visible: root.subtitle !== "" && (!root.dense || root.subtitleWrap)
-                text: root.subtitle
+                text: Config.menuLabel(root.subtitle)
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: root.colOn
                 opacity: 0.7
@@ -322,7 +324,7 @@ EditDragArea {
             visible: root.trailingKind === "chevron" || root.trailingKind === "check"
                 || root.trailingKind === "add"
             text: root.trailingKind === "check" ? "check_circle"
-                : root.trailingKind === "add" ? "add_circle" : "chevron_right"
+                : root.trailingKind === "add" ? "add_circle" : Config.interfaceRtl ? "chevron_left" : "chevron_right"
             iconSize: root.dense ? 18 : root.trailingKind === "chevron" ? 22 : 20
             fill: root.trailingKind === "check" ? 1 : 0
             color: (root.trailingKind === "check" && !root.selected)

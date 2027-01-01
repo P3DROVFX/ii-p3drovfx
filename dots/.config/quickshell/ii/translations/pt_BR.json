@@ -1,4 +1,7 @@
 {
+    "Interface direction": "Direção da interface",
+    "Bar widget order": "Ordem dos widgets da barra",
+    "Dock item order": "Ordem dos itens da dock",
     "Add the theme color to the panel background.": "Aplique a cor do tema ao fundo do painel.",
     "Choose suggestion sections": "Escolher seções de sugestões",
     "On open": "Ao abrir",

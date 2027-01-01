@@ -16,6 +16,8 @@ import "../../common/functions/aod.js" as Aod
 
 MouseArea {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     // The real LockContext on the lock, LockPreviewContext on Edit Mode's
     // Lockscreen tab. Typed loosely for exactly that reason.
     objectName: "lockSurface"

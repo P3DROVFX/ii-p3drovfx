@@ -141,8 +141,9 @@ PopupWindow {
         const w = cascadeComponent.createObject(root, { "handle": handle, "level": level + 1 });
         w.anchor.window = parentWindow;
         w.anchor.rect = Qt.rect(pos.x, pos.y - root.cardPadding, row.width, row.height);
-        w.anchor.edges = Edges.Right | Edges.Top;
-        w.anchor.gravity = Edges.Right | Edges.Bottom;
+        const edge = Config.interfaceRtl ? Edges.Left : Edges.Right;
+        w.anchor.edges = edge | Edges.Top;
+        w.anchor.gravity = edge | Edges.Bottom;
         w.anchor.adjustment = PopupAdjustment.FlipX | PopupAdjustment.SlideY;
         w.visible = true;
         root.cascadeWindows = root.cascadeWindows.concat([w]);
@@ -295,7 +296,7 @@ PopupWindow {
             }
             StyledText {
                 Layout.fillWidth: true
-                text: plainRow.label
+                text: Config.menuLabel(plainRow.label)
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 elide: Text.ElideRight
             }
@@ -318,6 +319,8 @@ PopupWindow {
     // "cascade" the entries alone (a side popup).
     component SubMenu: ColumnLayout {
         id: submenu
+        LayoutMirroring.enabled: Config.interfaceRtl
+        LayoutMirroring.childrenInherit: true
         required property QsMenuHandle handle
         property string mode: "root"
         property int level: 0
@@ -359,7 +362,7 @@ PopupWindow {
 
         PlainRow {
             visible: submenu.mode === "stacked"
-            symbol: "chevron_left"
+            symbol: Config.interfaceRtl ? "chevron_right" : "chevron_left"
             label: Translation.tr("Back")
             downAction: () => stackView.pop()
         }

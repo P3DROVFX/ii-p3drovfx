@@ -12,6 +12,8 @@ import qs.modules.common.widgets
  */
 RippleButton {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property string symbol
     property string label
@@ -73,7 +75,7 @@ RippleButton {
                 rightMargin: root.itemPadding
                 verticalCenter: parent.verticalCenter
             }
-            text: root.label
+            text: Config.menuLabel(root.label)
             elide: Text.ElideRight
             color: root.colContent
             font.family: Appearance.font.family.main

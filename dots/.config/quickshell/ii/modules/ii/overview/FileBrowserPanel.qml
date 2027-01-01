@@ -227,7 +227,7 @@ Item {
             { id: "hidden", label: root.showHidden ? Translation.tr("Hide dotfiles") : Translation.tr("Show dotfiles"), icon: root.showHidden ? "visibility_off" : "visibility", actionId: "toggleHidden", keys: ["Ctrl", "H"], enabled: true },
             { id: "sort", label: Translation.tr("Change sort order"), icon: "sort", actionId: "sortFiles", keys: ["Ctrl", "Shift", "S"], enabled: true },
             { id: "home", label: Translation.tr("Go home"), icon: "home", actionId: "goHome", keys: ["Ctrl", "Home"], enabled: root.globalSearchMode || backend.currentPath !== root.homePath },
-            { id: "forward", label: Translation.tr("Go forward"), icon: "arrow_forward", actionId: "forward", keys: ["Alt", "→"], enabled: root.forwardHistory.length > 0 },
+            { id: "forward", label: Translation.tr("Go forward"), icon: Config.interfaceRtl ? "arrow_back" : "arrow_forward", actionId: "forward", keys: ["Alt", "→"], enabled: root.forwardHistory.length > 0 },
             { id: "refresh", label: Translation.tr("Refresh directory"), icon: "refresh", actionId: "refresh", keys: ["Ctrl", "R"], enabled: true },
             { id: "trash", label: Translation.tr("Move to Trash"), icon: "delete", actionId: "delete", keys: ["Shift", "Del"], enabled: canMutateEntry }
         ];
@@ -978,7 +978,7 @@ Item {
                     colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                     colRipple: Appearance.colors.colSecondaryContainerActive
                     onClicked: root.navigateBack()
-                    MaterialSymbol { anchors.centerIn: parent; text: "arrow_back"; iconSize: Appearance.font.pixelSize.large; color: Appearance.colors.colOnSecondaryContainer }
+                    MaterialSymbol { anchors.centerIn: parent; text: Config.interfaceRtl ? "arrow_forward" : "arrow_back"; iconSize: Appearance.font.pixelSize.large; color: Appearance.colors.colOnSecondaryContainer }
                     StyledToolTip { text: Translation.tr("Back to the previous folder · Backspace") }
                 }
 
@@ -1257,7 +1257,7 @@ Item {
 
                                         MaterialSymbol {
                                             visible: fileRow.marked || fileRow.modelData.isDir
-                                            text: fileRow.marked ? "check_circle" : "chevron_right"
+                                            text: fileRow.marked ? "check_circle" : Config.interfaceRtl ? "chevron_left" : "chevron_right"
                                             iconSize: Appearance.font.pixelSize.normal
                                             color: fileRow.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colPrimary
                                         }

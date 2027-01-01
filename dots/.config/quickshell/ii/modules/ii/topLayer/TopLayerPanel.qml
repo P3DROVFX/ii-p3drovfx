@@ -82,15 +82,15 @@ PanelWindow {
     readonly property bool barBottom: BarPlacement.bottom && hasBarOnThisMonitor
     readonly property bool barOnLeft: barVertical && !barBottom
     readonly property bool barOnRight: barVertical && barBottom
-    readonly property bool policiesOnLeft: Config.options.sidebar.position === "default" || Config.options.sidebar.position === "left"
+    readonly property bool policiesOnLeft: Config.sidebarPosition === "default" || Config.sidebarPosition === "left"
     readonly property string policiesMonitorName: policiesOnLeft ? GlobalStates.effectiveLeftMonitor : GlobalStates.effectiveRightMonitor
     readonly property bool policiesOpenOnMonitor: GlobalStates.policiesPanelOpen && screen.name === topPanel.policiesMonitorName
     readonly property bool policiesRenderedOnLeft: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         return pos === "default" || (pos === "left" && GlobalStates.policiesPanelOpen && !GlobalStates.dashboardPanelOpen);
     }
     readonly property bool policiesRenderedOnRight: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         return pos === "inverted" || (pos === "right" && GlobalStates.policiesPanelOpen && !GlobalStates.dashboardPanelOpen);
     }
     readonly property bool policiesActiveOnMonitor: policiesOnLeft ? topPanel.leftSidebarActiveOnMonitor : topPanel.rightSidebarActiveOnMonitor
@@ -191,7 +191,7 @@ PanelWindow {
     property real rightSidebarMaskWidth: 0
 
     readonly property real leftContentWidth: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         if (pos === "inverted")
             return GlobalStates.dashboardWidth;
         if (pos === "left")
@@ -200,7 +200,7 @@ PanelWindow {
     }
 
     readonly property real rightContentWidth: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         if (pos === "inverted")
             return GlobalStates.policiesWidth;
         if (pos === "right")
@@ -258,7 +258,7 @@ PanelWindow {
     // A disabled sidebar (GlobalStates.dashboardEnabled / policiesEnabled) is never kept
     // warm: each slot only preloads when a sidebar it can show is enabled.
     readonly property bool leftSlotHasSidebar: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         if (pos === "inverted")
             return GlobalStates.dashboardEnabled;
         if (pos === "left")
@@ -266,7 +266,7 @@ PanelWindow {
         return GlobalStates.policiesEnabled;
     }
     readonly property bool rightSlotHasSidebar: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         if (pos === "inverted")
             return GlobalStates.policiesEnabled;
         if (pos === "right")
@@ -1146,8 +1146,8 @@ PanelWindow {
             layer.enabled: GlobalStates.leftSidebarAnimating && topPanel.floatSidebarCards
             onLeft: true
             keepWarm: topPanel.keepLeftSidebarContentLoaded
-            dashboard: Config.options.sidebar.position === "inverted"
-                || (Config.options.sidebar.position === "left"
+            dashboard: Config.sidebarPosition === "inverted"
+                || (Config.sidebarPosition === "left"
                     && (GlobalStates.dashboardPanelOpen || !GlobalStates.policiesEnabled))
         }
     }
@@ -1270,8 +1270,8 @@ PanelWindow {
             width: Math.round(Math.max(topPanel.rightContentWidth, GlobalStates.animatedRightSidebarWidth))
             layer.enabled: GlobalStates.rightSidebarAnimating && topPanel.floatSidebarCards
             keepWarm: topPanel.keepRightSidebarContentLoaded
-            dashboard: Config.options.sidebar.position !== "inverted"
-                && (Config.options.sidebar.position !== "right"
+            dashboard: Config.sidebarPosition !== "inverted"
+                && (Config.sidebarPosition !== "right"
                     || (!GlobalStates.sidebarLeftOpen && GlobalStates.dashboardEnabled))
         }
     }

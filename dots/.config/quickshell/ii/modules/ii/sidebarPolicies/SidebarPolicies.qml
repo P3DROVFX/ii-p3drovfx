@@ -36,7 +36,7 @@ Scope { // Scope
     readonly property var activeTheme: barThemes.getTheme(Config.options.bar.expressiveColorTheme)
 
     readonly property bool isOnLeft: {
-        const pos = Config.options.sidebar.position;
+        const pos = Config.sidebarPosition;
         return pos === "default" || pos === "left"; 
     }
 

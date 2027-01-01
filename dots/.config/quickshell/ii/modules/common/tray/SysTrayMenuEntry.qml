@@ -11,6 +11,8 @@ import Quickshell.Widgets
 
 RippleButton {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     required property QsMenuEntry menuEntry
     property bool forceIconColumn: false
     property bool forceSpecialInteractionColumn: false
@@ -114,7 +116,7 @@ RippleButton {
 
         StyledText {
             id: label
-            text: root.menuEntry.text
+            text: Config.menuLabel(root.menuEntry.text)
             font.pixelSize: Appearance.font.pixelSize.smallie
             Layout.fillWidth: true
             elide: Text.ElideRight
@@ -124,7 +126,7 @@ RippleButton {
             active: root.menuEntry.hasChildren
 
             sourceComponent: MaterialSymbol {
-                text: "chevron_right"
+                text: Config.interfaceRtl ? "chevron_left" : "chevron_right"
                 iconSize: root.iconSize
             }
         }

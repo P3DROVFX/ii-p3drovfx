@@ -15,6 +15,8 @@ import Quickshell.Services.Mpris
 
 Item {
     id: root
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     property var player: {
         if (Mpris.players.values.length === 0) return null;
         return Mpris.players.values[playerSelector.currentIndex] ?? MprisController.activePlayer ?? Mpris.players.values[0];

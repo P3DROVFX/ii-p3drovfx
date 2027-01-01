@@ -3,6 +3,8 @@ import QtQuick
 
 RippleButton {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     buttonRadius: 0
     implicitHeight: 36
@@ -13,7 +15,7 @@ RippleButton {
         anchors.fill: parent
         anchors.leftMargin: 14
         anchors.rightMargin: 14
-        text: root.buttonText
+        text: Config.menuLabel(root.buttonText)
         horizontalAlignment: Text.AlignLeft
         font.pixelSize: Appearance.font.pixelSize.small
         color: root.enabled ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3outline

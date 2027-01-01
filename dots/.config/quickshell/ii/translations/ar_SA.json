@@ -1,4 +1,7 @@
 {
+    "Interface direction": "اتجاه الواجهة",
+    "Bar widget order": "ترتيب عناصر الشريط",
+    "Dock item order": "ترتيب عناصر شريط التطبيقات",
     "Add the theme color to the panel background.": "أضف لون السمة إلى خلفية اللوحة.",
     "Choose suggestion sections": "اختر أقسام الاقتراحات",
     "On open": "عند الفتح",

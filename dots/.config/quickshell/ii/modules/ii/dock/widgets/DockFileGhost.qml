@@ -5,6 +5,8 @@ import qs.modules.common.widgets
 /** The place a file held over the dock will take, as wide as the gap is open. */
 Item {
     id: root
+    property bool mirrorIcon: false
+    transform: Scale { origin.x: root.width / 2; xScale: root.mirrorIcon ? -1 : 1 }
     property string symbol: ""
     property real slotSize: 48
     /** The file is about to go into an app instead. */

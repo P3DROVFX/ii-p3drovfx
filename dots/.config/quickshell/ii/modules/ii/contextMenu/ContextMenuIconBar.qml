@@ -13,6 +13,8 @@ import qs.services
  */
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property var entries: []
     property QtObject entrance: null
@@ -48,7 +50,7 @@ Item {
             readonly property var slot: root.slots[button.index] ?? { "row": 0, "column": button.index, "of": root.entries.length }
             readonly property real cellWidth: (root.width - (button.slot.of - 1) * root.spacing) / button.slot.of
 
-            x: button.slot.column * (button.cellWidth + root.spacing)
+            x: (Config.interfaceRtl ? button.slot.of - 1 - button.slot.column : button.slot.column) * (button.cellWidth + root.spacing)
             y: button.slot.row * (root.buttonSize + root.spacing)
             width: button.cellWidth
             height: root.buttonSize

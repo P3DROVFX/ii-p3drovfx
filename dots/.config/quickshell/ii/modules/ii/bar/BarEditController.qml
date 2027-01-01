@@ -32,6 +32,11 @@ Item {
     id: root
 
     property bool vertical: false
+    // Keep gap lookup and drag offsets in logical order, including empty buckets.
+    readonly property bool rtl: !vertical && Config.barRtl
+    function along(point, extent = 0) {
+        return vertical ? point.y : rtl ? width - point.x - extent : point.x;
+    }
     readonly property string axis: root.vertical ? "y" : "x"
     readonly property string screenName: root.QsWindow.window?.screen?.name ?? ""
 
@@ -204,7 +209,7 @@ Item {
         const f = [0.1, 0.5, 0.9][bucket];
         return root.vertical
             ? root.mapToItem(null, root.width / 2, root.height * f)
-            : root.mapToItem(null, root.width * f, root.height / 2);
+            : root.mapToItem(null, root.width * (root.rtl ? 1 - f : f), root.height / 2);
     }
 
     // The frozen candidate table, measured off the RESTING row. Call this
@@ -225,7 +230,7 @@ Item {
                     const at = s.mapToItem(root, w / 2, h / 2);
                     return {
                         "index": s.storedIndex,
-                        "at": root.vertical ? at.y : at.x,
+                        "at": root.along(at),
                         "extent": root.vertical ? h : w
                     };
                 })
@@ -234,7 +239,7 @@ Item {
                 const a = root.anchorFor(b);
                 if (a) {
                     const la = root.mapFromItem(null, a.x, a.y);
-                    empties.push({ "bucket": b, "at": root.vertical ? la.y : la.x });
+                    empties.push({ "bucket": b, "at": root.along(la) });
                 }
                 continue;
             }
@@ -256,11 +261,11 @@ Item {
         root.dragExtent = ext + 4;
 
         const origin = slot.mapToItem(root, 0, 0);
-        root.dragOriginAlong = root.vertical ? origin.y : origin.x;
+        root.dragOriginAlong = root.along(origin, ext);
 
         if (scenePoint) {
             const local = root.mapFromItem(null, scenePoint.x, scenePoint.y);
-            root.dragPointerStart = root.vertical ? local.y : local.x;
+            root.dragPointerStart = root.along(local);
         } else {
             root.dragPointerStart = root.dragOriginAlong;
         }
@@ -344,7 +349,7 @@ Item {
         if (root.dragCells && root.dragCells.length > 0) {
             const local = root.mapFromItem(null, scenePoint.x, scenePoint.y);
             const r = EditModeLogic.resolveBarGap(root.dragCells,
-                root.vertical ? local.y : local.x, root.dragState,
+                root.along(local), root.dragState,
                 { "now": Date.now(), "hysteresis": 0.25, "settleMs": root.settleWindow });
             if (r && root.dragSlot && r.cell.bucket !== root.dragSlot.bucket) {
                 return (r.cell.bucket === 1 && root.centreBlocked) ? null
@@ -361,7 +366,7 @@ Item {
         if (root.dragCells && root.dragCells.length > 0) {
             const local = root.mapFromItem(null, scenePoint.x, scenePoint.y);
             const r = EditModeLogic.resolveBarGap(root.dragCells,
-                root.vertical ? local.y : local.x, root.dragState,
+                root.along(local), root.dragState,
                 { "now": Date.now(), "hysteresis": 0.25, "settleMs": root.settleWindow });
             if (r)
                 return (r.cell.bucket === 1 && root.centreBlocked) ? null
@@ -393,7 +398,7 @@ Item {
         if (!root.dragActive)
             return;
         const local = root.mapFromItem(null, scenePoint.x, scenePoint.y);
-        const current = root.vertical ? local.y : local.x;
+        const current = root.along(local);
         root.dragCurrentAlong = current;
 
         // Strictly 1D movement, clamped within bar bounds
@@ -566,7 +571,7 @@ Item {
             // the hole it marks.
             const hole = Math.max(0, after ? ref.gapAfter : ref.gapBefore);
             extent = Math.max(0, hole - 4);
-            along = after ? start + size + 2 : start - hole + 2;
+            along = after !== root.rtl ? start + size + 2 : start - hole + 2;
             crossCentre = root.vertical ? tl.x + ref.width / 2 : tl.y + ref.height / 2;
             crossSize = root.vertical ? ref.width : ref.height;
         }

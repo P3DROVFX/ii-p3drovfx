@@ -373,6 +373,8 @@ Loader {
 
         Item {
             id: menuContent
+            LayoutMirroring.enabled: Config.interfaceRtl
+            LayoutMirroring.childrenInherit: true
             // Pinned to the edge that faces the dock, so a card that changes
             // height grows and shrinks away from the dock inside the reserve.
             // Zoomed about the dock-facing edge: a side dock pins that edge,
@@ -475,7 +477,7 @@ Loader {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: root.headerText
+                            text: Config.menuLabel(root.headerText)
                             font.pixelSize: root.dense ? Appearance.font.pixelSize.smallie + 1 : Appearance.font.pixelSize.normal
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnSurface
@@ -484,7 +486,7 @@ Loader {
                         StyledText {
                             Layout.fillWidth: true
                             visible: text.length > 0
-                            text: root.headerSubtitle
+                            text: Config.menuLabel(root.headerSubtitle)
                             font.pixelSize: root.dense ? Appearance.font.pixelSize.smaller : Appearance.font.pixelSize.small
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideMiddle
@@ -563,7 +565,7 @@ Loader {
                             spacing: 0
                             StyledText {
                                 Layout.fillWidth: true
-                                text: root.headerText
+                                text: Config.menuLabel(root.headerText)
                                 font.pixelSize: Appearance.font.pixelSize.smallie + 1
                                 font.weight: Font.Medium
                                 color: Appearance.colors.colOnSurface
@@ -572,7 +574,7 @@ Loader {
                             StyledText {
                                 Layout.fillWidth: true
                                 visible: text.length > 0
-                                text: root.headerSubtitle
+                                text: Config.menuLabel(root.headerSubtitle)
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colSubtext
                                 elide: Text.ElideMiddle

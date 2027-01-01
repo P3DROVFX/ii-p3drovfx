@@ -286,7 +286,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: itemRoot.labelText
+                text: Config.menuLabel(itemRoot.labelText)
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Medium
                 color: itemRoot.itemContentColor

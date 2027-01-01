@@ -18,6 +18,8 @@ import "modules/settings/configs/sections" as SectionFiles
 
 Item {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
     required property FloatingWindow hostWindow
     property bool _destroying: false
     property real contentPadding: 8

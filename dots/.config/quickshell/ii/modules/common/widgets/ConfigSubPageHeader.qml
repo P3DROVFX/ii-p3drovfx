@@ -24,7 +24,7 @@ RowLayout {
 
         MaterialSymbol {
             anchors.centerIn: parent
-            text: "arrow_back"
+            text: Config.interfaceRtl ? "arrow_forward" : "arrow_back"
             iconSize: Appearance.font.pixelSize.large
             color: Appearance.colors.colOnSecondaryContainer
         }

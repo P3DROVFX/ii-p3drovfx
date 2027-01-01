@@ -85,6 +85,8 @@ Item {
     // ── Style dispatch ────────────────────────────────────────────────────────
     BarStyleLoader {
         id: styleLoader
+        LayoutMirroring.enabled: Config.barRtl
+        LayoutMirroring.childrenInherit: true
         anchors.fill: parent
         isDynamicIsland: ctx.isDynamicIsland
         showBarBackground: ctx.showBarBackground

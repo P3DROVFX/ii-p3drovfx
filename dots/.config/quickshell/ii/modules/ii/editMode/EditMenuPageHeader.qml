@@ -11,6 +11,8 @@ import qs.modules.common.widgets
  */
 RowLayout {
     id: root
+    LayoutMirroring.enabled: Config.interfaceRtl
+    LayoutMirroring.childrenInherit: true
 
     property string title: ""
     property string actionSymbol: ""
@@ -60,7 +62,7 @@ RowLayout {
 
         MaterialSymbol {
             anchors.centerIn: parent
-            text: "arrow_back"
+            text: Config.interfaceRtl ? "arrow_forward" : "arrow_back"
             iconSize: root.dense ? 18 : 22
             color: Appearance.colors.colOnSurface
         }

@@ -1,5 +1,6 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
+import "functions/InterfaceDirection.js" as Direction
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -13,6 +14,14 @@ Singleton {
     property string filePath: Directories.shellConfigPath
     property alias options: configOptionsJsonAdapter
     readonly property bool neuralLockLayout: root.options.lock.layout === "neural"
+    readonly property string interfaceLocale: options.language.ui === "auto" ? Qt.locale().name : options.language.ui
+    readonly property bool interfaceRtl: Direction.resolve(options.language.direction, Direction.isArabic(interfaceLocale))
+    readonly property bool barRtl: Direction.resolve(options.bar.direction, interfaceRtl)
+    readonly property bool dockRtl: Direction.resolve(options.dock.direction, interfaceRtl)
+    readonly property string sidebarPosition: Direction.sidebar(options.sidebar.position, interfaceRtl)
+    function menuLabel(value) {
+        return Direction.menuLabel(value, interfaceRtl);
+    }
     property bool ready: false
     onReadyChanged: if (ready && Quickshell.env("II_BOOT_TRACE") === "1") console.info("II_BOOT config ready")
     property int readWriteDelay: 75 // milliseconds
@@ -2285,7 +2294,10 @@ Singleton {
             // so a fixed list here would reject a layout added later. An unknown one already
             // falls back to the keyboard's default.
             "osk.style": ["deck", "classic"],
-            "sidebar.position": ["default", "inverted", "left", "right"],
+            "language.direction": ["auto", "ltr", "rtl"],
+            "bar.direction": ["auto", "ltr", "rtl"],
+            "dock.direction": ["auto", "ltr", "rtl"],
+            "sidebar.position": ["default", "standard", "inverted", "left", "right"],
             "sidebar.sidebarStyle": ["default", "connect"],
             "sidebar.dashboardHeader.profileImageType": ["user_profile", "distro", "none"],
             "sidebar.dashboardHeader.textMode": ["username", "uptime", "none", "custom"],
@@ -6283,6 +6295,7 @@ Singleton {
                     }
                 }
 
+                property string direction: "auto"
                 property bool bottom: false // Instead of top
                 property int cornerStyle: 0 // 0: Hug | 1: Float | 2: Plain rectangle
                 property bool floatStyleShadow: true // Show shadow behind bar when cornerStyle == 1 (Float)
@@ -7101,6 +7114,7 @@ Singleton {
                 // empty or disconnected, falls back to Quickshell.screens[0].
                 property bool onlyShowOnSingleMonitor: true
                 property string monitor: ""
+                property string direction: "auto"
                 // Nothing in the dock can be dragged to a new place (items,
                 // islands, groups made by dropping).
                 property bool lockReorder: false
@@ -7536,6 +7550,7 @@ Singleton {
             }
 
             property JsonObject language: JsonObject {
+                property string direction: "auto"
                 property string ui: "en_US" // UI language. "auto" for system locale, or specific language code like "zh_CN", "en_US"
                 property string aiModel: "gemini-3.8-flash" // Model for "Translate with AI": gemini-* (API key) or claude-* (claude CLI, Claude plan)
                 property JsonObject translator: JsonObject {
@@ -9321,7 +9336,7 @@ Singleton {
                     property string greetingSubtextMode: "uptime"  // "uptime", "custom", "none"
                     property string customText: ""
                 }
-                property string position: "default"
+                property string position: "default" // default follows direction, standard fixes Policies on the left
                 property string sidebarStyle: "default" // "default" | "connect"
                 // How the dashboard opens in the Default shell mode: the full-height sidebar,
                 // or the control center, a floating card that drops from the bar next to the

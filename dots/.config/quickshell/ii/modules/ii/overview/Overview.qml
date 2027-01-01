@@ -639,6 +639,8 @@ Scope {
 
                         Item {
                             id: contentItem
+                            LayoutMirroring.enabled: Config.interfaceRtl
+                            LayoutMirroring.childrenInherit: true
                             anchors.fill: parent
 
                             MouseArea { // We could have used PanelWindow.mask to detect this, but this is more stable
