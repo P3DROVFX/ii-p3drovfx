@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import "functions/InterfaceDirection.js" as Direction
 
 /**
  * Read-only Config for standalone apps (qs -p apps/<app>.qml).
@@ -57,6 +58,13 @@ Singleton {
 
     property var options: ({})
     property bool ready: false
+
+    // As in the shell's Config: the shared menus and dialogs ask for these.
+    readonly property string interfaceLocale: (root.options?.language?.ui ?? "auto") === "auto" ? Qt.locale().name : root.options.language.ui
+    readonly property bool interfaceRtl: Direction.resolve(root.options?.language?.direction ?? "auto", Direction.isArabic(interfaceLocale))
+    function menuLabel(value: var): var {
+        return Direction.menuLabel(value, root.interfaceRtl);
+    }
 
     /** Themed icon the user chose for an app; "" when unset or missing from the theme (as in the shell's Config). */
     function appIconUrl(appId: string): string {
