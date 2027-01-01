@@ -452,7 +452,7 @@ ColumnLayout {
 
                     StyledText { text: String(gamesCol.selGame?.platform || "PC"); font.pixelSize: 11; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesCaption; color: gamesCol.hue.onContainer; opacity: 0.8 }
                     StyledText { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: String(gamesCol.selGame?.title || ""); font.family: FileManagerStyle.fontTitle; font.pixelSize: 24; font.weight: Font.Bold; color: gamesCol.hue.onContainer }
-                    StyledText { text: `${gamesCol.selGame?.runner || ""} · ${gamesCol.selGame?.genre || ""}`; font.pixelSize: 12; color: gamesCol.hue.onContainer; opacity: 0.8 }
+                    StyledText { text: [gamesCol.selGame?.runner, gamesCol.selGame?.genre].filter(Boolean).join(" · "); font.pixelSize: 12; color: gamesCol.hue.onContainer; opacity: 0.8 }
                 }
             }
 
@@ -517,7 +517,7 @@ ColumnLayout {
                         anchors.margins: 12
                         spacing: 6
                         StyledText { text: Translation.tr("Last session"); font.pixelSize: 11; font.weight: Font.Bold; color: FileManagerStyle.colOnSurfaceVariant }
-                        StyledText { width: parent.width; elide: Text.ElideRight; text: Fmt.fmtAgo(gamesCol.selGame?.last || 0); font.pixelSize: 14; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
+                        StyledText { width: parent.width; elide: Text.ElideRight; text: Fmt.fmtAgo(gamesCol.selGame?.last || 0) || Translation.tr("Never"); font.pixelSize: 14; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
                     }
                 }
             }
@@ -531,7 +531,7 @@ ColumnLayout {
                     const r = [
                         { icon: "sports_esports", label: g.source === "emu" ? Translation.tr("Emulator") : Translation.tr("Runner"), value: String(g.runner || "—") },
                         { icon: "devices", label: Translation.tr("Platform"), value: String(g.platform || "PC") },
-                        { icon: "straighten", label: Translation.tr("Size"), value: Fmt.fmtSize(g.size || 0) }
+                        { icon: "straighten", label: Translation.tr("Size"), value: g.missing ? Translation.tr("Files not found") : Number(g.size || 0) > 0 ? Fmt.fmtSize(g.size) : "—" }
                     ];
                     if (g.developer)
                         r.push({ icon: "code", label: Translation.tr("Developer"), value: String(g.developer) });

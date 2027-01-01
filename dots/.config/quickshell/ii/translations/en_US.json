@@ -21285,5 +21285,9 @@
     "The phone does not take files: see its settings": "The phone does not take files: see its settings",
     "Transfer failed": "Transfer failed",
     "Transfers show here when the phone uses the ii tools app.": "Transfers show here when the phone uses the ii tools app.",
-    "Transfers · %1": "Transfers · %1"
+    "Transfers · %1": "Transfers · %1",
+    "Files not found": "Files not found",
+    "No emulator installed": "No emulator installed",
+    "Bring back removed games": "Bring back removed games",
+    "Removed from library": "Removed from library"
 }

@@ -21337,5 +21337,9 @@
     "The phone does not take files: see its settings": "O celular não aceita arquivos: veja as configurações dele",
     "Transfer failed": "Falha na transferência",
     "Transfers show here when the phone uses the ii tools app.": "As transferências aparecem aqui quando o celular usa o app ii tools.",
-    "Transfers · %1": "Transferências · %1"
+    "Transfers · %1": "Transferências · %1",
+    "Files not found": "Arquivos não encontrados",
+    "No emulator installed": "Nenhum emulador instalado",
+    "Bring back removed games": "Trazer de volta os jogos removidos",
+    "Removed from library": "Removido da biblioteca"
 }

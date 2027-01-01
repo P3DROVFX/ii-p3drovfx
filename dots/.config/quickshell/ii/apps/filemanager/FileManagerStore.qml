@@ -1642,6 +1642,8 @@ QtObject {
             store.rules = store.defaultRules();
         if (Array.isArray(parsed.games))
             store.games = parsed.games;
+        if (Array.isArray(parsed.hiddenGames))
+            store.hiddenGames = parsed.hiddenGames;
         if (typeof parsed.onboardingSeen === "boolean")
             store.onboardingSeen = parsed.onboardingSeen;
         store.prefsLoaded = true;
@@ -1751,6 +1753,7 @@ QtObject {
             workspaces: store.workspaces,
             rules: store.rules,
             games: store.games,
+            hiddenGames: store.hiddenGames,
             onboardingSeen: store.onboardingSeen
         }, null, 2);
         Quickshell.execDetached([
@@ -2687,39 +2690,63 @@ QtObject {
         store.scheduleSave();
     }
 
-    function mergeImportedGames(importedList): int {
-        const incoming = Array.isArray(importedList) ? importedList : [];
-        const cur = (store.games ?? []).slice();
-        const existing = {};
-        for (let i = 0; i < cur.length; i++)
-            existing[String(cur[i].id)] = i;
+    property var hiddenGames: []              // ids of found games that were removed from the library
+    /// The library as it was read from this machine (games_helper.py): what is new comes in, what is
+    /// gone leaves, and what was set here stays. Returns how many are new.
+    function mergeImportedGames(found, reach): int {
+        const incoming = Fmt.asList(found).filter(g => g?.id);
+        const ids = new Set(incoming.map(g => String(g.id)));
+        const old = {};
+        for (const g of store.games ?? [])
+            old[g.id] = g;
+        const next = (store.games ?? []).filter(g => !ids.has(g.id) && !store._gameGone(g, reach));
         let added = 0;
-        for (let i = 0; i < incoming.length; i++) {
-            const g = incoming[i];
-            if (!g || !g.id)
+        for (const g of incoming) {
+            if (store.hiddenGames.includes(g.id))
                 continue;
-            const key = String(g.id);
-            if (existing[key] !== undefined) {
-                // Update playtime/size/last from Steam while keeping user fav/hue
-                const prev = cur[existing[key]];
-                cur[existing[key]] = Object.assign({}, prev, {
-                    appid: g.appid || prev.appid || "",
-                    source: g.source || prev.source || "",
-                    size: g.size || prev.size,
-                    playtime: Math.max(Number(prev.playtime || 0), Number(g.playtime || 0)),
-                    last: g.last || prev.last,
-                    folder: g.folder || prev.folder,
-                    cover: g.cover || prev.cover || "",
-                    launch: g.launch || prev.launch || ""
-                });
-            } else {
-                cur.push(g);
+            // The same game may have been known by another launcher's id.
+            const before = old[g.id] ?? Fmt.asList(g.aka).map(id => old[id]).find(Boolean);
+            if (!before) {
+                next.push(g);
                 added++;
+                continue;
             }
+            // Versions before this wrote the file's date as when it was played.
+            const played = Number(before.last || 0) === Number(g.added || -1) ? 0 : Number(before.last || 0);
+            next.push(Object.assign({}, g, {
+                fav: !!before.fav,
+                hue: before.hue || g.hue,
+                last: Math.max(played, Number(g.last || 0)),
+                playtime: Math.max(Number(before.playtime || 0), Number(g.playtime || 0)),
+                cover: g.cover || before.cover || ""
+            }));
         }
-        store.games = cur;
-        store.scheduleSave();
+        store._setGames(next);
         return added;
+    }
+    function _gameGone(g, reach): bool {
+        const [kind, rest] = [String(g?.id ?? "").split(":")[0], String(g?.id ?? "").split(":").slice(1).join(":")];
+        if (kind === "steam")
+            return !!reach?.steam?.complete && !Fmt.asList(reach.steam.elsewhere).includes(rest);
+        if (kind === "lutris")
+            return !!reach?.lutris;
+        if (kind === "emu" && rest.startsWith("/"))
+            return !!reach?.emu?.complete && Fmt.asList(reach.emu.roots).some(root => rest.startsWith(`${root}/`));
+        return false; // added by hand
+    }
+    /// `covers` is { id: path }, "" for a game that has none.
+    function setGameCovers(covers): void {
+        store._setGames((store.games ?? []).map(g => covers?.[g.id] === undefined || covers[g.id] === (g.cover ?? "") ? g : Object.assign({}, g, { cover: covers[g.id] })));
+    }
+    function _setGames(next): void {
+        if (JSON.stringify(next) === JSON.stringify(store.games))
+            return;
+        store.games = next;
+        store.scheduleSave();
+    }
+    function restoreGames(): void {
+        store.hiddenGames = [];
+        store.scheduleSave();
     }
 
     function patchGame(id: string, patch): void {
@@ -2736,11 +2763,22 @@ QtObject {
     }
 
     function removeGame(id: string): void {
-        store.games = (store.games ?? []).filter(g => g && g.id !== id);
+        const at = (store.games ?? []).findIndex(g => g?.id === id);
+        if (at < 0)
+            return;
+        const game = store.games[at];
+        store.games = store.games.filter(g => g && g.id !== id);
+        // One that was found here would be back at the next look.
+        store.hiddenGames = store.hiddenGames.filter(x => x !== id).concat([id]);
         if (store.gameSel === id)
             store.gameSel = "";
         store.scheduleSave();
-        store.showToast(Translation.tr("Removed from library"), "bookmark_remove", "", null);
+        store.showToast(Translation.tr("Removed from library"), "bookmark_remove", Translation.tr("Undo"), () => {
+            store.hiddenGames = store.hiddenGames.filter(x => x !== id);
+            const next = store.games.slice();
+            next.splice(at, 0, game);
+            store._setGames(next);
+        });
     }
 
     function launchGame(gameObj): void {

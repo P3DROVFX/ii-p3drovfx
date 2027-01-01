@@ -2,8 +2,12 @@
 """
 Real Linux Games Hub backend for Expressive File Manager (Phase 13F).
 Discovers real installed Steam games (libraryfolders.vdf + appmanifest_*.acf +
-loginusers.vdf), real local ROM files, and installed emulators/tools on $PATH.
-Zero mock data.
+loginusers.vdf), the other launchers' games, real local ROM files, and installed
+emulators/tools. Zero mock data.
+
+    discover          two lines of JSON: the library as soon as it is read from this
+                      machine, then the covers that had to be asked for elsewhere
+    launch PAYLOAD    runs one of those games
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -12,11 +16,14 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -28,21 +35,162 @@ UA = "ExpressiveFileManager/1.0 (Linux; Quickshell)"
 HUES = ["rose", "tertiary", "violet", "amber", "blue", "primary", "secondary"]
 SKIP_STEAM_RE = re.compile(r"^(Proton |Steam Linux Runtime|Steamworks Common)", re.I)
 
-ROM_PLATFORMS = {
-    "nsp": ("Switch", ["citron", "eden", "ryujinx", "yuzu"]),
-    "xci": ("Switch", ["citron", "eden", "ryujinx", "yuzu"]),
-    "rvz": ("GameCube", ["dolphin-emu", "dolphin-emu-nogui"]),
-    "gcm": ("GameCube", ["dolphin-emu"]),
-    "chd": ("PS2", ["pcsx2-qt", "pcsx2", "retroarch"]),
-    "cso": ("PSP", ["PPSSPPSDL", "ppsspp", "retroarch"]),
-    "gba": ("GBA", ["mgba-qt", "mgba", "retroarch"]),
-    "gb": ("Game Boy", ["mgba-qt", "retroarch"]),
-    "gbc": ("Game Boy", ["mgba-qt", "retroarch"]),
-    "sfc": ("SNES", ["bsnes", "snes9x-gtk", "retroarch"]),
-    "smc": ("SNES", ["bsnes", "snes9x-gtk", "retroarch"]),
-    "z64": ("N64", ["mupen64plus", "retroarch"]),
-    "nds": ("DS", ["melonDS", "retroarch"]),
+SWITCH = ["citron", "eden", "ryujinx", "yuzu", "suyu", "sudachi"]
+N3DS = ["azahar", "citra-qt", "citra", "lime3ds", "mandarine", "panda3ds"]
+DOLPHIN = ["dolphin-emu"]
+# Platform: the emulators that run it, the first installed one is used.
+EMULATORS = {
+    "Switch": SWITCH,
+    "3DS": N3DS,
+    "GameCube": DOLPHIN,
+    "Wii": DOLPHIN,
+    "Wii U": ["cemu"],
+    "PS1": ["duckstation-qt", "duckstation", "pcsx-redux", "retroarch"],
+    "PS2": ["pcsx2-qt", "pcsx2"],
+    "PSP": ["PPSSPPSDL", "PPSSPPQt", "ppsspp", "retroarch"],
+    "Dreamcast": ["flycast", "retroarch"],
+    "GBA": ["mgba-qt", "mgba", "retroarch"],
+    "Game Boy": ["mgba-qt", "mgba", "sameboy", "retroarch"],
+    "NES": ["fceux", "nestopia", "mesen", "retroarch"],
+    "SNES": ["bsnes", "snes9x-gtk", "snes9x", "retroarch"],
+    "N64": ["rosaliesmupengui", "rmg", "simple64-gui", "mupen64plus", "retroarch"],
+    "DS": ["melonDS", "desmume", "retroarch"],
+    "Mega Drive": ["blastem", "retroarch"],
 }
+ROM_PLATFORMS = {
+    "nsp": "Switch", "xci": "Switch", "nsz": "Switch", "xcz": "Switch",
+    "3ds": "3DS", "cci": "3DS", "cxi": "3DS",
+    "rvz": "GameCube", "gcm": "GameCube", "wbfs": "Wii", "wua": "Wii U",
+    "chd": "PS2", "cue": "PS1", "pbp": "PSP", "cso": "PSP", "gdi": "Dreamcast",
+    "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy",
+    "nes": "NES", "sfc": "SNES", "smc": "SNES",
+    "z64": "N64", "n64": "N64", "v64": "N64", "nds": "DS", "gen": "Mega Drive", "smd": "Mega Drive",
+}
+# Disc images say nothing by their name: the folder they are in does.
+DISC_EXTS = {"iso", "chd", "cue", "rvz", "pbp"}
+FOLDER_PLATFORMS = {
+    "ps1": "PS1", "psx": "PS1", "playstation": "PS1", "ps2": "PS2", "playstation2": "PS2", "psp": "PSP",
+    "gc": "GameCube", "ngc": "GameCube", "gamecube": "GameCube", "wii": "Wii", "dc": "Dreamcast", "dreamcast": "Dreamcast",
+}
+# RetroArch opens its menu, not the game, unless it is told which core to use.
+RETROARCH_CORES = {
+    "PS1": ["swanstation", "mednafen_psx_hw", "pcsx_rearmed"], "PSP": ["ppsspp"], "Dreamcast": ["flycast"],
+    "GBA": ["mgba", "vba_next"], "Game Boy": ["gambatte", "mgba", "sameboy"], "NES": ["mesen", "nestopia", "fceumm"],
+    "SNES": ["snes9x", "bsnes"], "N64": ["mupen64plus_next", "parallel_n64"], "DS": ["melondsds", "melonds", "desmume"],
+    "Mega Drive": ["genesis_plus_gx", "picodrive"],
+}
+# Names of the sets of box art at thumbnails.libretro.com.
+LIBRETRO_SETS = {
+    "3DS": "Nintendo - Nintendo 3DS", "GameCube": "Nintendo - GameCube", "Wii": "Nintendo - Wii", "Wii U": "Nintendo - Wii U",
+    "PS1": "Sony - PlayStation", "PS2": "Sony - PlayStation 2", "PSP": "Sony - PlayStation Portable", "Dreamcast": "Sega - Dreamcast",
+    "GBA": "Nintendo - Game Boy Advance", "Game Boy": "Nintendo - Game Boy", "NES": "Nintendo - Nintendo Entertainment System",
+    "SNES": "Nintendo - Super Nintendo Entertainment System", "N64": "Nintendo - Nintendo 64", "DS": "Nintendo - Nintendo DS",
+    "Mega Drive": "Sega - Mega Drive - Genesis",
+}
+
+
+# ── Emulators ───────────────────────────────────────────────────────────────
+
+def _desktop_entries() -> list[dict]:
+    """The apps of the menus, as { stem, name, argv }: AppImages and Flatpaks are only found there."""
+    data = [os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share"), str(Path.home() / ".local/share/flatpak/exports/share")]
+    data += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") + ["/var/lib/flatpak/exports/share"]
+    out, seen = [], set()
+    for base in data:
+        for path in sorted(glob.glob(os.path.join(glob.escape(base), "applications", "*.desktop"))):
+            stem = os.path.basename(path)[:-8]
+            if stem in seen:
+                continue
+            seen.add(stem)
+            try:
+                text = Path(path).read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            main = re.split(r"(?m)^\[(?!Desktop Entry\])", text)[0]
+            keys = dict(re.findall(r"(?m)^(Name|Exec|TryExec|NoDisplay|Hidden)\s*=\s*(.*?)\s*$", main))
+            if not keys.get("Exec") or "true" in (keys.get("NoDisplay", "").lower(), keys.get("Hidden", "").lower()):
+                continue
+            try:
+                argv = shlex.split(keys["Exec"])
+            except ValueError:
+                continue
+            tried = keys.get("TryExec")
+            if argv and shutil.which(argv[0]) and (not tried or shutil.which(tried)):
+                out.append({"stem": stem, "name": keys.get("Name", stem), "argv": argv})
+    return out
+
+
+_entries: list[dict] | None = None
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _same_app(wanted: str, label: str) -> bool:
+    """"citron" is "citron", "citron_nightly-0237" and "org.citron.Citron", but "citra" is not "citra-room"."""
+    head = re.split(r"[_\- ](?=v?\d|nightly|linux|x86|canary|stable)", re.sub(r"\.appimage$", "", label.lower()))[0]
+    return _plain(wanted) in (_plain(label), _plain(head), _plain(head.split(".")[-1]))
+
+
+def find_emulator(name: str) -> list[str]:
+    """How to run an emulator, with %f where the game goes. [] when it is not installed."""
+    global _entries
+    if not name:
+        return []
+    for cand in dict.fromkeys((name, name.lower())):
+        if shutil.which(cand):
+            return [shutil.which(cand), "%f"]
+    if os.path.isfile(os.path.expanduser(name)) and os.access(os.path.expanduser(name), os.X_OK):
+        return [os.path.expanduser(name), "%f"]
+    if _entries is None:
+        _entries = _desktop_entries()
+    for entry in _entries:
+        program = next((a for a in entry["argv"] if a != "env" and "=" not in a), "")
+        if any(_same_app(name, label) for label in (entry["stem"], entry["name"], os.path.basename(program))):
+            return _with_file_slot(entry["argv"])
+    for folder in ("AppImages", "Applications", ".local/bin"):
+        for path in sorted(glob.glob(str(Path.home() / folder / "*"))):
+            if path.lower().endswith(".appimage") and os.access(path, os.X_OK) and _same_app(name, os.path.basename(path)):
+                return [path, "%f"]
+    return []
+
+
+def _with_file_slot(argv: list[str]) -> list[str]:
+    out = []
+    for a in argv:
+        if a in ("%f", "%F", "%u", "%U"):
+            if "%f" not in out:
+                out.append("%f")
+        elif not re.fullmatch(r"%[a-zA-Z]", a):
+            out.append(a)
+    return out if "%f" in out else out + ["%f"]
+
+
+def _retroarch_core(platform: str) -> str:
+    dirs = (Path.home() / ".config/retroarch/cores", Path("/usr/lib64/libretro"), Path("/usr/lib/libretro"),
+            Path("/usr/lib/x86_64-linux-gnu/libretro"), Path.home() / ".var/app/org.libretro.RetroArch/config/retroarch/cores")
+    for core in RETROARCH_CORES.get(platform, []):
+        for d in dirs:
+            if (d / f"{core}_libretro.so").is_file():
+                return str(d / f"{core}_libretro.so")
+    return ""
+
+
+def emulator_for(platform: str, wanted: str = "") -> tuple[str, list[str]]:
+    """The emulator's name and command: the wanted one, or the first installed one for the platform."""
+    for name in dict.fromkeys(([wanted] if wanted else []) + EMULATORS.get(platform, [])):
+        argv = find_emulator(name)
+        if not argv:
+            continue
+        if _plain(name) == "retroarch":
+            core = _retroarch_core(platform)
+            if not core:
+                continue
+            at = argv.index("%f")
+            argv = argv[:at] + ["-L", core] + argv[at:]
+        return name, argv
+    return "", []
 
 
 def deterministic_hue(text: str) -> str:
@@ -161,30 +309,33 @@ def read_steam_playtime(sroot: Path) -> dict[str, tuple[int, int, str]]:
     return result
 
 
-def discover_steam_games() -> tuple[str, list[dict]]:
+def discover_steam_games() -> tuple[str, list[dict], dict]:
     sroot = steam_root()
     if not sroot:
-        return "", []
+        return "", [], {"complete": False, "elsewhere": []}
     persona = read_steam_persona(sroot)
+    reach = {"complete": True, "elsewhere": []}  # the games Steam has on drives that are not there now
     playtime_map = read_steam_playtime(sroot)
     lib_dirs: list[Path] = [sroot]
     vdf = sroot / "steamapps" / "libraryfolders.vdf"
     if vdf.is_file():
         try:
             txt = vdf.read_text(encoding="utf-8", errors="ignore")
-            for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
-                p = Path(m.group(1).replace("\\\\", "/"))
-                if (p / "steamapps").is_dir() and p not in lib_dirs:
+            for part in re.split(r'(?="path"\s)', txt)[1:]:
+                p = Path(re.match(r'"path"\s+"([^"]+)"', part).group(1).replace("\\\\", "/"))
+                if not (p / "steamapps").is_dir():
+                    apps = re.search(r'"apps"\s*\{([^}]*)\}', part)
+                    reach["elsewhere"] += re.findall(r'"(\d+)"\s+"\d+"', apps.group(1) if apps else "")
+                elif p not in lib_dirs:
                     lib_dirs.append(p)
-        except Exception:
-            pass
+        except (OSError, AttributeError):
+            reach["complete"] = False
     # Also detect mounted external SteamLibrary folders
     for extra in glob.glob("/mnt/*/SteamLibrary"):
         p = Path(extra)
         if (p / "steamapps").is_dir() and p not in lib_dirs:
             lib_dirs.append(p)
 
-    now = time.time()
     games: list[dict] = []
     seen: set[str] = set()
     for lib in lib_dirs:
@@ -197,6 +348,8 @@ def discover_steam_games() -> tuple[str, list[dict]]:
                 continue
             seen.add(appid)
             size = int(kv.get("SizeOnDisk", "0") or 0)
+            if not int(kv.get("StateFlags", "4") or 0) & 4:
+                continue  # queued or half downloaded
             pt_mins, lp_vdf, launch_opts = playtime_map.get(appid, (0, 0, ""))
             last_played = max(int(kv.get("LastPlayed", "0") or 0), lp_vdf)
             install_dir = kv.get("installdir", "")
@@ -213,68 +366,185 @@ def discover_steam_games() -> tuple[str, list[dict]]:
                 "file": "",
                 "size": size,
                 "playtime": pt_mins,
-                "last": int(last_played * 1000) if last_played > 0 else int(acf.stat().st_mtime * 1000),
+                "last": int(last_played * 1000),
+                "added": int(acf.stat().st_mtime * 1000),
                 "hue": deterministic_hue(name),
                 "genre": "Steam",
+                "cover": _local_steam_cover(appid, sroot),
                 "fav": False,
             })
-    games.sort(key=lambda g: g["last"], reverse=True)
-    return persona, games
+    games += discover_steam_shortcuts(sroot)
+    return persona, games, reach
 
 
-def discover_roms() -> list[dict]:
-    candidates = [
-        Path.home() / "ROMs",
-        Path.home() / "Roms",
-        Path.home() / "Games",
-    ]
-    for extra in glob.glob("/mnt/*/ROMS") + glob.glob("/mnt/*/ROMs"):
-        candidates.append(Path(extra))
+def parse_binary_vdf(data: bytes, at: int = 0) -> tuple[dict, int]:
+    """Steam's binary maps: 0 is a map, 1 a string, 2 an int32, 8 the end."""
+    out: dict = {}
+    while at < len(data):
+        kind = data[at]
+        at += 1
+        if kind == 8:
+            break
+        end = data.index(b"\0", at)
+        key = data[at:end].decode("utf-8", "replace").lower()
+        at = end + 1
+        if kind == 0:
+            out[key], at = parse_binary_vdf(data, at)
+        elif kind == 1:
+            end = data.index(b"\0", at)
+            out[key] = data[at:end].decode("utf-8", "replace")
+            at = end + 1
+        elif kind == 2:
+            out[key] = int.from_bytes(data[at:at + 4], "little")
+            at += 4
+        elif kind == 7:
+            out[key] = int.from_bytes(data[at:at + 8], "little")
+            at += 8
+        else:
+            break
+    return out, at
 
+
+GENERIC_DIRS = {"bin", "binaries", "win64", "win32", "x64", "x86", "game", "games", "build", "release", "retail", "windows"}
+
+
+def _title_from_exe(name: str, exe: str) -> str:
+    """"RDR2.exe" in ".../Red Dead Redemption 2/" is better called by its folder."""
+    if not re.search(r"\.(exe|sh|x86_64|x86|appimage|bat)$", name, re.I):
+        return name
+    for folder in reversed(Path(exe).parent.parts):
+        if folder.lower() not in GENERIC_DIRS and folder != "/":
+            return folder
+    return re.sub(r"\.[^.]+$", "", name)
+
+
+def discover_steam_shortcuts(sroot: Path) -> list[dict]:
+    """The games from elsewhere that were added to Steam by hand."""
+    out = []
+    for path in sroot.glob("userdata/*/config/shortcuts.vdf"):
+        try:
+            entries = parse_binary_vdf(path.read_bytes())[0].get("shortcuts", {})
+        except (OSError, ValueError):
+            continue
+        for item in entries.values():
+            if not isinstance(item, dict) or item.get("ishidden") or not item.get("appid"):
+                continue
+            name = str(item.get("appname") or "").strip()
+            exe = str(item.get("exe") or "").strip()
+            exe = exe[1:].split('"')[0] if exe.startswith('"') else exe
+            if not name:
+                continue
+            sid = item["appid"]
+            title = _title_from_exe(name, exe)
+            grid = next((str(c) for ext in ("png", "jpg", "jpeg", "webp") for c in [path.parent / "grid" / f"{sid}p.{ext}"] if c.is_file()), "")
+            folder = os.path.dirname(exe) if os.path.isabs(exe) else ""
+            out.append({
+                "id": f"steam:shortcut:{sid}",
+                # What Steam calls a shortcut in its links: its id in the high half, 2 in the low one.
+                "gameid": str((sid << 32) | 0x02000000),
+                "title": title,
+                "source": "steam",
+                "platform": "Windows" if exe.lower().endswith((".exe", ".bat")) else "PC",
+                "runner": "Steam",
+                "folder": folder if os.path.isdir(folder) else "",
+                "file": exe if os.path.isfile(exe) else "",
+                "missing": files_gone(exe),
+                "size": 0,
+                "playtime": 0,
+                "last": int(item.get("lastplaytime") or 0) * 1000,
+                "hue": deterministic_hue(title),
+                "genre": "Steam",
+                "cover": grid,
+                "fav": False,
+            })
+    return out
+
+
+def files_gone(path: str) -> bool:
+    """Whether a file was deleted, and not only on a drive that is not there now."""
+    if not path or not os.path.isabs(path) or os.path.exists(path):
+        return False
+    up = os.path.dirname(path)
+    while up != "/" and not os.path.isdir(up):
+        up = os.path.dirname(up)
+    if up in ("/", "/mnt", "/media", "/run", "/run/media") or os.path.dirname(up) == "/run/media":
+        return False
+    try:
+        return bool(os.listdir(up))  # an empty folder is where a drive would be mounted
+    except OSError:
+        return False
+
+
+def rom_folders() -> list[Path]:
+    home = Path.home()
+    out: list[Path] = [home / "Games"]
+    spots = [home, home / "Emulation", home / "Games"] + [Path(p) for p in glob.glob("/mnt/*") + glob.glob("/run/media/*/*") + glob.glob("/media/*/*")]
+    for spot in spots:
+        try:
+            out += [Path(e.path) for e in os.scandir(spot) if e.name.lower() == "roms" and e.is_dir()]
+        except OSError:
+            continue
+    return out
+
+
+def _rom_platform(ext: str, folder: str, base: Path) -> str:
+    if ext in DISC_EXTS:
+        for part in reversed(Path(folder).relative_to(base).parts):
+            hint = FOLDER_PLATFORMS.get(_plain(part))
+            if hint:
+                return hint
+    return ROM_PLATFORMS.get(ext, "")
+
+
+def discover_roms(limit: int = 600) -> tuple[list[dict], dict]:
     found: list[dict] = []
     seen: set[str] = set()
-    for base in candidates:
+    runners: dict[str, str] = {}
+    reach = {"complete": True, "roots": []}
+    for base in rom_folders():
         if not base.is_dir():
             continue
+        reach["roots"].append(str(base))
         for root, dirnames, filenames in os.walk(base, followlinks=False):
-            depth = str(Path(root)).count(os.sep) - str(base).count(os.sep)
-            if depth >= 3:
-                dirnames[:] = []
-            for fn in filenames:
-                if "." not in fn:
-                    continue
-                ext = fn.rsplit(".", 1)[-1].lower()
-                if ext not in ROM_PLATFORMS:
-                    continue
+            dirnames[:] = [] if len(Path(root).relative_to(base).parts) >= 3 else sorted(d for d in dirnames if not d.startswith("."))
+            for fn in sorted(filenames):
+                stem, dot, ext = fn.rpartition(".")
+                plat = _rom_platform(ext.lower(), root, base) if dot and stem else ""
                 full = os.path.join(root, fn)
-                if full in seen:
+                if not plat or os.path.realpath(full) in seen:
                     continue
-                seen.add(full)
-                plat, emus = ROM_PLATFORMS[ext]
-                runner = next((e for e in emus if shutil.which(e)), emus[0])
+                # Switch updates and extras have an id of their own, that does not end in 000.
+                title_id = re.search(r"\[(01[0-9A-Fa-f]{14})\]", fn)
+                if (title_id and not title_id.group(1).endswith("000")) or re.search(r"\[(UPD|DLC)\b", fn, re.I):
+                    continue
+                seen.add(os.path.realpath(full))
                 try:
                     st = os.stat(full)
                 except OSError:
                     continue
-                title = re.sub(r"\.[^.]+$", "", fn).replace("_", " ").strip()
+                if plat not in runners:
+                    runners[plat] = emulator_for(plat)[0]
+                title = _clean_game_title(stem)
                 found.append({
                     "id": f"emu:{full}",
                     "title": title,
                     "source": "emu",
                     "platform": plat,
-                    "runner": runner,
+                    "runner": runners[plat],
                     "file": full,
                     "folder": root,
                     "size": int(st.st_size),
                     "playtime": 0,
-                    "last": int(st.st_mtime * 1000),
+                    "last": 0,
+                    "added": int(st.st_mtime * 1000),
                     "hue": deterministic_hue(title),
                     "genre": f"{plat} ROM",
                     "fav": False,
                 })
-                if len(found) >= 40:
-                    return found
-    return found
+                if len(found) >= limit:
+                    reach["complete"] = False
+                    return found, reach
+    return found, reach
 
 
 def _norm_title(title: str) -> str:
@@ -320,13 +590,14 @@ def _parse_iso_or_epoch_ms(val) -> int:
         return 0
 
 
-def discover_lutris_games() -> tuple[bool, list[dict]]:
+def discover_lutris_games() -> tuple[bool, list[dict], bool]:
     roots = [
         Path.home() / ".local" / "share" / "lutris",
         Path.home() / ".var" / "app" / "net.lutris.Lutris" / "data" / "lutris",
     ]
     found: list[dict] = []
     detected = bool(shutil.which("lutris"))
+    unread = False
     for lroot in roots:
         db_path = lroot / "pga.db"
         if not db_path.is_file():
@@ -345,6 +616,7 @@ def discover_lutris_games() -> tuple[bool, list[dict]]:
             rows = conn.execute(f"SELECT {', '.join(want)} FROM games WHERE installed = 1").fetchall()
             conn.close()
         except Exception:
+            unread = True
             continue
 
         for row in rows:
@@ -408,6 +680,7 @@ def discover_lutris_games() -> tuple[bool, list[dict]]:
                 "launch": f"lutris:rungameid/{gid}" if gid else "",
                 "folder": directory if directory and os.path.isdir(directory) else "",
                 "file": exe_path if exe_path and os.path.isfile(exe_path) else "",
+                "missing": files_gone(exe_path),
                 "size": _dir_size_fast(directory) if directory and os.path.isdir(directory) else 0,
                 "playtime": pt_mins,
                 "last": last_ms,
@@ -418,7 +691,7 @@ def discover_lutris_games() -> tuple[bool, list[dict]]:
                 "cover": cover,
                 "fav": False,
             })
-    return detected, found
+    return detected, found, not unread
 
 
 def _heroic_read_json(path: Path):
@@ -430,19 +703,18 @@ def _heroic_read_json(path: Path):
         return None
 
 
-def _heroic_cache_cover(url: str, key: str) -> str:
-    if not url:
-        return ""
-    if os.path.isfile(url):
-        return url
-    if url.startswith("http"):
-        h = hashlib.sha1(f"heroic:{key}:{url}".encode("utf-8")).hexdigest()[:16]
-        dest = COVER_CACHE / f"heroic_{h}.jpg"
-        if dest.is_file() and dest.stat().st_size > 1024:
-            return str(dest)
-        if _download_file(url, dest):
-            return str(dest)
-    return ""
+def _heroic_cover_file(url: str, key: str) -> Path:
+    return COVER_CACHE / ("heroic_" + hashlib.sha1(f"heroic:{key}:{url}".encode()).hexdigest()[:16] + ".jpg")
+
+
+def _heroic_cache_cover(url: str, key: str) -> tuple[str, str]:
+    """The cover if it is here already, and else where to get it and keep it."""
+    if not url or os.path.isfile(url):
+        return url, ""
+    dest = _heroic_cover_file(url, key)
+    if _good(dest):
+        return str(dest), ""
+    return "", url if url.startswith("http") else ""
 
 
 def discover_heroic_games() -> tuple[bool, list[dict]]:
@@ -502,7 +774,7 @@ def discover_heroic_games() -> tuple[bool, list[dict]]:
             pt, lp = _ts_info(app_name)
             store_label = {"legendary": "Epic", "gog": "GOG", "nile": "Amazon", "sideload": "Sideload"}.get(store, store.title())
             art = str(m.get("art_cover") or m.get("art_square") or m.get("art_box") or "")
-            cover = _heroic_cache_cover(art, app_name)
+            cover, cover_url = _heroic_cache_cover(art, app_name)
             dev = str(m.get("developer") or "")
             desc = str((m.get("extra") or {}).get("about", {}).get("shortDescription") or m.get("description") or "").strip()[:280]
             genres = (m.get("extra") or {}).get("genres") or m.get("genres") or []
@@ -526,6 +798,9 @@ def discover_heroic_games() -> tuple[bool, list[dict]]:
                 "developer": dev,
                 "description": desc,
                 "cover": cover,
+                "coverUrl": cover_url,
+                "coverKey": app_name,
+                "missing": files_gone(folder),
                 "fav": False,
             })
 
@@ -533,7 +808,7 @@ def discover_heroic_games() -> tuple[bool, list[dict]]:
         leg_inst = _heroic_read_json(hroot / "legendaryConfig" / "legendary" / "installed.json")
         if isinstance(leg_inst, dict):
             for app_name, info in leg_inst.items():
-                if not isinstance(info, dict):
+                if not isinstance(info, dict) or info.get("is_dlc"):
                     continue
                 folder = str(info.get("install_path") or "")
                 exe_rel = str(info.get("executable") or "")
@@ -736,62 +1011,46 @@ def discover_omikuji_games() -> tuple[bool, list[dict]]:
 
 
 def deduplicate_and_merge_games(games: list[dict]) -> list[dict]:
-    """Deduplicate games across Steam, Heroic, Lutris, Omikuji, and ROMs while merging richer metadata."""
-    merged: list[dict] = []
-    by_appid: dict[str, dict] = {}
-    by_norm: dict[str, dict] = {}
-    by_path: dict[str, dict] = {}
+    """One entry for a game that several launchers have, with the details of all. The first one runs it.
 
+    Names only tell launchers' games: two ROMs of the same one, or a ROM and its PC version, are
+    different files that somebody wants to choose between.
+    """
+    merged: list[dict] = []
+    by: dict[tuple, dict] = {}
     for g in games:
         appid = str(g.get("appid") or "").strip()
-        nt = _norm_title(str(g.get("title") or ""))
-        fpath = str(g.get("file") or g.get("folder") or "").strip()
-        rpath = os.path.realpath(fpath) if fpath and os.path.exists(fpath) else ""
-
-        existing = None
-        if appid and appid in by_appid:
-            existing = by_appid[appid]
-        elif rpath and rpath in by_path:
-            existing = by_path[rpath]
-        elif nt and nt in by_norm:
-            existing = by_norm[nt]
-
-        if existing is not None:
-            # Merge extra details from secondary launcher without duplicating the game
-            also = existing.setdefault("alsoIn", [])
-            src_label = str(g.get("source") or "").title()
-            if src_label and src_label.lower() != str(existing.get("source") or "").lower() and src_label not in also:
-                also.append(src_label)
-            if not existing.get("cover") and g.get("cover"):
-                existing["cover"] = g["cover"]
-            if not existing.get("description") and g.get("description"):
-                existing["description"] = g["description"]
-            if not existing.get("developer") and g.get("developer"):
-                existing["developer"] = g["developer"]
-            if not existing.get("year") and g.get("year"):
-                existing["year"] = g["year"]
-            if not existing.get("folder") and g.get("folder"):
-                existing["folder"] = g["folder"]
-            if not existing.get("file") and g.get("file"):
-                existing["file"] = g["file"]
-            if int(g.get("size") or 0) > int(existing.get("size") or 0):
-                existing["size"] = int(g["size"])
-            if int(g.get("playtime") or 0) > int(existing.get("playtime") or 0):
-                existing["playtime"] = int(g["playtime"])
-            if int(g.get("last") or 0) > int(existing.get("last") or 0):
-                existing["last"] = int(g["last"])
-            continue
-
-        merged.append(g)
-        if appid:
-            by_appid[appid] = g
-        if nt:
-            by_norm[nt] = g
-        if rpath:
-            by_path[rpath] = g
-
-    merged.sort(key=lambda x: int(x.get("last") or 0), reverse=True)
+        name = _norm_title(str(g.get("title") or "")) if g.get("source") != "emu" else ""
+        path = str(g.get("file") or g.get("folder") or "")
+        keys = [k for k in (("app", appid), ("path", os.path.realpath(path) if path else ""), ("name", name)) if k[1]]
+        g.setdefault("missing", False)
+        g.setdefault("alsoIn", [])
+        g.setdefault("aka", [])
+        first = next((by[k] for k in keys if k in by), None)
+        if first is None:
+            merged.append(g)
+            first = g
+        else:
+            first["aka"].append(g["id"])
+            label = str(g.get("source") or "").title()
+            if label and g.get("source") != first.get("source") and label not in first["alsoIn"]:
+                first["alsoIn"].append(label)
+            for field in ("cover", "coverUrl", "coverKey", "description", "developer", "year", "folder", "file"):
+                if not first.get(field) and g.get(field):
+                    first[field] = g[field]
+            for field in ("size", "playtime", "last"):
+                first[field] = max(int(first.get(field) or 0), int(g.get(field) or 0))
+        for k in keys:
+            by.setdefault(k, first)
     return merged
+
+
+def without_uninstalled(games: list[dict], steam_ids: set[str], reach: dict) -> list[dict]:
+    """Lutris goes on calling a Steam game installed long after Steam removed it."""
+    if not reach["complete"]:
+        return games
+    known = steam_ids | set(reach["elsewhere"])
+    return [g for g in games if not (g["source"] == "lutris" and "steam" in str(g.get("runner", "")).lower() and g.get("appid") and g["appid"] not in known)]
 
 
 def _resolve_steam_cmd(appid: str) -> list[str]:
@@ -808,206 +1067,286 @@ def _resolve_steam_cmd(appid: str) -> list[str]:
     return []
 
 
-def launch_game(game: dict) -> dict:
-    src = str(game.get("source", ""))
-    appid = str(game.get("appid", "")).strip()
-    if not appid and src == "steam":
-        gid = str(game.get("id", ""))
-        if gid.startswith("steam:"):
-            appid = gid.split(":", 1)[1].strip()
-    fpath = str(game.get("file", ""))
-    runner = str(game.get("runner", ""))
+# What the shell sets for itself. A game or an emulator with its own Qt breaks or looks wrong with it.
+SHELL_ENV = re.compile(r"^(QML\w*|QML2\w*|QSG_\w+|QT_QUICK_\w+|QS_\w+|II_\w+|MALLOC_CONF|QT_QPA_PLATFORMTHEME)$")
 
-    cmd: list[str] = []
-    if src == "steam" and appid:
-        cmd = _resolve_steam_cmd(appid)
-        if not cmd:
-            return {"ok": False, "error": "Steam not found on PATH or Flatpak"}
-    elif src == "lutris" and game.get("lutrisId"):
-        lutris_bin = shutil.which("lutris")
-        if lutris_bin:
-            cmd = [lutris_bin, f"lutris:rungameid/{game['lutrisId']}"]
-        elif shutil.which("flatpak"):
-            cmd = ["flatpak", "run", "net.lutris.Lutris", f"lutris:rungameid/{game['lutrisId']}"]
-        else:
-            return {"ok": False, "error": "Lutris not found on PATH"}
-    elif src == "heroic" and game.get("heroicAppName"):
-        store = str(game.get("heroicStore") or "legendary")
-        app_name = str(game.get("heroicAppName"))
-        cmd = ["xdg-open", f"heroic://launch/{store}/{app_name}"]
-    elif src == "omikuji" and game.get("omikujiId"):
-        omi_bin = shutil.which("omikuji")
-        if not omi_bin:
-            return {"ok": False, "error": "Omikuji not found on PATH"}
-        cmd = [omi_bin, "run", str(game["omikujiId"])]
-    elif src == "emu" and fpath and os.path.isfile(fpath):
-        emu_bin = shutil.which(runner)
-        if not emu_bin:
-            return {"ok": False, "error": f"Emulator '{runner}' not found on PATH"}
-        cmd = [emu_bin, fpath]
-    elif fpath and os.path.isfile(fpath):
-        if fpath.lower().endswith(".exe") and shutil.which("wine"):
-            cmd = ["wine", fpath]
-        else:
-            cmd = [fpath]
-    else:
-        return {"ok": False, "error": "No executable or launcher target configured"}
 
-    if shutil.which("gamemoderun") and src not in ("steam", "lutris", "heroic", "omikuji"):
-        cmd = ["gamemoderun"] + cmd
+def game_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not SHELL_ENV.match(k)}
+    if "jemalloc" in env.get("LD_PRELOAD", "") or "quickshell" in env.get("LD_PRELOAD", ""):
+        del env["LD_PRELOAD"]
+    return env
 
+
+def with_options(cmd: list[str], options: str, env: dict[str, str]) -> list[str]:
+    """As Steam reads them: "VAR=1 wrapper %command% -arg", or only arguments."""
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
-        return {"ok": True, "pid": proc.pid, "cmd": cmd}
-    except Exception as exc:
+        words = shlex.split(options)
+    except ValueError:
+        words = options.split()
+    while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
+        key, value = words.pop(0).split("=", 1)
+        env[key] = value
+    if "%command%" not in words:
+        return cmd + words
+    at = words.index("%command%")
+    return [os.path.expanduser(w) for w in words[:at]] + cmd + words[at + 1:]
+
+
+def local_path(text: str) -> str:
+    text = text.strip().strip("'\"")
+    return os.path.expanduser(urllib.parse.unquote(text[7:]) if text.startswith("file://") else text)
+
+
+def command_for(game: dict, env: dict[str, str]) -> tuple[list[str], str, str]:
+    """The command, the folder it runs in and, when there is none, why."""
+    src = str(game.get("source", ""))
+    fpath = local_path(str(game.get("file") or ""))
+    options = str(game.get("launch") or "")
+    if game.get("missing"):
+        return [], "", f"The files of {game.get('title') or 'this game'} are not there any more"
+    if src == "steam":
+        gameid = str(game.get("gameid") or game.get("appid") or str(game.get("id", "")).partition(":")[2])
+        cmd = _resolve_steam_cmd(gameid) if gameid.isdigit() else []
+        return cmd, "", "" if cmd else "Steam not found on PATH or Flatpak"
+    if src == "lutris" and game.get("lutrisId"):
+        uri = f"lutris:rungameid/{game['lutrisId']}"
+        if shutil.which("lutris"):
+            return [shutil.which("lutris"), uri], "", ""
+        if shutil.which("flatpak"):
+            return ["flatpak", "run", "net.lutris.Lutris", uri], "", ""
+        return [], "", "Lutris not found on PATH"
+    if src == "heroic" and game.get("heroicAppName"):
+        if not shutil.which("xdg-open"):
+            return [], "", "xdg-open not found"
+        return ["xdg-open", f"heroic://launch/{game.get('heroicStore') or 'legendary'}/{game['heroicAppName']}"], "", ""
+    if src == "omikuji" and game.get("omikujiId"):
+        omi = shutil.which("omikuji")
+        return ([omi, "run", str(game["omikujiId"])], "", "") if omi else ([], "", "Omikuji not found on PATH")
+    if not fpath:
+        return [], "", "No executable or launcher target configured"
+    if not os.path.isfile(fpath):
+        return [], "", f"{os.path.basename(fpath)} is not there: it was moved, or its drive is not connected"
+    folder = os.path.dirname(fpath)
+    wrap = [shutil.which("gamemoderun")] if shutil.which("gamemoderun") and "gamemoderun" not in options else []
+    if src == "emu":
+        platform = str(game.get("platform") or "")
+        name, argv = emulator_for(platform, str(game.get("runner") or ""))
+        if not argv:
+            return [], "", f"No emulator for {platform or 'this game'} was found"
+        at = argv.index("%f")
+        return wrap + with_options(argv[:at], options, env) + [fpath] + argv[at + 1:], folder, ""
+    ext = fpath.rsplit(".", 1)[-1].lower()
+    if ext in ("exe", "bat", "msi"):
+        wine = shutil.which("wine") or shutil.which("umu-run")
+        if not wine:
+            return [], "", "Wine not found: it is needed for Windows games"
+        cmd = [wine, fpath]
+    elif ext == "desktop":
+        return ["gio", "launch", fpath], folder, ""
+    elif os.access(fpath, os.X_OK):
+        cmd = [fpath]
+    elif ext == "sh":
+        cmd = ["bash", fpath]
+    else:
+        return [], "", f"{os.path.basename(fpath)} is not an executable file"
+    return wrap + with_options(cmd, options, env), folder, ""
+
+
+def launch_game(game: dict) -> dict:
+    env = game_env()
+    cmd, folder, why = command_for(game, env)
+    if not cmd:
+        return {"ok": False, "error": why}
+    log = COVER_CACHE.parent / "last-game.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "wb") as out:
+            proc = subprocess.Popen(cmd, cwd=folder or str(Path.home()), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
+    except OSError as exc:
         return {"ok": False, "error": str(exc)}
+    try:  # one that cannot start says so right away
+        code = proc.wait(timeout=1.5)
+    except subprocess.TimeoutExpired:
+        code = 0
+    if code != 0:
+        said = [line.strip() for line in log.read_text(errors="replace").splitlines() if line.strip()]
+        return {"ok": False, "error": said[-1][:160] if said else f"It closed at once (code {code})", "cmd": cmd}
+    return {"ok": True, "pid": proc.pid, "cmd": cmd}
 
 
 def _clean_game_title(raw: str) -> str:
-    s = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", raw)
-    s = re.sub(r"\b(pt[\s\-]*br|ptbr|eng|usa|eur|jpn|v?\d+\.\d+(?:\.\d+)?|update|patch|dlc|60\s*fps|nsp|xci|rom)\b", " ", s, flags=re.I)
-    s = re.sub(r"[+_]+", " ", s)
-    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", raw.replace("_", " "))
+    s = re.sub(r"\b(pt[\s\-]*br|ptbr|eng|usa|eur|jpn|v?\d+\.\d+(?:\.\d+)*|update|patch|dlc|60\s*fps|nsp|xci|rom)\b", " ", s, flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip(" -+.")
     return s or raw.strip()
 
 
-def _download_file(url: str, dest: Path, timeout: float = 4.0) -> bool:
+# ── Covers ──────────────────────────────────────────────────────────────────
+
+MAX_COVER = 8 * 1024 * 1024
+
+
+class Unreachable(Exception):
+    """The site did not answer: no cover was found, which is not the same as there being none."""
+
+
+def _good(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 1024
+
+
+def _get(url: str, timeout: float = 5.0) -> tuple[bytes, str]:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            ctype = (resp.headers.get("Content-Type") or "").lower()
-            data = resp.read(2 * 1024 * 1024)
-            if len(data) < 2048 or ("image" not in ctype and not data[:4].startswith((b"\xff\xd8", b"\x89PNG", b"RIFF"))):
-                return False
-            COVER_CACHE.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_suffix(".tmp")
-            tmp.write_bytes(data)
-            os.replace(tmp, dest)
-            return True
-    except Exception:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout) as resp:
+            return resp.read(MAX_COVER + 1), (resp.headers.get("Content-Type") or "").lower()
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400, 403, 404, 410):
+            return b"", ""
+        raise Unreachable from exc
+    except (OSError, ValueError) as exc:
+        raise Unreachable from exc
+
+
+def _get_json(url: str) -> dict:
+    try:
+        data = json.loads(_get(url)[0] or b"{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _download_file(url: str, dest: Path) -> bool:
+    data, _kind = _get(url)
+    # Cut short, it would be half a picture for good.
+    if not 2048 <= len(data) <= MAX_COVER or not data.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF")):
         return False
+    COVER_CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, dest)
+    return True
 
 
-def _resolve_steam_cover(appid: str, sroot: Path | None) -> str:
-    if not appid:
+def _local_steam_cover(appid: str, sroot: Path | None) -> str:
+    """What Steam itself shows: the picture somebody chose, or the one it downloaded."""
+    if not appid or not sroot:
         return ""
-    if sroot:
-        lc = sroot / "appcache" / "librarycache"
-        for cand in (
-            lc / appid / "library_600x900.jpg",
-            lc / appid / "library_capsule.jpg",
-            lc / f"{appid}_library_600x900.jpg",
-            lc / appid / "header.jpg",
-            lc / f"{appid}_header.jpg",
-        ):
-            if cand.is_file() and cand.stat().st_size > 1024:
-                return str(cand)
-        # Check hashed subdirectory assets in newer Steam librarycache
-        app_dir = lc / appid
-        if app_dir.is_dir():
-            for p in app_dir.rglob("library_600x900*.jpg"):
-                if p.stat().st_size > 1024:
-                    return str(p)
-            for p in app_dir.rglob("library_capsule*.jpg"):
-                if p.stat().st_size > 1024:
-                    return str(p)
+    for ext in ("png", "jpg", "jpeg", "webp"):
+        for chosen in sroot.glob(f"userdata/*/config/grid/{appid}p.{ext}"):
+            if _good(chosen):
+                return str(chosen)
+    lc = sroot / "appcache" / "librarycache"
+    spots = [lc / appid / "library_600x900.jpg", lc / appid / "library_capsule.jpg", lc / f"{appid}_library_600x900.jpg"]
+    spots += sorted((lc / appid).rglob("library_600x900*.jpg")) + sorted((lc / appid).rglob("library_capsule*.jpg"))
+    return next((str(c) for c in spots if _good(c)), "")
 
+
+def _steam_cover(appid: str, sroot: Path | None) -> str:
+    local = _local_steam_cover(appid, sroot)
     cached = COVER_CACHE / f"steam_{appid}.jpg"
-    if cached.is_file() and cached.stat().st_size > 1024:
-        return str(cached)
-
-    for url in (
-        f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900_2x.jpg",
-        f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900.jpg",
-        f"https://cdn.akamai.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
-        f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg",
-    ):
-        if _download_file(url, cached):
-            return str(cached)
-    return ""
-
-
-def _resolve_web_cover(title: str) -> str:
-    clean = _clean_game_title(title)
-    if not clean:
-        return ""
-    key = hashlib.sha1(clean.lower().encode("utf-8")).hexdigest()[:16]
-    cached = COVER_CACHE / f"web_{key}.jpg"
-    if cached.is_file() and cached.stat().st_size > 1024:
-        return str(cached)
-
-    # 1. Wikipedia video game cover lookup (fast, free, great for Nintendo/console/PC titles)
-    try:
-        q = urllib.parse.quote(f"{clean} video game")
-        api = f"https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch={q}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=600&pilicense=any&format=json"
-        req = urllib.request.Request(api, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=4.0) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        pages = list((data.get("query") or {}).get("pages", {}).values())
-        pages.sort(key=lambda p: p.get("index", 99))
-        for page in pages:
-            thumb = (page.get("thumbnail") or {}).get("source", "")
-            if thumb and _download_file(thumb, cached):
+    if local or _good(cached):
+        return local or str(cached)
+    for base in ("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps", "https://cdn.akamai.steamstatic.com/steam/apps"):
+        for name in ("library_600x900.jpg", "header.jpg"):
+            if _download_file(f"{base}/{appid}/{name}", cached):
                 return str(cached)
-    except Exception:
-        pass
+    header = sroot / "appcache" / "librarycache" / appid / "header.jpg" if sroot else None
+    return str(header) if header and _good(header) else ""
 
-    # 2. Fallback: Steam Store search API
-    try:
-        q = urllib.parse.quote(clean)
-        api = f"https://store.steampowered.com/api/storesearch/?term={q}&l=english&cc=US"
-        req = urllib.request.Request(api, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=4.0) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        items = data.get("items") or []
-        if items and items[0].get("id"):
-            aid = str(items[0]["id"])
-            for url in (
-                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{aid}/library_600x900.jpg",
-                items[0].get("tiny_image", ""),
-            ):
-                if url and _download_file(url, cached):
-                    return str(cached)
-    except Exception:
-        pass
 
+def _words(text: str) -> list[str]:
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return [w for w in re.findall(r"[a-z0-9]+", text) if w not in ("the", "of", "a", "an", "and", "edition", "version", "video", "game")]
+
+
+def same_game(wanted: str, found: str) -> bool:
+    """Every word of the name has to be there, and not many others: a search always finds something."""
+    want, have = _words(wanted), _words(found)
+    if not want or any(w not in have for w in want):
+        return False
+    return len(have) <= len(want) * 2 + 1 if len(want) > 1 else have == want
+
+
+def _from_libretro(game: dict, dest: Path) -> bool:
+    """Box art by the exact name of a ROM set's file, "Name (USA) (En,Fr)"."""
+    folder = LIBRETRO_SETS.get(str(game.get("platform")))
+    stem = re.sub(r"\.[^.]+$", "", os.path.basename(str(game.get("file") or "")))
+    if not folder or "(" not in stem:
+        return False
+    for name in dict.fromkeys((stem, re.sub(r"\s*\((Rev|v)[^)]*\)", "", stem))):
+        name = re.sub(r'[&*/:`<>?\\|"]', "_", name)
+        if _download_file(f"https://thumbnails.libretro.com/{urllib.parse.quote(folder)}/Named_Boxarts/{urllib.parse.quote(name)}.png", dest):
+            return True
+    return False
+
+
+def _from_steam_store(title: str, dest: Path) -> bool:
+    data = _get_json(f"https://store.steampowered.com/api/storesearch/?term={urllib.parse.quote(title)}&l=english&cc=US")
+    for item in data.get("items") or []:
+        if item.get("id") and same_game(title, str(item.get("name") or "")):
+            base = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{item['id']}"
+            return any(_download_file(f"{base}/{name}", dest) for name in ("library_600x900.jpg", "header.jpg"))
+    return False
+
+
+def _from_wikipedia(title: str, dest: Path) -> bool:
+    query = urllib.parse.quote(f"{title} video game")
+    data = _get_json("https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=5&prop=pageimages%7Cdescription"
+                     f"&piprop=thumbnail&pithumbsize=600&pilicense=any&format=json&gsrsearch={query}")
+    pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+    for page in pages:
+        name = re.sub(r"\s*\([^)]*\)$", "", str(page.get("title") or ""))
+        thumb = (page.get("thumbnail") or {}).get("source", "")
+        # "2019 video game": the page of an actor or a film has a picture too.
+        if thumb and re.search(r"\bgames?\b", str(page.get("description") or ""), re.I) and same_game(title, name):
+            return _download_file(thumb, dest)
+    return False
+
+
+def _web_cover(game: dict) -> str:
+    title = _clean_game_title(str(game.get("title") or ""))
+    key = hashlib.sha1(f"{game.get('platform') if game.get('source') == 'emu' else 'pc'}:{title.lower()}".encode()).hexdigest()[:16]
+    cached = COVER_CACHE / f"cover_{key}.jpg"
+    nothing = COVER_CACHE / f"cover_{key}.none"
+    if _good(cached):
+        return str(cached)
+    if nothing.is_file() and time.time() - nothing.stat().st_mtime < 14 * 86400:
+        return ""
+    if game.get("source") == "emu":
+        found = _from_libretro(game, cached) or _from_wikipedia(title, cached)
+    else:
+        found = _from_steam_store(title, cached) or _from_wikipedia(title, cached)
+    if found:
+        return str(cached)
+    COVER_CACHE.mkdir(parents=True, exist_ok=True)
+    nothing.touch()
     return ""
 
 
-def attach_covers(games: list[dict]) -> list[dict]:
-    sroot = steam_root()
-
-    def _one(g: dict) -> dict:
-        if g.get("cover") and os.path.isfile(str(g["cover"])):
-            return g
-        if g.get("source") == "steam" and g.get("appid"):
-            g["cover"] = _resolve_steam_cover(str(g["appid"]), sroot)
-        else:
-            g["cover"] = _resolve_web_cover(str(g.get("title", "")))
-        return g
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        list(pool.map(_one, games))
-    return games
+def resolve_cover(game: dict, sroot: Path | None) -> str | None:
+    """A path, "" when the game has no cover anywhere, None when that could not be found out."""
+    try:
+        if game.get("coverUrl"):
+            dest = _heroic_cover_file(game["coverUrl"], str(game.get("coverKey")))
+            if _download_file(game["coverUrl"], dest):
+                return str(dest)
+        if str(game.get("appid") or "").isdigit():
+            return _steam_cover(str(game["appid"]), sroot) or _web_cover(game)
+        return _web_cover(game)
+    except (Unreachable, OSError):
+        return None
 
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "discover"
     if cmd == "discover":
-        persona, steam_games = discover_steam_games()
+        persona, steam_games, steam_reach = discover_steam_games()
         has_heroic, heroic_games = discover_heroic_games()
-        has_lutris, lutris_games = discover_lutris_games()
+        has_lutris, lutris_games, lutris_read = discover_lutris_games()
         has_omikuji, omikuji_games = discover_omikuji_games()
-        roms = discover_roms()
-        deduped = deduplicate_and_merge_games(steam_games + heroic_games + lutris_games + omikuji_games + roms)
-        all_games = attach_covers(deduped)
+        roms, rom_reach = discover_roms()
+        lutris_games = without_uninstalled(lutris_games, {g["appid"] for g in steam_games if g.get("appid")}, steam_reach)
+        games = deduplicate_and_merge_games(steam_games + heroic_games + lutris_games + omikuji_games + roms)
         tools = {
             "steam": bool(
                 shutil.which("steam")
@@ -1025,8 +1364,16 @@ def main() -> int:
             "ok": True,
             "steamUser": persona,
             "tools": tools,
-            "games": all_games,
-        }))
+            "games": games,
+            # What was read in full: a game that is not in it any more is gone. One on a drive that is not
+            # connected, or of a launcher that could not be read, is not.
+            "reach": {"steam": steam_reach, "lutris": lutris_read, "emu": rom_reach},
+        }), flush=True)
+        wanting = [g for g in games if not g.get("cover")]
+        sroot = steam_root()
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            covers = dict(zip((g["id"] for g in wanting), pool.map(lambda g: resolve_cover(g, sroot), wanting)))
+        print(json.dumps({"ok": True, "covers": {k: v for k, v in covers.items() if v is not None}}), flush=True)
         return 0
 
     if cmd == "launch":

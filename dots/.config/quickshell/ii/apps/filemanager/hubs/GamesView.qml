@@ -38,6 +38,7 @@ Item {
     property string sourceFilter: "all"     // "all" | "steam" | "heroic" | "lutris" | "omikuji" | "exe" | "emu" | "fav"
     property string platformFilter: ""
     property string steamUser: ""
+    property var tools: ({})
     property bool scanning: false
     property string sheetKind: ""           // "" | "exe" | "emu"
 
@@ -52,7 +53,7 @@ Item {
     readonly property var games: root.store?.games ?? []
     readonly property var recentGames: {
         const list = (root.games ?? []).slice();
-        list.sort((a, b) => Number(b.last || 0) - Number(a.last || 0));
+        list.sort((a, b) => Number(b.last || 0) - Number(a.last || 0) || Number(b.added || 0) - Number(a.added || 0));
         return list;
     }
     readonly property var heroGame: recentGames.length > 0 ? recentGames[0] : null
@@ -76,8 +77,7 @@ Item {
     }
     readonly property var shownGames: {
         const out = [];
-        for (let i = 0; i < root.games.length; i++) {
-            const g = root.games[i];
+        for (const g of root.recentGames) {
             if (!g) continue;
             if (root.sourceFilter === "fav" && !g.fav) continue;
             if (root.sourceFilter !== "all" && root.sourceFilter !== "fav" && g.source !== root.sourceFilter) continue;
@@ -85,6 +85,24 @@ Item {
             out.push(g);
         }
         return out;
+    }
+
+    /// Under a game's name: when it was played, or what runs it, or what is wrong with it.
+    function stateText(g): string {
+        if (g?.missing)
+            return Translation.tr("Files not found");
+        if (Number(g?.last || 0) > 0)
+            return `${Translation.tr("played")} ${Fmt.fmtAgo(g.last)}`;
+        if (g?.source === "emu" && !g.runner)
+            return Translation.tr("No emulator installed");
+        return String(g?.runner || "");
+    }
+    function coverUrl(path: string): string {
+        return path ? "file://" + path.split("/").map(encodeURIComponent).join("/") : "";
+    }
+    /// Its size is not known for every launcher.
+    function amountText(g): string {
+        return Number(g?.playtime || 0) > 0 ? root.fmtPlaytime(g.playtime) : Number(g?.size || 0) > 0 ? Fmt.fmtSize(g.size, 0) : "";
     }
 
     function fmtPlaytime(mins: int): string {
@@ -100,6 +118,8 @@ Item {
         const g1 = [
             { icon: "sync", label: Translation.tr("Import from Steam & ROMs"), onClick: () => root.scanLibrary() }
         ];
+        if (root.store.hiddenGames.length > 0)
+            g1.push({ icon: "restore", label: Translation.tr("Bring back removed games"), onClick: () => { root.store.restoreGames(); root.scanLibrary(); } });
         const g2 = [
             {
                 icon: "terminal",
@@ -123,16 +143,17 @@ Item {
                     root.draftTitle = "";
                     root.draftPlatform = "Switch";
                     root.draftRunner = "citron";
-                    root.draftLaunch = "--fullscreen";
+                    root.draftLaunch = "";
                     root.draftHue = "amber";
                 }
             }
         ];
-        root.menuHost.openAtItem(anchorItem, [g1, g2], 260, "right");
+        root.menuHost.openAtItem(anchorItem, [g1, g2], { width: 260, align: "right" });
     }
 
     function commitAddGame(): void {
-        const p = root.draftPath.trim();
+        const typed = root.draftPath.trim().replace(/^(['"])(.*)\1$/, "$2");
+        const p = typed.startsWith("file://") ? decodeURIComponent(typed.slice(7)) : typed.replace(/^~(?=\/)/, Quickshell.env("HOME"));
         const t = root.draftTitle.trim() || (p ? p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "") : "");
         if (!t) {
             root.store.showToast(Translation.tr("Enter a game title or file path"), "info", "", null);
@@ -164,7 +185,6 @@ Item {
         if (discoverProc.running)
             return;
         root.scanning = true;
-        discoverProc._buf = "";
         discoverProc.command = ["python3", `${Directories.scriptPath}/filemanager/games_helper.py`, "discover"];
         discoverProc.running = true;
     }
@@ -178,19 +198,22 @@ Item {
 
     Process {
         id: discoverProc
-        property string _buf: ""
         stdout: SplitParser {
-            splitMarker: ""
-            onRead: chunk => { discoverProc._buf += chunk; }
+            onRead: line => root.take(line)
         }
-        onExited: {
-            root.scanning = false;
-            let parsed = null;
-            try { parsed = JSON.parse(discoverProc._buf); } catch (e) {}
-            discoverProc._buf = "";
-            if (parsed && parsed.ok) {
+        onExited: root.scanning = false
+    }
+    /// The library first, then the covers that were looked for elsewhere.
+    function take(line: string): void {
+        let parsed = null;
+        try { parsed = JSON.parse(line); } catch (e) {}
+        if (parsed?.ok) {
+            if (parsed.covers)
+                root.store.setGameCovers(parsed.covers);
+            if (parsed.games) {
                 root.steamUser = String(parsed.steamUser || "");
-                const added = root.store.mergeImportedGames(parsed.games || []);
+                root.tools = parsed.tools ?? {};
+                const added = root.store.mergeImportedGames(parsed.games, parsed.reach);
                 if (added > 0)
                     root.store.showToast(Translation.tr("Discovered %1 new %2").arg(added).arg(added === 1 ? Translation.tr("game") : Translation.tr("games")), "sports_esports", "", null);
             }
@@ -222,7 +245,6 @@ Item {
             const cleaned = String(game?.title || "G").replace(/[^A-Za-z0-9]/g, "");
             return cleaned.length > 0 ? cleaned[0].toUpperCase() : "G";
         }
-        readonly property bool hasPlaytime: Number(game?.playtime || 0) > 0
 
         ClippingRectangle {
             id: covBg
@@ -239,8 +261,12 @@ Item {
             Image {
                 id: rawCoverImg
                 anchors.fill: parent
-                visible: cov.coverPath.length > 0
-                source: cov.coverPath.length > 0 ? ("file://" + cov.coverPath) : ""
+                opacity: cov.hasCover ? 1 : 0
+                Behavior on opacity {
+                    enabled: !FileManagerStyle.reducedMotion
+                    NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                }
+                source: root.coverUrl(cov.coverPath)
                 fillMode: Image.PreserveAspectCrop
                 sourceSize.width: 320
                 sourceSize.height: 440
@@ -254,7 +280,7 @@ Item {
                 id: blurSourceImg
                 anchors.fill: parent
                 visible: false
-                source: cov.coverPath.length > 0 ? ("file://" + cov.coverPath) : ""
+                source: root.coverUrl(cov.coverPath)
                 fillMode: Image.PreserveAspectCrop
                 sourceSize.width: 96
                 sourceSize.height: 128
@@ -400,7 +426,8 @@ Item {
                         Layout.fillWidth: true
                         spacing: 0
                         StyledText {
-                            text: cov.hasPlaytime ? root.fmtPlaytime(cov.game.playtime) : Fmt.fmtSize(cov.game?.size || 0, 0)
+                            visible: text.length > 0
+                            text: root.amountText(cov.game)
                             font.family: FileManagerStyle.fontMain
                             font.pixelSize: 20
                             font.weight: Font.Bold
@@ -410,9 +437,7 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            text: cov.hasPlaytime
-                                ? `${Translation.tr("played")} ${Fmt.fmtAgo(cov.game?.last || 0)}`
-                                : String(cov.game?.runner || "")
+                            text: root.stateText(cov.game)
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             color: cov.fgText
@@ -619,8 +644,9 @@ Item {
                                         if (!g) return "";
                                         const pt = Number(g.playtime || 0) > 0
                                             ? `${root.fmtPlaytime(g.playtime)} ${Translation.tr("total")}`
-                                            : Fmt.fmtSize(g.size || 0, 0);
-                                        return `${g.genre || g.platform} · ${Translation.tr("last played")} ${Fmt.fmtAgo(g.last || 0)} · ${pt}`;
+                                            : root.amountText(g);
+                                        const when = Number(g.last || 0) > 0 && !g.missing ? `${Translation.tr("last played")} ${Fmt.fmtAgo(g.last)}` : root.stateText(g);
+                                        return [g.genre || g.platform, when, pt].filter((x, i, all) => x && all.indexOf(x) === i).join(" · ");
                                     }
                                     font.pixelSize: 13
                                     color: FileManagerStyle.colSubtext
@@ -683,7 +709,7 @@ Item {
                                     required property var modelData
                                     readonly property var h: FileManagerStyle.hueTokens(String(modelData.hue || "blue"))
                                     Layout.fillWidth: true
-                                    implicitHeight: 46
+                                    implicitHeight: 42
                                     buttonRadius: 16
                                     padding: 0
                                     colBackground: root.store?.gameSel === modelData.id ? FileManagerStyle.colSurfaceHigh : "transparent"
@@ -715,13 +741,11 @@ Item {
                                                 Layout.fillWidth: true
                                                 spacing: 0
                                                 StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: String(recBtn.modelData.title || ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface }
-                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${recBtn.modelData.platform} · ${Fmt.fmtAgo(recBtn.modelData.last || 0)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
+                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: [recBtn.modelData.platform, root.stateText(recBtn.modelData)].filter(Boolean).join(" · "); font.pixelSize: 11; color: FileManagerStyle.colSubtext }
                                             }
 
                                             StyledText {
-                                                text: Number(recBtn.modelData.playtime || 0) > 0
-                                                    ? root.fmtPlaytime(recBtn.modelData.playtime)
-                                                    : Fmt.fmtSize(recBtn.modelData.size || 0, 0)
+                                                text: root.amountText(recBtn.modelData)
                                                 font.pixelSize: 18
                                                 font.weight: Font.Bold
                                                 font.variableAxes: FileManagerStyle.axesDigits
@@ -878,30 +902,60 @@ Item {
                     }
                 }
 
-                // Cover Grid (3:4 aspect ratio cards)
-                GridLayout {
+                // Cover Grid (3:4 aspect ratio cards). Placed by index: a layout keeps the order its
+                // children were made in, and games come, go and change places.
+                Item {
+                    id: coverGrid
+                    readonly property int columns: Math.max(2, Math.floor(width / 184))
+                    readonly property real cellWidth: (width + 12) / columns
+                    readonly property real cardHeight: Math.round(Math.max(170, cellWidth - 12) * 1.28)
                     visible: root.shownGames.length > 0
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
                     Layout.rightMargin: 28
                     Layout.topMargin: 16
-                    columns: Math.max(2, Math.floor((gamesFlick.width - 56) / 184))
-                    columnSpacing: 12
-                    rowSpacing: 12
+                    implicitHeight: Math.ceil(root.shownGames.length / columns) * (cardHeight + 12) - 12
 
                     Repeater {
-                        model: root.shownGames
+                        model: ScriptModel { values: root.shownGames; objectProp: "id" }
                         delegate: GameCoverCard {
                             id: gTile
                             required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: Math.round(Math.max(170, ((gamesFlick.width - 56) / Math.max(2, Math.floor((gamesFlick.width - 56) / 184))) - 12) * 1.28)
+                            required property int index
+                            property bool placed: false
+                            x: index % coverGrid.columns * coverGrid.cellWidth
+                            y: Math.floor(index / coverGrid.columns) * (coverGrid.cardHeight + 12)
+                            width: coverGrid.cellWidth - 12
+                            height: coverGrid.cardHeight
+                            opacity: placed ? 1 : 0
+                            scale: placed ? 1 : 0.92
                             game: gTile.modelData
                             selected: root.store?.gameSel === gTile.modelData.id
                             onClicked: root.store.selectGame(root.store?.gameSel === gTile.modelData.id ? "" : String(gTile.modelData.id))
                             onPlayRequested: root.launchGame(gTile.modelData)
+                            Component.onCompleted: placed = true
+
+                            Behavior on opacity {
+                                enabled: !FileManagerStyle.reducedMotion
+                                NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !FileManagerStyle.reducedMotion
+                                animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            }
+                            Behavior on x {
+                                enabled: !FileManagerStyle.reducedMotion && gTile.placed && !gridResize.running
+                                animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            }
+                            Behavior on y {
+                                enabled: !FileManagerStyle.reducedMotion && gTile.placed && !gridResize.running
+                                animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            }
                         }
                     }
+                    // The cards follow the window as it is resized, and only glide when the games change.
+                    onWidthChanged: gridResize.restart()
+                    Timer { id: gridResize; interval: 200 }
                 }
             }
         }
