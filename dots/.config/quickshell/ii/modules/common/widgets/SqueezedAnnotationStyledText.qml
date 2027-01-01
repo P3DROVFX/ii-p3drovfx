@@ -24,24 +24,25 @@ Item {
     font.pixelSize: searching ? searchPixelSize : (renderPixelSize * scaleFactor)
 
     function updateText() {
+        if (!root.text || root.width <= 0 || root.height <= 0 || root.scaleFactor <= 0) {
+            root.visible = false;
+            return;
+        }
         // Do we rotate?
-
         root.rotate90 = false;
-        const textAspectRatio = textMetrics.width / textMetrics.height
-        const areaAspectRatio = root.width / root.height
+        const textAspectRatio = textMetrics.height > 0 ? (textMetrics.width / textMetrics.height) : 1;
+        const areaAspectRatio = root.width / root.height;
         if ((textAspectRatio > 1 && areaAspectRatio < 1) || (textAspectRatio < 1 && areaAspectRatio > 1)) {
             root.rotate90 = true;
         }
-        const targetWidth = (root.rotate90 ? root.height : root.width) / root.scaleFactor;
         const targetHeight = (root.rotate90 ? root.width : root.height) / root.scaleFactor;
 
         // Binary search to find the correct font size
-        var lower = 0
-        var upper = maxFontPixelSize
+        var lower = 4
+        var upper = Math.max(4, maxFontPixelSize)
         root.searching = true;
-        while (upper - lower > 0.00001) {
+        while (upper - lower > 0.25) {
             var mid = (lower + upper) / 2;
-            // print("bin searching", mid, "target", targetWidth, targetHeight, "actual", textWidget.contentWidth, textWidget.contentHeight);
             root.searchPixelSize = mid
             if (textWidget.contentHeight > targetHeight) {
                 upper = mid
@@ -49,7 +50,7 @@ Item {
                 lower = mid
             }
         }
-        root.renderPixelSize = lower
+        root.renderPixelSize = Math.max(4, lower)
         root.searching = false;
         root.visible = true
     }

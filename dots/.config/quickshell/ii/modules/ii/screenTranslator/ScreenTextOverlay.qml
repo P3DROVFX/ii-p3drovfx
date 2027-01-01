@@ -22,7 +22,7 @@ Item {
     required property string screenshotPath
 
     readonly property string wikiLink: "https://ii.clsty.link/en/ii-qs/02usage/#setting-it-up" // TODO: write a page for this
-    readonly property string textColorDetectionScriptPath: Quickshell.shellPath("scripts/images/text-color-venv.sh")
+    readonly property string textColorDetectionScriptPath: FileUtils.trimFileProtocol(Quickshell.shellPath("scripts/images/text-color-venv.sh"))
 
     property bool loading: true
     property var visionParagraphs: []
@@ -57,6 +57,8 @@ Item {
     function reattemptAsNeeded() {
         if (root.visionParagraphs.length === 0 && GoogleCloud.tokenReady && !GoogleCloud.tokenError) {
             root.error = false;
+            root.errorMessage = "";
+            root.loading = true;
             cloudVision.annotateImage(root.screenshotPath);
         }
     }
@@ -158,10 +160,13 @@ Item {
         }
         onFinished: {
             gcr.initializeWithData(outputData);
-            root.visionParagraphs = gcr.coherentParagraphs;
-            // print(gcr.coherentParagraphs)
-            root.translationKeys = gcr.coherentParagraphs.map(p => p.text);
-            // print("TRANSLATION KEYS:", JSON.stringify(root.translationKeys));
+            root.visionParagraphs = gcr.coherentParagraphs ?? [];
+            root.translationKeys = root.visionParagraphs.map(p => p.text);
+            if (root.translationKeys.length === 0) {
+                root.translation = ({});
+                root.loading = false;
+                return;
+            }
             cloudTrans.translateStrings(root.translationKeys, root.targetLanguage);
         }
     }
@@ -172,14 +177,13 @@ Item {
             root.handleError(msg);
         }
         onFinished: {
-            var values = outputData.translations.map(translation => translation.translatedText);
+            var values = (outputData?.translations ?? []).map(translation => translation?.translatedText ?? "");
             const keys = root.translationKeys;
             var newTranslation = {};
             for (var i = 0; i < keys.length; i++) {
-                newTranslation[keys[i]] = values[i];
+                newTranslation[keys[i]] = values[i] ?? keys[i];
             }
             root.translation = newTranslation;
-            // print("TRANSLATION:", JSON.stringify(root.translation));
             root.loading = false;
         }
     }
@@ -191,9 +195,10 @@ Item {
         id: screenshotImage
         z: 1
         asynchronous: false
+        cache: false
         width: root.windowWidth
         height: root.windowHeight
-        source: Qt.resolvedUrl(root.screenshotPath)
+        source: root.screenshotPath ? "file://" + FileUtils.trimFileProtocol(root.screenshotPath) : ""
         visible: false
     }
 
@@ -275,15 +280,21 @@ Item {
     component VisionBoundingBoxRect: Rectangle {
         required property var modelData
         property real scaleFactor: root.scaleFactor
-        property list<var> boundingVertices: modelData.boundingBox.vertices
-        property real unscaledX: boundingVertices[0].x
-        property real unscaledY: boundingVertices[0].y
-        property real unscaledWidth: boundingVertices[1].x - boundingVertices[0].x
-        property real unscaledHeight: boundingVertices[3].y - boundingVertices[0].y
+        property list<var> boundingVertices: modelData?.boundingBox?.vertices ?? []
+        readonly property real v0x: boundingVertices[0]?.x ?? 0
+        readonly property real v0y: boundingVertices[0]?.y ?? 0
+        readonly property real v1x: boundingVertices[1]?.x ?? v0x
+        readonly property real v1y: boundingVertices[1]?.y ?? v0y
+        readonly property real v3x: boundingVertices[3]?.x ?? v0x
+        readonly property real v3y: boundingVertices[3]?.y ?? v0y
+        property real unscaledX: v0x
+        property real unscaledY: v0y
+        property real dx: v1x - v0x
+        property real dy: v1y - v0y
+        property real unscaledWidth: Math.max(1, Math.hypot(dx, dy))
+        property real unscaledHeight: Math.max(1, Math.hypot(v3x - v0x, v3y - v0y))
         
         // Calculate rotation based on first two vertices (top-left to top-right)
-        property real dx: boundingVertices[1].x - boundingVertices[0].x
-        property real dy: boundingVertices[1].y - boundingVertices[0].y
         transformOrigin: Item.TopLeft
         rotation: {
             // Note rotation in qml is degrees clockwise
@@ -314,15 +325,27 @@ Item {
             active: ti.visible
             sourceComponent: MultiTurnProcess {
                 Component.onCompleted: {
-                    runSequence([ //
-                        [ //
-                            "bash", "-c", //
-                            `magick ${StringUtils.shellSingleQuoteEscape(root.screenshotPath)} +repage -crop ${StringUtils.shellSingleQuoteEscape(ti.unscaledWidth)}x${StringUtils.shellSingleQuoteEscape(ti.unscaledHeight)}+${StringUtils.shellSingleQuoteEscape(ti.unscaledX)}+${StringUtils.shellSingleQuoteEscape(ti.unscaledY)} png:- | ${root.textColorDetectionScriptPath}`
+                    const cropW = Math.max(1, Math.round(ti.unscaledWidth));
+                    const cropH = Math.max(1, Math.round(ti.unscaledHeight));
+                    const cropX = Math.max(0, Math.round(ti.unscaledX));
+                    const cropY = Math.max(0, Math.round(ti.unscaledY));
+                    const imgPath = StringUtils.shellSingleQuoteEscape(FileUtils.trimFileProtocol(root.screenshotPath));
+                    const scriptPath = StringUtils.shellSingleQuoteEscape(root.textColorDetectionScriptPath);
+                    runSequence([
+                        [
+                            "bash", "-c",
+                            `magick '${imgPath}' +repage -crop ${cropW}x${cropH}+${cropX}+${cropY} png:- | '${scriptPath}'`
                         ],
                         (out => {
-                            var colorData = JSON.parse(out);
-                            ti.color = ColorUtils.transparentize(colorData.background, 0.4);
-                            tiText.color = colorData.text;
+                            try {
+                                var colorData = JSON.parse(out);
+                                if (colorData?.background)
+                                    ti.color = ColorUtils.transparentize(colorData.background, 0.4);
+                                if (colorData?.text)
+                                    tiText.color = colorData.text;
+                            } catch (e) {
+                                // Keep fallback theme colors if color extraction fails.
+                            }
                         })
                     ]);
                 }

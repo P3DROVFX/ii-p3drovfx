@@ -15,13 +15,20 @@ GCloudApi {
     property string targetLang: ""
 
     function translateStrings(strings: list<string>, overrideLang) {
+        resetState();
         GoogleCloud.load();
         root.setupReady = false;
         root.pendingStrings = strings;
+        if (!strings || strings.length === 0) {
+            root.outputData = { translations: [] };
+            root.state = GCloudApi.State.Done;
+            root.finished();
+            return;
+        }
         if (overrideLang && overrideLang.length > 0) {
-            root.targetLang = overrideLang;
+            root.targetLang = String(overrideLang).replace(/_/g, "-");
         } else {
-            root.targetLang = Translation.languageCode;
+            root.targetLang = String(Translation.languageCode || "en").replace(/_/g, "-");
         }
         root.state = GCloudApi.State.Preparing;
         root.setupReady = true;
@@ -29,6 +36,11 @@ GCloudApi {
 
     onPreparationReadyChanged: {
         if (!preparationReady) return;
+        if (GoogleCloud.tokenError || GoogleCloud.keyError || !GoogleCloud.token || !GoogleCloud.projectId) {
+            root.state = GCloudApi.State.Error;
+            root.error(Translation.tr("Set your Google Cloud service account key"));
+            return;
+        }
         root.state = GCloudApi.State.Processing;
 
         const payload = {
@@ -37,18 +49,22 @@ GCloudApi {
             "mimeType": "text/plain"
         };
 
-        // print("PENDING STRINGS:", root.pendingStrings)
-
         var seq = [];
-        seq.push([ //
-            "bash", "-c", //
-            `curl -sL -X POST \
--H "Authorization: Bearer ${GoogleCloud.token}" \
--H "x-goog-user-project: ${GoogleCloud.projectId}" \
+        seq.push(() => {
+            multiproc.environment = ({
+                "GCLOUD_TRANSLATE_PAYLOAD": JSON.stringify(payload)
+            });
+            multiproc.command = [
+                "bash", "-c",
+                `printf '%s' "$GCLOUD_TRANSLATE_PAYLOAD" | curl -sL -X POST \
+-H "Authorization: Bearer ${StringUtils.shellSingleQuoteEscape(GoogleCloud.token)}" \
+-H "x-goog-user-project: ${StringUtils.shellSingleQuoteEscape(GoogleCloud.projectId)}" \
 -H "Content-Type: application/json" \
--d '${StringUtils.shellSingleQuoteEscape(JSON.stringify(payload))}' \
-"https://translation.googleapis.com/v3/projects/${GoogleCloud.projectId}:translateText"`
-        ]);
+--data-binary @- \
+"https://translation.googleapis.com/v3/projects/${StringUtils.shellSingleQuoteEscape(GoogleCloud.projectId)}:translateText"`
+            ];
+        });
+        seq.push([]);
 
         seq.push(((out) => {
             root.handleApiOutput(out);
