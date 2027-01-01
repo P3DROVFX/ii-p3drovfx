@@ -44,6 +44,13 @@ StyledFlickable {
         if (!isSink) return [];
         return root.multiOutputNode ? [root.multiOutputNode, ...Audio.outputDevices] : Audio.outputDevices;
     }
+    // Handed on once the change is over: when PipeWire goes, its nodes go one by one, and
+    // remaking the trackers in the middle of that crashes the shell.
+    property var settledTargets: []
+    function settleTargets() {
+        root.settledTargets = root.trackedTargets;
+    }
+    onTrackedTargetsChanged: Qt.callLater(root.settleTargets)
 
 
     // Where each app plays now, read off the links (a move shows up only once
@@ -52,7 +59,7 @@ StyledFlickable {
     property var streamTargets: ({})
     Instantiator {
         id: targetLinkTrackers
-        model: root.trackedTargets
+        model: root.settledTargets
         delegate: PwNodeLinkTracker {
             required property var modelData
             node: modelData
