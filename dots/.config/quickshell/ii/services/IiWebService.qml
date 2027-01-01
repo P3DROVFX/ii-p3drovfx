@@ -322,25 +322,36 @@ Singleton {
         }
     }
 
-    // The phone's pairing goes to Settings with the same snapshot.
+    // The phone's pairing and connection state go to Settings with the same snapshot.
     Connections {
         target: root.inShell ? IiLinkService : null
         function onRunningChanged() { root._scheduleStatusWrite(); }
+        function onConnectionsChanged() { root._scheduleStatusWrite(); }
+        function onPhoneStatusChanged() { root._scheduleStatusWrite(); }
         function onPairingChanged() { root._scheduleStatusWrite(); }
         function onPairingRequestedChanged() { root._scheduleStatusWrite(); }
         function onLastPairedChanged() { root._scheduleStatusWrite(); }
         function onLastErrorChanged() { root._scheduleStatusWrite(); }
     }
 
-    // If Settings opened earlier and this singleton was instantiated lazily, ask the shell
-    // once for a fresh snapshot so active pairing/requests are not ignored as stale.
+    // Ask the shell once for a fresh snapshot and reload statusFile right after it
+    // finishes (needed if webstatus.json did not exist yet when FileView mounted).
+    Process {
+        id: settingsSyncProc
+        command: ["qs", "-c", "ii", "ipc", "call", "iiLink", "webStatus"]
+        onExited: (code, status) => {
+            if (!root.inShell && code === 0)
+                statusFile.reload();
+        }
+    }
+
     Timer {
         id: settingsSyncNudgeTimer
         interval: 200
         running: !root.inShell && !root._freshSnapshotSeen
         onTriggered: {
-            if (!root.inShell && !root._freshSnapshotSeen)
-                root._callShell("webStatus");
+            if (!root.inShell && !root._freshSnapshotSeen && !settingsSyncProc.running)
+                settingsSyncProc.running = true;
         }
     }
 

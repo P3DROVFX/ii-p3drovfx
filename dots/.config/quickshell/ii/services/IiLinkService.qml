@@ -187,7 +187,7 @@ Singleton {
     property bool _autoInstalling: false
     /// The stamp's third field (see rust-helpers.sh): "built" here or "prebuilt".
     readonly property bool _builtHere: root._stamp.split(/\s+/)[2] === "built"
-    readonly property bool _helperNeedsInstall: (root.enabled || IiWebService.wanted) && root.wanted && root.probed
+    readonly property bool _helperNeedsInstall: root._inShell && (root.enabled || IiWebService.wanted) && root.wanted && root.probed
         && root._stampRead && !root._builtHere
         && root.helperBuild.prebuilt && (!root.binaryPresent || root.helperBuild.outdated)
     on_HelperNeedsInstallChanged: {
@@ -5700,22 +5700,19 @@ Singleton {
     }
 
     // ── Public API ──────────────────────────────────────────────────────
-    // Settings is its own process. The helper's port takes one owner, so when the shell runs
-    // it, Settings starts none: it shows what the shell writes and asks it to pair over IPC.
+    // Settings is its own process (II_SETTINGS_APP=1). Only the main shell owns
+    // the `ii_link` helper process and port 47210; Settings never spawns a
+    // second helper, mirrors status from the shell's snapshot, and forwards
+    // pairing/peer actions over IPC.
     readonly property bool _inShell: Quickshell.env("II_SETTINGS_APP") !== "1"
-    /// The shell answered (or never will): until then Settings does not know who runs it.
-    property bool _shellKnown: root._inShell
-    property bool _shellRuns: false
-    Timer {
-        interval: 2000
-        running: !root._shellKnown
-        onTriggered: root._shellKnown = true
-    }
 
     /// What Settings needs of the phone's side, written by the shell (IiWebService's snapshot).
     function settingsStatus(includeTransient): var {
         return {
             running: root.wanted && root.binaryPresent,
+            helperRunning: root.running,
+            connections: root.connections,
+            phoneStatus: root.phoneStatus,
             pairing: includeTransient ? root.pairing : null,
             pairingRequested: includeTransient ? root.pairingRequested : false,
             lastPaired: includeTransient ? root.lastPaired : null,
@@ -5724,21 +5721,27 @@ Singleton {
     }
 
     function applySettingsStatus(d, fresh): void {
-        if (root._inShell || !fresh || !d || typeof d !== "object")
+        if (root._inShell || !d || typeof d !== "object")
             return;
-        root._shellRuns = d.running === true;
-        root._shellKnown = true;
-        if (!root._shellRuns)
-            return;
-        root.pairing = d.pairing ?? null;
-        root.pairingRequested = d.pairingRequested === true;
-        root.lastPaired = d.lastPaired ?? null;
+        root.running = d.helperRunning !== undefined ? (d.helperRunning === true) : (d.running === true);
+        root.connections = (d.connections && typeof d.connections === "object" && !Array.isArray(d.connections))
+            ? d.connections : ({});
+        root.phoneStatus = (d.phoneStatus && typeof d.phoneStatus === "object") ? d.phoneStatus : null;
         root.lastError = String(d.lastError ?? "");
+        if (fresh) {
+            root.pairing = d.pairing ?? null;
+            root.pairingRequested = d.pairingRequested === true;
+            root.lastPaired = d.lastPaired ?? null;
+        } else {
+            root.pairing = null;
+            root.pairingRequested = false;
+            root.lastPaired = null;
+        }
     }
 
     function startPairing(): void {
         root.lastPaired = null;
-        if (root._shellRuns) {
+        if (!root._inShell) {
             IiWebService._callShell("pair");
             return;
         }
@@ -5749,7 +5752,7 @@ Singleton {
     }
 
     function cancelPairing(): void {
-        if (root._shellRuns) {
+        if (!root._inShell) {
             IiWebService._callShell("cancelPairing");
             return;
         }
@@ -5760,7 +5763,7 @@ Singleton {
     }
 
     function unpair(id): void {
-        if (root._shellRuns)
+        if (!root._inShell)
             IiWebService._callShell("unpair", [id]);
         else if (root.running)
             root.send({ op: "unpair", id: String(id) });
@@ -5769,6 +5772,10 @@ Singleton {
     }
 
     function disconnect(id): void {
+        if (!root._inShell) {
+            IiWebService._callShell("disconnect", [id]);
+            return;
+        }
         root.send({ op: "kick", dev: String(id) });
     }
 
@@ -6570,6 +6577,9 @@ Singleton {
         function unpair(id: string): void {
             root.unpair(id);
         }
+        function disconnect(id: string): void {
+            root.disconnect(id);
+        }
         function webPair(): void {
             IiWebService.startPairing();
         }
@@ -6908,7 +6918,7 @@ Singleton {
 
     Process {
         id: helper
-        running: root.wanted && root.probed && root.binaryPresent && !root._restarting && root._shellKnown && !root._shellRuns
+        running: root._inShell && root.wanted && root.probed && root.binaryPresent && !root._restarting
         stdinEnabled: true
         command: [root.binaryPath, "--state-dir", root.stateDir, "--port", String(root.port)]
 
