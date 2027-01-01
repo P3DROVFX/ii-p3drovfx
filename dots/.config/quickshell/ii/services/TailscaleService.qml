@@ -33,6 +33,7 @@ Singleton {
     property list<string> advertiseRoutes: Config.options?.tailscale?.advertiseRoutes ?? []
     property bool advertiseExitNode: Config.options?.tailscale?.advertiseExitNode ?? false
     property string permissionState: "unknown"
+    property bool diagnosticsEnabled: Config.options?.tailscale?.enableDiagnostics ?? true
     property string diagnosticsText: ""
     property var netcheckData: ({})
     property bool netcheckLoading: false
