@@ -1199,7 +1199,8 @@ Singleton {
         mountProc.running = true;
     }
 
-    function mountNetwork(uri: string, username: string, domain: string, password: string, anonymous: bool, cb): void {
+    /// `save` keeps the password in the system keyring, where GVFS looks for it the next time.
+    function mountNetwork(uri: string, username: string, domain: string, password: string, anonymous: bool, cb, save): void {
         if (!uri || root._netMountActive || netMountProc.running) {
             if (cb) cb({ ok: false, error: "Network mount already in progress" });
             return;
@@ -1212,6 +1213,7 @@ Singleton {
         if (domain && domain.length > 0) { cmd.push("--domain"); cmd.push(String(domain)); }
         if (password && password.length > 0) { cmd.push("--password"); cmd.push(String(password)); }
         if (anonymous) cmd.push("--anonymous");
+        if (save) cmd.push("--save-password");
         netMountProc.command = cmd;
         netMountProc.running = true;
     }
@@ -1525,29 +1527,14 @@ Singleton {
         }, true);
     }
 
-    function _pathToFileUri(p: string): string {
-        const parts = String(p ?? "").split("/");
-        for (let i = 0; i < parts.length; i++)
-            parts[i] = encodeURIComponent(parts[i]);
-        return "file://" + parts.join("/");
-    }
-
     // Sync Ctrl+C / Ctrl+X with Wayland clipboard (text/uri-list + gnome-copied-files)
     // so files copied here paste into Discord, Telegram, browsers, VS Code, Nautilus, etc.
+    /// Ctrl+C and Ctrl+X reach every other app: one owner that offers each type they look for
+    /// (wl-copy offers one only, and a second wl-copy takes the place of the first).
     function syncSystemClipboard(paths, mode: string): void {
-        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
-        if (list.length === 0)
-            return;
-        const uris = [];
-        for (let i = 0; i < list.length; i++)
-            uris.push(root._pathToFileUri(String(list[i])));
-        const uriPayload = uris.join("\r\n") + "\r\n";
-        const gnomePayload = (mode === "cut" ? "cut\n" : "copy\n") + uris.join("\n");
-        Quickshell.execDetached([
-            "sh", "-c",
-            "printf '%s' \"$1\" | wl-copy -t text/uri-list 2>/dev/null; printf '%s' \"$2\" | wl-copy -t x-special/gnome-copied-files 2>/dev/null || true",
-            "sh", uriPayload, gnomePayload
-        ]);
+        const list = Array.from(paths ?? []).filter(Boolean).map(String);
+        if (list.length > 0)
+            Quickshell.execDetached(["python3", `${Directories.scriptPath}/clipboard/copy_file_to_clipboard.py`, ...(mode === "cut" ? ["--cut"] : []), ...list]);
     }
 
     property var _clipReadCb: null

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put a file or folder on the Wayland clipboard the way a file manager's Copy does.
+"""Put files or folders on the Wayland clipboard the way a file manager's Copy or Cut does.
 
 `wl-copy --type text/uri-list` offers a single MIME type, and every target
 picks a different one when deciding that a paste is a *file* and not text:
@@ -14,7 +14,9 @@ the clipboard -- the same lifetime rule `wl-copy` follows. Without GTK, or
 without a display, the copy falls back to a plain
 `wl-copy --type text/uri-list`.
 
-Usage: copy_file_to_clipboard.py /absolute/path/to/file
+`--cut` marks them to be moved: the first line of GNOME's type, and KDE's own one (Dolphin).
+
+Usage: copy_file_to_clipboard.py [--cut] /absolute/path/to/file...
 """
 
 import os
@@ -26,11 +28,11 @@ def uri_for(path):
     return "file://" + quote(path)
 
 
-def copy_with_wl_clipboard(uri):
-    os.execvp("wl-copy", ["wl-copy", "--type", "text/uri-list", uri])
+def copy_with_wl_clipboard(uris):
+    os.execvp("wl-copy", ["wl-copy", "--type", "text/uri-list", "\r\n".join(uris)])
 
 
-def copy_with_gtk(path, uri):
+def copy_with_gtk(paths, uris, cut):
     import gi
 
     gi.require_version("Gdk", "4.0")
@@ -55,31 +57,37 @@ def copy_with_gtk(path, uri):
             loop.quit()
 
     clipboard.connect("changed", on_changed)
-    target = Gio.File.new_for_path(path)
+    targets = [Gio.File.new_for_path(path) for path in paths]
+    offers = [("x-special/gnome-copied-files", "\n".join(["cut" if cut else "copy", *uris]))]
+    if cut:
+        offers.append(("application/x-kde-cutselection", "1"))
     clipboard.set_content(Gdk.ContentProvider.new_union([
-        Gdk.ContentProvider.new_for_bytes("x-special/gnome-copied-files",
-                                          GLib.Bytes.new(f"copy\n{uri}".encode())),
-        Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list([target])),
+        *(Gdk.ContentProvider.new_for_bytes(mime, GLib.Bytes.new(text.encode())) for mime, text in offers),
+        Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list(targets)),
     ]))
     loop.run()
 
 
 def main():
-    if len(sys.argv) != 2:
-        print(f"usage: {sys.argv[0]} PATH", file=sys.stderr)
+    args = sys.argv[1:]
+    cut = args[:1] == ["--cut"]
+    given = args[1:] if cut else args
+    if not given:
+        print(f"usage: {sys.argv[0]} [--cut] PATH...", file=sys.stderr)
         return 2
 
-    path = os.path.abspath(sys.argv[1])
-    if not (os.path.isfile(path) or os.path.isdir(path)):
-        print(f"not a file or folder: {path}", file=sys.stderr)
+    paths = [os.path.abspath(path) for path in given]
+    paths = [path for path in paths if os.path.isfile(path) or os.path.isdir(path)]
+    if not paths:
+        print(f"not a file or folder: {given[0]}", file=sys.stderr)
         return 1
 
-    uri = uri_for(path)
+    uris = [uri_for(path) for path in paths]
     try:
-        copy_with_gtk(path, uri)
+        copy_with_gtk(paths, uris, cut)
     except Exception as error:
         print(f"gtk clipboard unavailable ({error}); falling back to wl-copy", file=sys.stderr)
-        copy_with_wl_clipboard(uri)
+        copy_with_wl_clipboard(uris)
     return 0
 
 

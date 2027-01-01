@@ -5,13 +5,15 @@ Exits immediately after completing (0 idle processes).
 Outputs single-line JSON: {"ok": bool, "mount": str, "uri": str, "error": str}
 """
 import argparse
+import errno
 import json
 import os
 import pty
 import select
+import socket
 import subprocess
 import time
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 
 SUPPORTED_SCHEMES = ("smb://", "sftp://", "ftp://", "ftps://", "ftpis://")
@@ -171,49 +173,259 @@ def find_gvfs_mount(uri: str) -> str:
     gvfs_dir = f"/run/user/{os.getuid()}/gvfs"
     if not os.path.isdir(gvfs_dir):
         return ""
-    scheme = uri.split("://", 1)[0].lower()
-    rest = uri.split("://", 1)[1] if "://" in uri else ""
-    authority = rest.split("/", 1)[0]
-    hostport = authority.split("@")[-1]
-    host = hostport.split(":")[0].lower()
-    port = hostport.split(":")[1] if ":" in hostport else ""
-    smb_share = ""
-    smb_subpath = ""
+    scheme, host, port, user, path = _split_uri(uri)
+    if not host:
+        return ""
+    smb_share = smb_subpath = ""
     if scheme == "smb":
         _h, raw_share, smb_subpath = _parse_smb_uri(uri)
         smb_share = raw_share.lower()
+    kinds = {"smb": ("smb-share",), "ftps": ("ftps", "ftpis"), "ftpis": ("ftpis", "ftps")}.get(scheme, (scheme,))
     fallback = ""
-    for name in os.listdir(gvfs_dir):
-        low = name.lower()
-        matched = False
-        if scheme == "smb" and low.startswith("smb-share:") and host:
-            meta = low.split(":", 1)[1]
-            tokens = dict(
-                item.split("=", 1) for item in meta.split(",") if "=" in item
-            )
-            srv = unquote(tokens.get("server", "")).lower()
-            shr = unquote(tokens.get("share", "")).lower()
-            if (srv == host or (not srv and host in low)) and (not smb_share or shr == smb_share):
-                matched = True
-        elif scheme == "sftp" and low.startswith("sftp:") and host and host in low:
-            matched = True
-        elif scheme in ("ftp", "ftps", "ftpis") and host and host in low:
-            if low.startswith(f"{scheme}:") or (scheme == "ftps" and low.startswith("ftpis:")):
-                matched = True
-        if matched:
-            candidate = os.path.join(gvfs_dir, name)
-            if scheme == "smb" and smb_subpath:
-                sub_candidate = os.path.join(candidate, smb_subpath)
-                if os.path.isdir(sub_candidate):
-                    candidate = sub_candidate
-            if port and f"port={port}" in low:
-                return candidate
-            if not fallback:
-                fallback = candidate
+    for name in sorted(os.listdir(gvfs_dir)):
+        kind, _sep, meta = name.partition(":")
+        if kind.lower() not in kinds:
+            continue
+        tokens = {k.lower(): unquote(v) for k, v in (i.split("=", 1) for i in meta.split(",") if "=" in i)}
+        # The whole name: 192.168.0.1 must not find the mount of 192.168.0.10.
+        if tokens.get("server" if scheme == "smb" else "host", "").strip("[]").lower() != host:
+            continue
+        if scheme == "smb" and smb_share and tokens.get("share", "").lower() != smb_share:
+            continue
+        if user and tokens.get("user", user).lower() != user.lower():
+            continue
+        has_port = tokens.get("port", "")
+        if has_port and has_port != (port or DEFAULT_PORTS.get(scheme, "")):
+            continue
+        candidate = os.path.join(gvfs_dir, name)
+        sub = smb_subpath if scheme == "smb" else path
+        if sub and os.path.isdir(os.path.join(candidate, sub)):
+            candidate = os.path.join(candidate, sub)
+        if (port or "") == has_port:
+            return candidate
+        fallback = fallback or candidate
     return fallback
 
 
-def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bool, timeout: float = 20.0):
+DEFAULT_PORTS = {"smb": "445", "sftp": "22", "ftp": "21", "ftps": "21", "ftpis": "990"}
+
+
+def _split_uri(uri: str) -> tuple[str, str, str, str, str]:
+    """(scheme, host, port, user, path) of a server address."""
+    parts = urlsplit(uri)
+    try:
+        port = str(parts.port or "")
+    except ValueError:
+        port = ""
+    user = unquote(parts.username or "")
+    return parts.scheme.lower(), (parts.hostname or "").lower(), port, user, unquote(parts.path).strip("/")
+
+
+def _unreachable(uri: str, wait: float = 4.0) -> str:
+    """Why the server does not answer, or "". GVFS alone waits up to minutes to say it."""
+    scheme, host, port, _user, _path = _split_uri(uri)
+    ports = [port] if port else ["445", "139"] if scheme == "smb" else [DEFAULT_PORTS[scheme]]
+    try:
+        found = socket.getaddrinfo(host, int(ports[0]), type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return ""  # an alias of ~/.ssh/config or a Windows name: only GVFS knows
+    addresses = list(dict.fromkeys(f[4][0] for f in found))[:4]
+    refused = False
+    socks = []
+    try:
+        for address in addresses:
+            for p in ports:
+                sock = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET)
+                sock.setblocking(False)
+                code = sock.connect_ex((address, int(p)))
+                if code in (0, errno.EINPROGRESS):
+                    socks.append(sock)
+                else:
+                    sock.close()
+        deadline = time.monotonic() + wait
+        while socks and time.monotonic() < deadline:
+            _r, ready, _x = select.select([], socks, [], max(0.0, deadline - time.monotonic()))
+            for sock in ready:
+                code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if code == 0:
+                    return ""
+                refused = refused or code == errno.ECONNREFUSED
+                socks.remove(sock)
+                sock.close()
+    finally:
+        for sock in socks:
+            sock.close()
+    if refused:
+        return f"{host} refused the connection: is the {scheme.upper()} service running on port {ports[0]}?"
+    return f"{host} does not answer. Check the address and that the server is on."
+
+
+def _mount_gio(target_uri: str, username: str, domain: str, password: str, anonymous: bool, timeout: float, save: bool = False) -> dict | None:
+    """Mounts through GIO itself: no terminal prompts to guess at. None without PyGObject.
+
+    GVFS looks in the keyring before it asks, so a saved password needs no question; `save`
+    keeps the one typed here there, for the next time.
+    """
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+    except (ImportError, ValueError):
+        return None
+    gfile = Gio.File.new_for_uri(target_uri)
+    op = Gio.MountOperation()
+    loop = GLib.MainLoop()
+    cancel = Gio.Cancellable()
+    state = {"asked": 0, "needs": False, "error": None, "timed_out": False}
+
+    def on_password(op, _message, default_user, default_domain, flags):
+        state["asked"] += 1
+        need = Gio.AskPasswordFlags
+        # Asked again: it was wrong. Nothing to answer with: the person has to type it.
+        if state["asked"] > 1 or (flags & need.NEED_PASSWORD and not password and not anonymous):
+            state["needs"] = True
+            op.reply(Gio.MountOperationResult.ABORTED)
+            return
+        if anonymous and flags & need.ANONYMOUS_SUPPORTED:
+            op.set_anonymous(True)
+        else:
+            if flags & need.NEED_USERNAME:
+                op.set_username(username or default_user or "")
+            if flags & need.NEED_DOMAIN:
+                op.set_domain(domain or default_domain or "")
+            op.set_password(password)
+            if save and password and flags & need.SAVING_SUPPORTED:
+                op.set_password_save(Gio.PasswordSave.PERMANENTLY)
+        op.reply(Gio.MountOperationResult.HANDLED)
+
+    def on_question(op, _message, _choices):
+        # A host key or a certificate seen for the first time. As before, it is taken.
+        op.set_choice(0)
+        op.reply(Gio.MountOperationResult.HANDLED)
+
+    def on_done(source, result):
+        try:
+            source.mount_enclosing_volume_finish(result)
+        except GLib.Error as exc:
+            if not exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.ALREADY_MOUNTED):
+                state["error"] = exc
+        loop.quit()
+
+    def on_timeout():
+        state["timed_out"] = True
+        cancel.cancel()
+        loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    op.connect("ask-password", on_password)
+    op.connect("ask-question", on_question)
+    GLib.timeout_add(int(timeout * 1000), on_timeout)
+    gfile.mount_enclosing_volume(Gio.MountMountFlags.NONE, op, cancel, on_done)
+    loop.run()
+    if state["timed_out"]:
+        return {"ok": False, "error": "Connection timed out"}
+    if state["needs"]:
+        wrong = state["asked"] > 1 and password
+        return {"ok": False, "needsPassword": True, "error": "Wrong user or password" if wrong else "This server asks for a password"}
+    if state["error"] is not None:
+        return {"ok": False, "error": state["error"].message}
+    return {"ok": True}
+
+
+def _mount_terminal(target_uri: str, username: str, domain: str, password: str, anonymous: bool, timeout: float) -> dict:
+    """The same through `gio mount`, answering its prompts, where PyGObject is not installed."""
+    args = ["gio", "mount"]
+    if anonymous:
+        args.append("-a")
+    args.append(target_uri)
+
+    master_fd, slave_fd = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            args,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            close_fds=True,
+        )
+    except FileNotFoundError:
+        os.close(master_fd)
+        os.close(slave_fd)
+        return {"ok": False, "error": "gio is not installed"}
+
+    os.close(slave_fd)
+    buf = ""
+    all_out = ""
+    deadline = time.monotonic() + timeout
+    sent_user = False
+    sent_domain = False
+    sent_pass = False
+    needs_pass = False
+
+    try:
+        while time.monotonic() < deadline:
+            r, _, _ = select.select([master_fd], [], [], 0.2)
+            if r:
+                try:
+                    chunk = os.read(master_fd, 4096).decode("utf-8", errors="replace")
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+                all_out += chunk
+                # Only a line that waits for an answer: "Password required for share…" comes before
+                # the question about the user, and was answered as if it were one.
+                low = buf.rsplit("\n", 1)[-1].lower()
+                if not low.rstrip().endswith((":", "]", "?", ")")):
+                    continue
+                if "user" in low and not sent_user:
+                    os.write(master_fd, ((username or "") + "\n").encode())
+                    sent_user = True
+                    buf = ""
+                elif "domain" in low and not sent_domain:
+                    os.write(master_fd, ((domain or "") + "\n").encode())
+                    sent_domain = True
+                    buf = ""
+                elif "password" in low or "passphrase" in low:
+                    if sent_pass or not password:
+                        needs_pass = True
+                        break
+                    os.write(master_fd, (password + "\n").encode())
+                    sent_pass = True
+                    buf = ""
+                elif "(yes/no" in low or "continue connecting" in low:
+                    os.write(master_fd, b"yes\n")
+                    buf = ""
+                elif "continue anyway" in low or "(y/n" in low or "[y/n]" in low:
+                    os.write(master_fd, b"y\n")
+                    buf = ""
+            if proc.poll() is not None:
+                break
+
+        if proc.poll() is None:
+            try:
+                proc.wait(timeout=0 if needs_pass else max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+                if not needs_pass:
+                    return {"ok": False, "error": "Connection timed out"}
+    finally:
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+
+    if needs_pass:
+        return {"ok": False, "needsPassword": True, "error": "Wrong user or password" if sent_pass else "This server asks for a password"}
+    if proc.returncode == 0:
+        return {"ok": True}
+    said = all_out.strip().splitlines()
+    return {"ok": False, "error": said[-1] if said else f"gio mount failed (code {proc.returncode})"}
+
+
+def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bool, timeout: float = 20.0, save: bool = False):
     low_uri = uri.lower()
     if not any(low_uri.startswith(s) for s in SUPPORTED_SCHEMES):
         return {"ok": False, "error": "Only smb://, sftp://, ftp://, and ftps:// URIs are supported"}
@@ -242,86 +454,26 @@ def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bo
     if existing:
         return {"ok": True, "mount": existing, "uri": uri, "alreadyMounted": True}
 
-    args = ["gio", "mount"]
-    if anonymous:
-        args.append("-a")
-    args.append(target_uri)
+    down = _unreachable(target_uri)
+    if down:
+        return {"ok": False, "error": down}
 
-    master_fd, slave_fd = pty.openpty()
-    try:
-        proc = subprocess.Popen(
-            args,
-            stdin=slave_fd,
-            stdout=slave_fd,
-            stderr=slave_fd,
-            close_fds=True,
-        )
-    except FileNotFoundError:
-        os.close(master_fd)
-        os.close(slave_fd)
-        return {"ok": False, "error": "gio is not installed"}
+    done = _mount_gio(target_uri, username, domain, password, anonymous, timeout, save)
+    if done is None:
+        done = _mount_terminal(target_uri, username, domain, password, anonymous, timeout)
 
-    os.close(slave_fd)
-    buf = ""
-    all_out = ""
-    deadline = time.monotonic() + timeout
-    sent_user = False
-    sent_domain = False
-    sent_pass = False
-
-    try:
-        while time.monotonic() < deadline:
-            r, _, _ = select.select([master_fd], [], [], 0.2)
-            if r:
-                try:
-                    chunk = os.read(master_fd, 4096).decode("utf-8", errors="replace")
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                buf += chunk
-                all_out += chunk
-                low = buf.lower()
-                if ("user [" in low or "username:" in low or "user:" in low) and not sent_user:
-                    os.write(master_fd, ((username or "") + "\n").encode())
-                    sent_user = True
-                    buf = ""
-                elif ("domain [" in low or "domain:" in low) and not sent_domain:
-                    os.write(master_fd, ((domain or "") + "\n").encode())
-                    sent_domain = True
-                    buf = ""
-                elif ("password" in low or "passphrase" in low) and not sent_pass:
-                    os.write(master_fd, ((password or "") + "\n").encode())
-                    sent_pass = True
-                    buf = ""
-                elif "(yes/no" in low or "continue connecting" in low:
-                    os.write(master_fd, b"yes\n")
-                    buf = ""
-                elif "continue anyway" in low or "(y/n" in low or "[y/n]" in low:
-                    os.write(master_fd, b"y\n")
-                    buf = ""
-            if proc.poll() is not None:
-                break
-
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=2)
-            return {"ok": False, "error": "Connection timed out"}
-    finally:
-        try:
-            os.close(master_fd)
-        except OSError:
-            pass
-
-    rc = proc.returncode
     mnt = find_gvfs_mount(target_uri) or (find_gvfs_mount(uri) if target_uri != uri else "")
     if mnt and low_uri.startswith("sftp://"):
         android_storage = os.path.join(mnt, "storage", "emulated", "0")
         if os.path.isdir(android_storage):
             mnt = android_storage
-    if rc == 0 or mnt:
+    if mnt:
         return {"ok": True, "mount": mnt, "uri": uri}
-    err = all_out.strip().splitlines()[-1] if all_out.strip() else f"gio mount failed (code {rc})"
+    if done["ok"]:
+        return {"ok": False, "error": "Connected, but the folder did not show up. Is gvfs-fuse installed?"}
+    if done.get("needsPassword"):
+        return done
+    err = done["error"]
     err_low = err.lower()
     if (
         "location is not mountable" in err_low
@@ -482,10 +634,11 @@ def main():
     p.add_argument("--domain", default="")
     p.add_argument("--password", default="")
     p.add_argument("--anonymous", action="store_true")
+    p.add_argument("--save-password", action="store_true")
     args = p.parse_args()
 
     if args.action == "mount":
-        res = mount_uri(args.uri.strip(), args.username, args.domain, args.password, args.anonymous)
+        res = mount_uri(args.uri.strip(), args.username, args.domain, args.password, args.anonymous, save=args.save_password)
     elif args.action == "unmount":
         res = unmount_uri(args.uri.strip())
     elif args.action == "list-rclone":
