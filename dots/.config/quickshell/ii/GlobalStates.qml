@@ -4751,6 +4751,8 @@ Singleton {
             root.openAppDrawerTool(monitorName, "fileBrowser", "");
             return;
         }
+        // The search that found these files would filter them again, prefix and all.
+        LauncherSearch.query = "";
         root.searchPendingPanel = "fileBrowser";
         root.searchPendingPanelQuery = "";
         root.searchPanelNavigationRequest++;
