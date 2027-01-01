@@ -474,6 +474,16 @@ def _build_ii_icon_pack_svg(recolor, palette, mono_svg_recolored: str, plate_d: 
     )
 
 
+def _sync_hicolor(tonal_svg: str):
+    """The icon of ii-filemanager.desktop under any theme that has none of its own, tinted like
+    those of the other shell apps."""
+    target = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons/hicolor/scalable/apps/ii-filemanager.svg"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp.svg")
+    tmp.write_text(tonal_svg, encoding="utf-8")
+    os.replace(tmp, target)
+
+
 def _sync_ii_icon_pack_theme(recolor, combined_svg: str):
     """When ii-icon-pack is the active icon theme, update DynamicTheme's ii-filemanager.svg
     with the pack's active plate shape and recolored monochrome glyph."""
@@ -501,7 +511,7 @@ def generate(use_default: bool, out_logo_svg: Path, out_logo_png: Path, out_bann
     palette = recolor.Palette(colors)
     plate_d = _detect_ii_plate_shape()
     fp_data = {
-        "v": 4,
+        "v": 5,
         "default": use_default,
         "keys": palette.fingerprint(),
         "plate": hashlib.sha1(plate_d.encode()).hexdigest()[:10],
@@ -535,6 +545,9 @@ def generate(use_default: bool, out_logo_svg: Path, out_logo_png: Path, out_bann
     tmp_svg = out_logo_svg.with_suffix(".tmp.svg")
     tmp_svg.write_text(recolored_svg, encoding="utf-8")
     os.replace(tmp_svg, out_logo_svg)
+
+    if out_logo_svg == OUT_LOGO_SVG:
+        _sync_hicolor(recolored_svg)
 
     out_logo_png.parent.mkdir(parents=True, exist_ok=True)
     tmp_png = out_logo_png.with_suffix(".tmp.png")

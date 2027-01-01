@@ -109,7 +109,11 @@ do_install_desktop() {
     mkdir -p "$HOME/.local/bin" "$DESKTOP_DIR" "$ICON_DIR"
     ln -sfn "$LAUNCH_SCRIPT" "$BIN_LINK"
 
-    if [[ -f "$ICON_SRC" ]]; then
+    # The one in the colours of the wallpaper once it was drawn; the bundled one until then.
+    local tinted="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated/apps/ii-texteditor.svg"
+    if [[ -f "$tinted" ]]; then
+        cp -f "$tinted" "$ICON_DST"
+    elif [[ -f "$ICON_SRC" ]]; then
         cp -f "$ICON_SRC" "$ICON_DST"
     fi
 

@@ -33,6 +33,7 @@ LAUNCH_SH = SCRIPT_DIR / "launch.sh"
 FM1_SCRIPT = SCRIPT_DIR / "filemanager1_dbus.py"
 PORTAL_SCRIPT = SCRIPT_DIR / "xdg_portal_filechooser.py"
 ICON_SRC = REPO_ROOT / "assets" / "icons" / "ii-filemanager.svg"
+ICON_TINTED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "quickshell/user/generated/apps/ii-filemanager.svg"
 
 HOME = Path(os.environ.get("HOME", str(Path.home()))).expanduser()
 XDG_CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", str(HOME / ".config"))).expanduser()
@@ -369,9 +370,11 @@ def install_desktop() -> dict[str, Any]:
         BIN_LINK.unlink()
     BIN_LINK.symlink_to(LAUNCH_SH)
 
-    if ICON_SRC.is_file():
+    # The one in the colours of the wallpaper once it was drawn; the bundled one until then.
+    icon = next((i for i in (ICON_TINTED, ICON_SRC) if i.is_file()), None)
+    if icon:
         ICON_DEST.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ICON_SRC, ICON_DEST)
+        shutil.copyfile(icon, ICON_DEST)
 
     DESKTOP_FILE.parent.mkdir(parents=True, exist_ok=True)
     desktop_content = f"""[Desktop Entry]

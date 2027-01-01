@@ -27,6 +27,68 @@ except Exception:
     HAS_GIO = False
 
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+# The shell's own apps that open files. They are offered whether their desktop entry is there or
+# not (it is only written when one is made a default app) and whether it is hidden or not.
+SHELL_APPS = {
+    "texteditor": {"name": "ii Text Editor", "description": "Markdown and plain text", "run": "texteditor/launch.sh",
+                   "mimes": ("text/", "application/json", "application/xml", "application/x-shellscript", "application/javascript", "application/toml", "application/yaml", "application/x-yaml")},
+    "gallery": {"name": "ii Gallery", "description": "Photos", "run": "gallery/open_in_gallery.sh", "mimes": ("image/",)},
+    "video": {"name": "ii Video", "description": "Video player", "run": "video/open_in_video.sh", "mimes": ("video/",)},
+    "music": {"name": "ii Music", "description": "Music player", "run": "ytmusic/open_in_music.sh", "mimes": ("audio/",)},
+}
+
+
+def _app_icon(key: str) -> str:
+    """The icon the user chose for a shell app, else the one of the shell."""
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "illogical-impulse/config.json"
+    try:
+        chosen = str((json.loads(conf.read_text(encoding="utf-8")).get("appIcons") or {}).get(key) or "").strip()
+    except (OSError, ValueError, AttributeError):
+        chosen = ""
+    drawn = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / f"quickshell/user/generated/apps/ii-{key}.svg"
+    return chosen or (str(drawn) if drawn.is_file() else f"ii-{key}")
+
+
+def _with_shell_apps(mime: str, rec: list[dict], other: list[dict], default_id: str) -> tuple[list[dict], list[dict]]:
+    """Puts the shell's apps in: first among the others, or among the recommended for what they open."""
+    fits, rest = [], []
+    for key, app in SHELL_APPS.items():
+        if not (SCRIPTS / app["run"]).is_file():
+            continue
+        aid = f"ii-{key}.desktop"
+        good = mime.startswith(app["mimes"])
+        item = {"id": aid, "name": app["name"], "description": app["description"], "icon": _app_icon(key),
+                "isDefault": aid == default_id, "recommended": good or aid == default_id}
+        (fits if item["recommended"] else rest).append(item)
+    ours = {f"ii-{key}.desktop" for key in SHELL_APPS}
+    rec = [a for a in rec if a["id"] not in ours]
+    other = [a for a in other if a["id"] not in ours]
+    first = [a for a in fits + rec if a["isDefault"]]
+    return first + [a for a in fits + rec if not a["isDefault"]], rest + other
+
+
+def _default_id(mime: str) -> str:
+    try:
+        return subprocess.run(["xdg-mime", "query", "default", mime], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _ensure_entry(key: str) -> None:
+    """A default app needs a desktop entry. The app's own installer writes a fuller one over it."""
+    entry = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / f"applications/ii-{key}.desktop"
+    if entry.is_file():
+        return
+    app = SHELL_APPS[key]
+    path = str(SCRIPTS / app["run"]).replace("%", "%%")
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(
+        f"[Desktop Entry]\nType=Application\nName={app['name']}\nComment={app['description']}\n"
+        f"Exec={path if ' ' not in path else chr(34) + path + chr(34)} {'%f' if key == 'gallery' else '%F'}\n"
+        f"Icon=ii-{key}\nTerminal=false\nNoDisplay=true\n", encoding="utf-8")
+
+
 def emit(obj: dict, rc: int = 0) -> int:
     sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
     return rc
@@ -275,6 +337,7 @@ def cmd_list(path: str) -> int:
         rec, other = _list_gio(path, mime)
     else:
         rec, other = _list_fallback(mime)
+    rec, other = _with_shell_apps(mime, rec, other, _default_id(mime))
     return emit({
         "ok": True,
         "path": path,
@@ -292,6 +355,11 @@ def cmd_launch(app_id: str, paths: list[str], set_default: bool, mime: str) -> i
     if not clean_paths:
         return emit({"ok": False, "error": "No files specified"}, 1)
 
+    shell_key = app_id.removeprefix("ii-").removesuffix(".desktop") if app_id.startswith("ii-") else ""
+    if shell_key not in SHELL_APPS:
+        shell_key = ""
+    if set_default and shell_key:
+        _ensure_entry(shell_key)
     if set_default:
         target_mime = mime or _detect_mime(clean_paths[0])[0]
         if target_mime:
@@ -309,6 +377,17 @@ def cmd_launch(app_id: str, paths: list[str], set_default: bool, mime: str) -> i
                     subprocess.run(["xdg-mime", "default", app_id, target_mime], capture_output=True, timeout=5)
                 except (OSError, subprocess.SubprocessError):
                     pass
+
+    if shell_key:
+        script = SCRIPTS / SHELL_APPS[shell_key]["run"]
+        # The gallery takes one file and shows the folder around it.
+        args = clean_paths[:1] if shell_key == "gallery" else clean_paths
+        try:
+            subprocess.Popen(["bash", str(script), *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return emit({"ok": True, "appId": app_id, "method": "shell"})
+        except OSError as exc:
+            return emit({"ok": False, "error": str(exc)}, 1)
 
     desktop_file = _find_desktop_file(app_id)
 
