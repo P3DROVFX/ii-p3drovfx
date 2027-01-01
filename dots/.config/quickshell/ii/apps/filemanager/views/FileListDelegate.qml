@@ -271,6 +271,11 @@ Item {
                     }
                 }
 
+                Item { // the field stops growing at 340: without this the other columns come closer
+                    visible: root.renaming
+                    Layout.fillWidth: true
+                }
+
                 Connections {
                     target: root
                     function onRenamingChanged() {
