@@ -2,3 +2,5 @@ module qs.modules.ii.phoneControls
 
 PhoneFloatingWindowControls 1.0 PhoneFloatingWindowControls.qml
 MirrorTouchAssist 1.0 MirrorTouchAssist.qml
+DragTarget 1.0 DragTarget.qml
+DragAssistCard 1.0 DragAssistCard.qml

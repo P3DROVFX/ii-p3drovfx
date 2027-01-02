@@ -101,6 +101,29 @@ Singleton {
     property bool dragAssistOpen: false
     /// True while a live mirror session is actively using direct touchscreen input.
     readonly property bool mirrorTouchActive: root.state === "live" && root.mode === "mirror" && root.inputMode === "touch"
+    // Hyprland keeps a touch drag's focus on the window it began in: the helper carries it
+    // with a pointer, once the overlay's left strip has heard that a drag is on.
+    readonly property string _dragWatchKey: root.mirrorTouchActive ? `${root.output}|${root.dragAssistOpen}` : ""
+    on_DragWatchKeyChanged: root._sendDragWatch()
+    /// A finger is carrying something across the mirrored screen.
+    property bool touchDragActive: false
+    onMirrorTouchActiveChanged: if (!root.mirrorTouchActive) root.touchDragActive = false
+    function _sendDragWatch(): void {
+        if (root.state !== "live")
+            return;
+        IiLinkService.send({ op: "screen", a: "dragWatch", output: root.mirrorTouchActive ? root.output : "", eager: root.dragAssistOpen });
+    }
+    /// The overlay's strip heard a drag.
+    function dragHeard(): void {
+        if (root.mirrorTouchActive)
+            IiLinkService.send({ op: "screen", a: "dragFollow" });
+    }
+    // The drop lands after the lift.
+    Timer {
+        id: dragEndTimer
+        interval: 400
+        onTriggered: root.dragAssistOpen = false
+    }
     /// Friendly name of the connected phone for mirror overlays.
     readonly property string deviceDisplayName: {
         const c = IiLinkService.connections[root.dev];
@@ -344,7 +367,7 @@ Singleton {
             if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked) {
                 const addr = root._normAddr(m.addr);
                 if (addr !== "")
-                    Hyprland.dispatch(`focuswindow address:${addr}`);
+                    root.focusWindow(addr);
             }
             return;
         case "inputMode":
@@ -414,18 +437,38 @@ Singleton {
         rightClickTimer.restart();
     }
 
+    /// The classic `focuswindow address:` is a syntax error where the config is Lua.
+    function focusWindow(address): void {
+        const addr = root._normAddr(address);
+        if (addr !== "")
+            Hyprland.dispatch(`hl.dsp.focus({ window = "address:${addr}" })`);
+    }
+
+    /// `dir`: "l", "r", "u" or "d".
+    function _moveInLayout(addr, dir): void {
+        const name = ({ l: "left", r: "right", u: "up", d: "down" })[dir];
+        if (!name)
+            return;
+        root.focusWindow(addr);
+        Hyprland.dispatch(`hl.dsp.window.move({ direction = "${name}", window = "address:${addr}" })`);
+    }
+
     function focusedMirrorWindow(): var {
         const info = root._monitorInfo(root.output);
         if (!info)
             return null;
         const monId = Number(info.id ?? -1);
+        // An open scratchpad covers the workspace: its windows are the ones in front, and
+        // "close" must not reach one hidden under it.
+        const specialId = Number(info.specialWorkspace?.id ?? 0);
         const activeWsId = Number(info.activeWorkspace?.id ?? -1);
+        const wsId = specialId !== 0 ? specialId : activeWsId;
         let best = null;
         let bestHistory = 999999;
         for (const c of (HyprlandData.windowList ?? [])) {
-            if (!c || Number(c.monitor ?? -2) !== monId)
+            if (!c || c.hidden || Number(c.monitor ?? -2) !== monId)
                 continue;
-            if (activeWsId > 0 && Number(c.workspace?.id ?? -2) !== activeWsId)
+            if ((specialId !== 0 || activeWsId > 0) && Number(c.workspace?.id ?? -2) !== wsId)
                 continue;
             const hist = Number(c.focusHistoryID ?? 999999);
             if (hist < bestHistory) {
@@ -434,6 +477,18 @@ Singleton {
             }
         }
         return best;
+    }
+
+    /// Floating keeps the tile's size, nearly the whole screen, with no corner left to resize
+    /// it by: it gets the size the floating windows of a mirror have.
+    function _setFloat(addr, on): void {
+        Hyprland.dispatch(`hl.dsp.window.float({ action = "${on ? "set" : "disable"}", window = "address:${addr}" })`);
+        const area = on ? root._usableArea(root._monitorInfo(root.output)) : null;
+        if (!area)
+            return;
+        const p = root._centeredPlacement(area, 0);
+        floatGeoTimer.queued = floatGeoTimer.queued.concat([{ addr: addr, x: p.x, y: p.y, w: p.w, h: p.h }]);
+        floatGeoTimer.restart();
     }
 
     /// Runs a window-management action on [opts.addr] or the focused window of the mirrored output.
@@ -456,7 +511,7 @@ Singleton {
             Hyprland.dispatch(`hl.dsp.window.close({ window = "address:${addr}" })`);
             break;
         case "toggleFloat":
-            Hyprland.dispatch(`hl.dsp.window.float({ action = "toggle", window = "address:${addr}" })`);
+            root._setFloat(addr, !target?.floating);
             break;
         case "fullscreen":
             Hyprland.dispatch(`hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle", window = "address:${addr}" })`);
@@ -473,8 +528,7 @@ Singleton {
         case "swap": {
             const dir = String(o.dir ?? "");
             if (dir === "l" || dir === "r" || dir === "u" || dir === "d") {
-                Hyprland.dispatch(`focuswindow address:${addr}`);
-                Hyprland.dispatch(`hl.dsp.window.move({ direction = "${dir}" })`);
+                root._moveInLayout(addr, dir);
             }
             break;
         }
@@ -511,7 +565,11 @@ Singleton {
         const target = String(to ?? "");
         if (target === "next" || target === "prev") {
             Hyprland.dispatch(`hl.dsp.focus({ monitor = ${JSON.stringify(root.output)} })`);
-            Hyprland.dispatch(`hl.dsp.focus({ workspace = '${target === "next" ? "m+1" : "m-1"}' })`);
+            const list = root.outputWorkspaces();
+            const at = list.findIndex(w => w.active);
+            const step = at < 0 ? null : list[at + (target === "next" ? 1 : -1)];
+            if (step)
+                Hyprland.dispatch(`hl.dsp.focus({ workspace = ${step.id} })`);
             return;
         }
         const n = Number(to);
@@ -758,7 +816,7 @@ Singleton {
                 Hyprland.dispatch(`hl.dsp.window.move({ x = ${it.x}, y = ${it.y}, window = "address:${it.addr}" })`);
             }
             if (refocus !== "")
-                Hyprland.dispatch(`focuswindow address:${refocus}`);
+                root.focusWindow(refocus);
             HyprlandData.updateWindowList();
         }
     }
@@ -897,8 +955,7 @@ Singleton {
                 if (dir !== "") {
                     root._dragTiledBaseDx = dx;
                     root._dragTiledBaseDy = dy;
-                    Hyprland.dispatch(`focuswindow address:${root._dragAddr}`);
-                    Hyprland.dispatch(`hl.dsp.window.move({ direction = "${dir}" })`);
+                    root._moveInLayout(root._dragAddr, dir);
                     HyprlandData.updateWindowList();
                 }
                 return;
@@ -920,19 +977,36 @@ Singleton {
         }
     }
 
-    function _toolsMsg(): var {
+    /// The workspaces of the mirrored screen, the empty ones too: the page Super+1..0 reaches,
+    /// and any other that exists there.
+    function outputWorkspaces(): var {
         const mon = Hyprland.monitors.values.find(m => m.name === root.output);
         const activeId = Number(mon?.activeWorkspace?.id ?? -1);
         const byId = HyprlandData.workspaceById ?? {};
-        const workspaces = (Hyprland.workspaces?.values ?? [])
-            .filter(w => w && Number(w.id) > 0 && !String(w.name ?? "").startsWith("special:") && (w.monitor?.name ?? "") === root.output)
-            .map(w => ({
+        const all = (Hyprland.workspaces?.values ?? [])
+            .filter(w => w && Number(w.id) > 0 && !String(w.name ?? "").startsWith("special:"));
+        const found = {};
+        for (const w of all.filter(w => (w.monitor?.name ?? "") === root.output))
+            found[w.id] = {
                 id: Number(w.id),
                 name: String(w.name ?? w.id),
                 active: activeId > 0 ? Number(w.id) === activeId : Boolean(w.active),
                 windows: Number(byId[w.id]?.windows ?? w.lastIpcObject?.windows ?? w.toplevels?.values?.length ?? 0)
-            }))
-            .sort((a, b) => a.id - b.id);
+            };
+        const size = HyprlandData.effectiveWorkspaceGroupSize();
+        const first = HyprlandData.workspaceMapActive
+            ? Number(Config.options.bar.workspaces.workspaceMap[HyprlandData.workspaceMapIndex(root.output)] ?? 0)
+            : Math.floor((Math.max(1, activeId) - 1) / size) * size;
+        for (let id = first + 1; id <= first + size; id++) {
+            // One that another screen shows is not this one's.
+            if (!found[id] && !all.some(w => Number(w.id) === id))
+                found[id] = { id: id, name: String(id), active: id === activeId, windows: 0 };
+        }
+        return Object.values(found).sort((a, b) => a.id - b.id);
+    }
+
+    function _toolsMsg(): var {
+        const workspaces = root.outputWorkspaces();
         const activeOverride = root._savedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily;
         const monId = Number(root._monitorInfo(root.output)?.id ?? -1);
         const windows = (HyprlandData.windowList ?? [])
@@ -1377,6 +1451,16 @@ Singleton {
     }
 
     function handleEvent(ev): void {
+        if (ev.ev === "screenDragStart") {
+            root.touchDragActive = root.mirrorTouchActive;
+            return;
+        }
+        if (ev.ev === "screenDragEnd") {
+            root.touchDragActive = false;
+            if (root.dragAssistOpen)
+                dragEndTimer.restart();
+            return;
+        }
         if (Number(ev.sid ?? -1) !== root.sid || root.state === "idle")
             return;
         switch (ev.ev) {
