@@ -14,7 +14,6 @@ Item {
     property int focused: -1
     /// Only the title and the buttons, for when the lists come first.
     property bool compact: false
-    readonly property int count: 3
 
     signal act(index: int)
 
@@ -96,25 +95,24 @@ Item {
             topPadding: Math.round(10 * HubTheme.u)
             spacing: Math.round(12 * HubTheme.u)
 
-            HubButton {
-                face: HubText.action(root.game).icon
-                label: HubText.action(root.game).text
-                filled: true
-                focused: root.focused === 0
-                // The main thing to do, also while the focus is on a cover.
-                selected: true
-                onActivated: root.act(0)
-            }
-            HubButton {
-                face: "favorite"
-                filled: root.game?.fav ?? false
-                focused: root.focused === 1
-                onActivated: root.act(1)
-            }
-            HubButton {
-                face: "more_horiz"
-                focused: root.focused === 2
-                onActivated: root.act(2)
+            Repeater {
+                model: HubState.actions(root.game)
+
+                HubButton {
+                    required property string modelData
+                    required property int index
+                    readonly property bool main: modelData === "play"
+                    face: main ? HubText.action(root.game).icon : ({
+                            favorite: "favorite",
+                            more: "more_horiz"
+                        })[modelData]
+                    label: main ? HubText.action(root.game).text : ""
+                    filled: main || modelData === "favorite" && (root.game?.fav ?? false)
+                    focused: root.focused === index
+                    // The main thing to do, also while the focus is on a cover.
+                    selected: main
+                    onActivated: root.act(index)
+                }
             }
         }
     }

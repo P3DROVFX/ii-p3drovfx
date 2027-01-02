@@ -12,7 +12,11 @@ Item {
     property var game: null
     /// From 0 to 1, how much the art gives way to what is over it.
     property real dim: 0
-    readonly property var art: root.game?.art ?? null
+    readonly property bool launcher: root.game?.source === "launcher"
+    /// Under a launcher the art of before stays, for when it goes.
+    property var art: null
+    onGameChanged: if (!root.launcher)
+        root.art = root.game?.art ?? null
     readonly property string wanted: root.art?.hero ?? root.art?.header ?? root.art?.cover ?? root.art?.snap ?? ""
     /// It is not a banner, and as large as the screen it would be seen that it is not. Read in
     /// the size of a stamp it is only its colours, which also weighs nothing.
@@ -21,7 +25,11 @@ Item {
     property Item latest: front
 
     onWantedChanged: wait.restart()
-    Component.onCompleted: root.turn()
+    Component.onCompleted: {
+        if (!root.launcher)
+            root.art = root.game?.art ?? null;
+        root.turn();
+    }
 
     function turn(): void {
         const source = root.wanted ? `file://${root.wanted}` : "";
@@ -89,6 +97,25 @@ Item {
         id: back
         onOpacityChanged: if (opacity === 1 && root.latest === back)
             front.source = ""
+    }
+
+    Loader {
+        id: banner
+        z: 1
+        anchors.fill: parent
+        active: opacity > 0
+        opacity: root.launcher ? 1 : 0
+        Behavior on opacity {
+            HubMove {
+                motion: Appearance.animation.elementMoveEnter
+            }
+        }
+        sourceComponent: LauncherArt {
+            property var last: root.game
+            wide: true
+            launcher: root.launcher ? root.game : last
+            onLauncherChanged: last = launcher
+        }
     }
 
     Rectangle {

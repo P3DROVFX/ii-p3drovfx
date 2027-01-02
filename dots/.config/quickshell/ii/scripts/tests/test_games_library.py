@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "games"))
 
-from ii_games import apps, art, emulators, heroic, launch, library, lutris, model, paths, roms, shops, steam, vdf, watch  # noqa: E402
+from ii_games import apps, art, emulators, heroic, launch, launchers, library, lutris, model, paths, roms, shops, steam, vdf, watch  # noqa: E402
 
 
 def write(path, text="", run=False):
@@ -569,6 +569,31 @@ class InstallTests(Home):
         for how, code in (({"kind": "heroic", "store": "gog", "app": "x", "via": "native"}, "noLauncher"), ({"kind": "emu"}, "unknown")):
             answer, ran = self.asked(model.game("x", "Away", "heroic", state="available", launch=how))
             self.assertEqual((answer["ok"], answer["code"], ran), (False, code, []))
+
+
+class LauncherCardTests(Home):
+    def test_the_ones_that_are_here_with_the_icon_of_the_menus(self):
+        ran = self.home / "ran"
+        for name in ("steam", "mgba"):
+            self.program(name, f'#!/bin/sh\nPATH=/usr/bin:/bin\necho "{name} $*" >> "{ran}"\n')
+        self.flatpak("net.lutris.Lutris")
+        write(self.home / ".local/share/applications/Steam Client.desktop", "[Desktop Entry]\nName=Steam\nExec=env X=1 steam %U\nIcon=steam-hd\nCategories=Game;\n")
+        write(self.home / "ROMs/gba/Lebre.gba", "x")
+        library.scan()
+        rows = {r["id"]: r for r in json.loads(library.index_file().read_text())["launchers"]}
+        self.assertEqual(list(rows), ["launcher:steam", "launcher:lutris", "launcher:mgba"])
+        self.assertEqual([r["icon"] for r in rows.values()], ["steam-hd", "net.lutris.Lutris", "mgba-qt"])
+        self.assertEqual(rows["launcher:mgba"]["count"], 1)
+        self.assertEqual(launchers.command("lutris")[1:], ["run", "net.lutris.Lutris"])
+        self.assertTrue(launchers.open_it("steam")["ok"] and launchers.open_it("mgba")["ok"])
+        limit = time.monotonic() + 5
+        while time.monotonic() < limit and (not ran.exists() or ran.read_text().count("\n") < 2):
+            time.sleep(0.05)
+        self.assertEqual(sorted(ran.read_text().split("\n"))[1:], ["mgba ", "steam steam://open/main"])
+
+    def test_one_that_is_not_here(self):
+        self.assertEqual(launchers.open_it("heroic")["code"], "noLauncher")
+        self.assertEqual(launchers.open_it("rm")["code"], "notFound")
 
 
 class FormatTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import emulators, heroic, lutris, model, paths, roms, shops, steam
+from . import emulators, heroic, launchers, lutris, model, paths, roms, shops, steam
 
 VERSION = 1
 # What a list needs to draw a game. The rest of it is asked for when a game is opened.
@@ -146,7 +146,7 @@ def scan() -> dict:
     games = model.merge([g for out in read.values() for g in out["games"]] + _remembered(before, read))
     sources = {name: {"found": out["found"], "games": len(out["games"]), "away": out["away"], "errors": out.get("errors", []), "ms": ms} for name, out, ms in results}
     library = {"version": VERSION, "scannedAt": int(time.time() * 1000), "user": read.get("steam", {}).get("user", ""), "sources": sources,
-               "games": {g["id"]: g for g in games}}
+               "launchers": launchers.scan(games), "games": {g["id"]: g for g in games}}
     paths.write_json(library_file(), library)
     if not store_file().exists():
         write_store(store)
@@ -196,7 +196,7 @@ def write_index(library: dict, store: dict) -> None:
     rows.sort(key=lambda r: (-r.get("last", 0), r["title"].casefold()))
     paths.write_json(index_file(), {"version": VERSION, "scannedAt": library["scannedAt"], "user": library["user"],
                                     "sources": {k: {"found": v["found"], "games": v["games"], "away": len(v["away"]), "errors": len(v["errors"])} for k, v in library["sources"].items()},
-                                    "games": rows})
+                                    "launchers": library.get("launchers", []), "games": rows})
 
 
 def refresh_index() -> None:

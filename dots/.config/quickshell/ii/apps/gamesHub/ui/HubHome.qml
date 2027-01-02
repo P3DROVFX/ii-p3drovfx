@@ -50,12 +50,17 @@ Item {
 
     function heroAct(index: int): void {
         HubState.summary = null;
-        if (index === 0)
+        switch (HubState.actions(root.game)[index]) {
+        case "play":
             HubState.play(root.game);
-        else if (index === 1)
+            break;
+        case "favorite":
             HubState.toggleFavorite(root.game);
-        else
+            break;
+        case "more":
             HubState.openSheet("game", root.game.id);
+            break;
+        }
     }
 
     function act(name: string): bool {
@@ -90,7 +95,7 @@ Item {
         case "right": {
             const step = name === "left" ? -1 : 1;
             if (!inRows)
-                HubState.action = Math.max(0, Math.min(HubState.action + step, 2));
+                HubState.action = Math.max(0, Math.min(HubState.action + step, HubState.actions(root.game).length - 1));
             else if (root.lists[root.row].games[root.column + step])
                 root.choose(root.row, root.column + step);
             // Also after the wheel took the page somewhere else.
@@ -112,7 +117,8 @@ Item {
                 root.heroAct(HubState.action);
             return true;
         case "menu":
-            HubState.openSheet("game", root.game.id);
+            if (root.game.state !== "launcher")
+                HubState.openSheet("game", root.game.id);
             return true;
         case "back":
             if (inRows && root.row === 0)
@@ -225,7 +231,7 @@ Item {
                     }
                     onMenu: index => {
                         root.choose(slot.index, index);
-                        HubState.openSheet("game", root.game.id);
+                        root.act("menu");
                     }
                 }
             }

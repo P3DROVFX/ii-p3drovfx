@@ -101,11 +101,16 @@ Singleton {
     }
 
     function toggleFavorite(game: var): void {
-        if (!game)
+        if (!game || game.state === "launcher")
             return;
         HubSound.play("favorite");
         GameLibrary.setFavorite(game.id, !game.fav);
         root.say(HubText.fill(game.fav ? "%1 is not a favorite any more" : "%1 is a favorite now", game.title));
+    }
+
+    /// What the buttons of the chosen game do, in order.
+    function actions(game: var): var {
+        return game?.state === "launcher" ? ["play"] : ["play", "favorite", "more"];
     }
 
     /// Opens a game, or whatever can be done about one that does not open.
@@ -113,6 +118,12 @@ Singleton {
         root.summary = null;
         root.failure = null;
         root.sheet = "";
+        if (game.state === "launcher") {
+            HubSound.play("launch");
+            root.say(HubText.fill("Opening %1", game.title));
+            GameLibrary.openLauncher(game.id.replace("launcher:", ""));
+            return;
+        }
         // A second game over the first would be two games fighting for the same memory.
         const open = GameSession.current;
         if (open && open.id !== game.id) {

@@ -18,6 +18,8 @@ Singleton {
     /// progress, needsUpdate, fav, hidden, icon, art: { cover, hero, logo, header, snap } }, the last played first.
     /// A field that is empty is not in the row.
     property var games: []
+    /// The same, for the launchers and the emulators themselves: { id, title, icon, platform, count }.
+    property var launchers: []
     property var sources: ({})
     property string user: ""
     /// The library was read at least once, now or another day.
@@ -46,7 +48,7 @@ Singleton {
     }
 
     function find(id: string): var {
-        return root.games.find(g => g.id === id) ?? null;
+        return root.games.find(g => g.id === id) ?? root.launchers.find(l => l.id === id) ?? null;
     }
 
     function search(text: string): var {
@@ -69,6 +71,8 @@ Singleton {
         switch (name) {
         case "all":
             return root.shown;
+        case "launchers":
+            return root.launchers;
         case "hidden":
             return root.games.filter(g => g.hidden);
         case "continue":
@@ -88,6 +92,11 @@ Singleton {
         default:
             return here.filter(g => g.source === name);
         }
+    }
+
+    /// Opens a launcher by itself. `page` is "downloads" or nothing.
+    function openLauncher(key: string, page = ""): void {
+        Quickshell.execDetached(["python3", GamesConfig.script, "open", key].concat(page ? [page] : []));
     }
 
     function open(id: string): void {
@@ -138,6 +147,7 @@ Singleton {
                 const read = JSON.parse(index.text());
                 root.sources = read.sources;
                 root.user = read.user;
+                root.launchers = read.launchers ?? [];
                 root.games = read.games;
                 root.ready = true;
             } catch (e) {

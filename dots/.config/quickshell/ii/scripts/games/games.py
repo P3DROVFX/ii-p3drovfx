@@ -6,6 +6,7 @@
     show ID                 all that is known of one game
     launch ID               opens a game and follows it until it ends
     install ID              opens the launcher that installs a game of the account
+    open LAUNCHER [PAGE]    opens a launcher or an emulator by itself: steam, heroic, retroarch…
     explain ID              what launch would run, without running it
     status                  the games that are open, and the last one that closed
     stop|kill|pause|resume [ID]
@@ -24,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ii_games import art, emulators, launch, library, paths  # noqa: E402
+from ii_games import art, emulators, launch, launchers, library, paths  # noqa: E402
 
 KEYS = {"fav": bool, "hidden": bool, "title": str, "options": str, "emulator": str, "gamemode": bool, "mangohud": bool}
 
@@ -78,6 +79,9 @@ def main(argv: list[str]) -> int:
         commands.add_parser(name)
     for name in ("show", "launch", "install", "explain", "remove"):
         commands.add_parser(name).add_argument("id")
+    one = commands.add_parser("open")
+    one.add_argument("id")
+    one.add_argument("page", nargs="?", default="", choices=("", "downloads"))
     for name in ("stop", "kill", "pause", "resume"):
         commands.add_parser(name).add_argument("id", nargs="?", default="")
     one = commands.add_parser("set")
@@ -106,6 +110,8 @@ def main(argv: list[str]) -> int:
         out = launch.launch(args.id)
     elif args.command == "install":
         out = launch.install(args.id)
+    elif args.command == "open":
+        out = launchers.open_it(args.id.removeprefix("launcher:"), args.page)
     elif args.command == "explain":
         out = launch.explain(args.id)
     elif args.command == "status":

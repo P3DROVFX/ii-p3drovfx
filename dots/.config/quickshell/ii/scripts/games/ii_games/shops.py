@@ -105,7 +105,7 @@ ITCH = "io.itch.itch"
 
 def scan_itch() -> dict:
     games, errors = [], []
-    program = apps.find(["itch"], [ITCH]) or _itch_own()
+    program = apps.find(["itch"], [ITCH]) or itch_own()
     found = bool(program)
     for root in (paths.config_home() / "itch", paths.flatpak_app(ITCH) / "config/itch"):
         db = root / "db/butler.db"
@@ -137,14 +137,14 @@ def scan_itch() -> dict:
     return {"found": found, "games": games, "away": [], "errors": errors}
 
 
-def _itch_own() -> apps.Program | None:
+def itch_own() -> apps.Program | None:
     """itch's installer puts it in the home, and tells no PATH about it."""
     path = paths.home() / ".itch/itch"
     return apps.Program([str(path)]) if os.access(path, os.X_OK) else None
 
 
 def itch_command(cave: str) -> list[str]:
-    program = apps.find(["itch"], [ITCH]) or _itch_own()
+    program = apps.find(["itch"], [ITCH]) or itch_own()
     url = f"itch://caves/{cave}/launch"
     if program:
         return program.command([url])

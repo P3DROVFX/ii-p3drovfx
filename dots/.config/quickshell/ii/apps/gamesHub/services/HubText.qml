@@ -38,6 +38,8 @@ Singleton {
             return "";
         if (game.source === "emu")
             return game.platform;
+        if (game.source === "launcher")
+            return root.tr(game.platform || "Launcher");
         return root.sources[game.source] ?? root.tr(game.source === "custom" ? "Added by you" : "On this computer");
     }
 
@@ -49,6 +51,8 @@ Singleton {
             return { icon: "play_arrow", text: root.tr("Play") };
         case "available":
             return { icon: "download", text: root.tr("Install") };
+        case "launcher":
+            return { icon: "open_in_new", text: root.tr("Open") };
         case "downloading":
             return { icon: "downloading", text: root.tr("Downloading") };
         default:
@@ -78,6 +82,8 @@ Singleton {
             return root.tr("Favorites");
         case "new":
             return root.tr("New");
+        case "launchers":
+            return root.tr("Launchers");
         case "stores":
             return root.tr("Other games");
         case "emulators":
@@ -124,6 +130,8 @@ Singleton {
     /// What is under the title: the time played and when, or why it cannot be opened.
     function line(game: var): string {
         const parts = [];
+        if (game.state === "launcher")
+            return game.count > 0 ? root.fill(game.count === 1 ? "%1 game here" : "%1 games here", game.count) : root.tr("No games of it here");
         if (game.state === "available")
             parts.push(root.tr("Not installed"));
         else if (game.state === "offline")

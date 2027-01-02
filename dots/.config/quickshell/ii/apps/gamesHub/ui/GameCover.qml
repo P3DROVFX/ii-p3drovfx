@@ -14,9 +14,11 @@ Item {
     property bool focused: false
     /// The one its list remembers, while the focus is somewhere else.
     property bool current: false
-    property real coverWidth: 134
+    readonly property bool launcher: root.game.source === "launcher"
+    /// A launcher is a banner, and a game its cover.
+    property real coverWidth: root.launcher ? 300 : 134
     property real coverHeight: 190
-    readonly property bool playable: root.game.state === "installed" || root.game.state === "updating"
+    readonly property bool playable: ["installed", "updating"].includes(root.game.state)
 
     readonly property string iconPath: root.game.art?.cover || !root.game.icon ? "" : root.game.icon.startsWith("/") ? `file://${root.game.icon}` : Quickshell.iconPath(root.game.icon, true)
 
@@ -75,9 +77,30 @@ Item {
         radius: Math.round(20 * HubTheme.u)
         color: HubTheme.m3surfaceContainerHigh
 
+        Loader {
+            anchors.fill: parent
+            active: root.launcher
+            sourceComponent: LauncherArt {
+                launcher: root.game
+
+                HubLabel {
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        bottom: parent.bottom
+                        margins: Math.round(14 * HubTheme.u)
+                    }
+                    text: root.game.title
+                    color: "white"
+                    font.pixelSize: Math.round(20 * HubTheme.u)
+                    weight: Font.Bold
+                }
+            }
+        }
+
         // Under the picture, for the ones that have none and while it is read.
         Column {
-            visible: image.status !== Image.Ready
+            visible: !root.launcher && image.status !== Image.Ready
             anchors.centerIn: parent
             width: parent.width - Math.round(24 * HubTheme.u)
             spacing: Math.round(8 * HubTheme.u)
@@ -123,7 +146,7 @@ Item {
             }
         }
         Rectangle {
-            visible: root.game.state !== "installed"
+            visible: !root.launcher && root.game.state !== "installed"
             anchors {
                 left: parent.left
                 bottom: parent.bottom
