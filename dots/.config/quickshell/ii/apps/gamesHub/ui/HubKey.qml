@@ -1,10 +1,11 @@
 import QtQuick
+import qs.modules.common.widgets
 import qs.services
 
 /**
  * The button or the key that does something, drawn as it is on the controller or the keyboard in use.
  */
-Rectangle {
+Item {
     id: root
 
     /// A name of Hub.command(), or "move".
@@ -42,24 +43,43 @@ Rectangle {
     }
 
     implicitHeight: Math.round(30 * HubTheme.u)
-    implicitWidth: Math.max(implicitHeight, label.visible ? label.implicitWidth + Math.round(16 * HubTheme.u) : 0)
-    radius: root.pad ? height / 2 : Math.round(8 * HubTheme.u)
-    color: HubTheme.alpha(root.content, 0.14)
+    implicitWidth: cap.visible ? cap.implicitWidth : Math.max(implicitHeight, label.visible ? label.implicitWidth + Math.round(16 * HubTheme.u) : 0)
 
-    HubLabel {
-        id: label
-        visible: root.face.text !== undefined
+    // The shell's key, as in its list of shortcuts.
+    KeyboardKey {
+        id: cap
+        visible: !root.pad
         anchors.centerIn: parent
-        text: root.face.text ?? ""
-        color: root.content
-        font.pixelSize: Math.round(15 * HubTheme.u)
-        font.weight: Font.Bold
+        key: root.face.text ?? ""
+        pixelSize: Math.round(15 * HubTheme.u)
+        horizontalPadding: Math.round(8 * HubTheme.u)
+        verticalPadding: Math.round(3 * HubTheme.u)
+        borderRadius: Math.round(7 * HubTheme.u)
+        borderColor: HubTheme.m3outline
+        keyColor: HubTheme.m3surfaceContainerHigh
+        textColor: root.content
     }
-    HubIcon {
-        visible: root.face.icon !== undefined
-        anchors.centerIn: parent
-        text: root.face.icon ?? ""
-        color: root.content
-        size: 19
+    Rectangle {
+        visible: root.pad
+        anchors.fill: parent
+        radius: height / 2
+        color: HubTheme.alpha(root.content, 0.14)
+
+        HubLabel {
+            id: label
+            visible: root.face.text !== undefined
+            anchors.centerIn: parent
+            text: root.face.text ?? ""
+            color: root.content
+            font.pixelSize: Math.round(15 * HubTheme.u)
+            weight: Font.Bold
+        }
+        HubIcon {
+            visible: root.face.icon !== undefined
+            anchors.centerIn: parent
+            text: root.face.icon ?? ""
+            color: root.content
+            size: 19
+        }
     }
 }

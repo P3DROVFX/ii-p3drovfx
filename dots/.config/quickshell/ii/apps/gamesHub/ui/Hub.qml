@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.modules.common
 import qs.services
 
 /**
@@ -19,6 +20,7 @@ FocusScope {
     readonly property bool atHome: HubState.page === "home"
 
     focus: true
+    property var behind: null
 
     /// Where the focus is, for the hints.
     readonly property string place: {
@@ -28,6 +30,8 @@ FocusScope {
             return "status";
         if (HubState.sheet !== "" || !page.item)
             return "";
+        if (HubState.page === "programs" && !HubState.searching && HubState.zone !== "nav")
+            return "programs";
         if (HubState.searching)
             return HubState.device === "pad" ? "letters" : "typing";
         return HubState.zone === "nav" || HubState.zone === "filters" ? HubState.zone : root.atHome ? "home" : "grid";
@@ -45,12 +49,15 @@ FocusScope {
         } else if (status.item) {
             if (!status.item.act(name))
                 root.toBar();
-        } else if (sheet.item) {
+        } else if (HubState.sheet !== "" && sheet.item) {
             sheet.item.act(name);
         } else if (name === "tabNext" || name === "tabPrevious") {
-            HubState.go(root.atHome ? "library" : "home", root.atHome ? "grid" : "rows");
+            HubState.turnPage(name === "tabNext" ? 1 : -1);
         } else if (name === "search" && !HubState.searching) {
             HubState.search();
+        } else if (HubState.searching && page.item) {
+            if (!root.searchCommand(name))
+                HubState.zone = "nav";
         } else if (HubState.zone === "nav") {
             root.navCommand(name);
         } else if (!page.item) {
@@ -67,6 +74,22 @@ FocusScope {
             else if (name === "back")
                 HubState.openSheet("power");
         }
+    }
+
+    /// While something is typed. With a controller the letters are on the screen.
+    function searchCommand(name: string): bool {
+        if (HubState.device === "pad" && keyboard.item) {
+            if (name === "back" || name === "menu")
+                HubState.searching = false;
+            else
+                keyboard.item.act(name);
+            return true;
+        }
+        if (name === "back")
+            HubState.query = "";
+        if (["back", "accept", "down", "up"].includes(name))
+            HubState.searching = false;
+        return name !== "up";
     }
 
     function toBar(): void {
@@ -103,33 +126,23 @@ FocusScope {
         if (name === "left")
             HubState.nav = Math.max(0, HubState.nav - 1);
         else if (name === "right")
-            HubState.nav = Math.min(4, HubState.nav + 1);
+            HubState.nav = Math.min(HubState.entries.length - 1, HubState.nav + 1);
         else if (name === "accept")
             root.navAct(HubState.nav);
         else if (name === "up")
             root.toBar();
         else if (name === "down" || name === "back")
-            HubState.zone = !root.atHome ? "filters" : GamesConfig.options.layout === "lists" ? "rows" : "hero";
+            HubState.zone = HubState.page === "programs" ? "grid" : !root.atHome ? "filters" : GamesConfig.options.layout === "lists" ? "rows" : "hero";
     }
 
     function navAct(index: int): void {
-        switch (index) {
-        case 0:
-            HubState.go("home", "rows");
-            break;
-        case 1:
-            HubState.go("library", "grid");
-            break;
-        case 2:
+        const name = HubState.entries[index];
+        if (HubState.pages.includes(name))
+            HubState.go(name, name === "home" ? "rows" : "grid");
+        else if (name === "search")
             HubState.search();
-            break;
-        case 3:
-            HubState.openSheet("settings");
-            break;
-        case 4:
-            HubState.openSheet("power");
-            break;
-        }
+        else
+            HubState.openSheet(name);
     }
 
     Keys.onPressed: event => {
@@ -155,19 +168,56 @@ FocusScope {
 
     HubBackdrop {
         anchors.fill: parent
-        game: status.item ? status.item.game : page.item?.game ?? null
-        dim: status.item ? 0 : root.atHome ? Math.min(0.85, (page.item?.scrolled ?? 0) * 1.2) : 0.85
+        // The programs have no art: what was behind stays.
+        game: status.item ? status.item.game : HubState.page === "programs" ? root.behind : page.item?.game ?? null
+        onGameChanged: root.behind = game
+        dim: status.item || root.atHome ? 0 : 0.45
     }
 
     Loader {
         id: page
         anchors.fill: parent
-        active: HubState.view === "hub" && GameLibrary.games.length > 0
-        sourceComponent: root.atHome ? home : library
+        active: HubState.view === "hub" && (GameLibrary.games.length > 0 || HubState.page === "programs")
+        sourceComponent: root.atHome ? home : HubState.page === "library" ? library : programs
+        // The new page comes from the side it is on in the navigation. The old one is gone by
+        // then: two at a time would be the covers of both in memory.
+        property int shown: HubState.pages.indexOf(HubState.page)
+        onLoaded: {
+            const now = HubState.pages.indexOf(HubState.page);
+            turn.from = Math.round((now === shown ? 0 : now > shown ? 90 : -90) * HubTheme.u);
+            shown = now;
+            arrive.restart();
+        }
+        transform: Translate {
+            id: place
+        }
+        ParallelAnimation {
+            id: arrive
+            HubMove {
+                id: turn
+                target: place
+                property: "x"
+                to: 0
+                motion: Appearance.animation.elementMoveEnter
+            }
+            HubMove {
+                target: page
+                property: "opacity"
+                from: 0
+                to: 1
+                motion: Appearance.animation.elementMoveEnter
+            }
+        }
 
         Component {
             id: home
             HubHome {
+                pageTop: root.pageTop
+            }
+        }
+        Component {
+            id: programs
+            HubProgramsPage {
                 pageTop: root.pageTop
             }
         }
@@ -181,7 +231,7 @@ FocusScope {
 
     // No games: still being read for the first time, or none was found.
     Column {
-        visible: HubState.view === "hub" && GameLibrary.games.length === 0
+        visible: HubState.view === "hub" && GameLibrary.games.length === 0 && HubState.page !== "programs"
         anchors.centerIn: parent
         spacing: Math.round(20 * HubTheme.u)
 
@@ -189,7 +239,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             text: HubText.tr(GameLibrary.scanning ? "Looking for your games" : "No games were found")
             font.pixelSize: Math.round(40 * HubTheme.u)
-            font.weight: Font.Bold
+            weight: Font.Bold
         }
         HubLabel {
             visible: !GameLibrary.scanning
@@ -201,9 +251,32 @@ FocusScope {
             visible: !GameLibrary.scanning
             anchors.horizontalCenter: parent.horizontalCenter
             focused: !["nav", "bar"].includes(HubState.zone)
-            icon: "refresh"
-            text: HubText.tr("Look for games again")
-            onPressed: GameLibrary.scan()
+            face: "refresh"
+            label: HubText.tr("Look for games again")
+            onActivated: GameLibrary.scan()
+        }
+    }
+
+    Loader {
+        id: keyboard
+        active: HubState.searching && HubState.device === "pad" && HubState.view === "hub"
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            bottom: parent.bottom
+            bottomMargin: Math.round(40 * HubTheme.u)
+        }
+        sourceComponent: HubKeyboard {}
+        onLoaded: lift.restart()
+        transform: Translate {
+            id: under
+        }
+        HubMove {
+            id: lift
+            target: under
+            property: "y"
+            from: keyboard.height + keyboard.anchors.bottomMargin
+            to: 0
+            motion: Appearance.animation.elementMoveEnter
         }
     }
 
@@ -229,21 +302,40 @@ FocusScope {
         anchors.fill: parent
         active: HubState.view !== "hub"
         sourceComponent: HubStatus {}
+        onLoaded: rise.restart()
+        transform: Translate {
+            id: floor
+        }
+        ParallelAnimation {
+            id: rise
+            HubMove {
+                target: floor
+                property: "y"
+                from: Math.round(60 * HubTheme.u)
+                to: 0
+                motion: Appearance.animation.elementMoveEnter
+            }
+            HubMove {
+                target: status
+                property: "opacity"
+                from: 0
+                to: 1
+                motion: Appearance.animation.elementMoveEnter
+            }
+        }
     }
 
     Rectangle {
         anchors.fill: parent
         color: HubTheme.m3background
-        opacity: sheet.item ? 0.5 : 0
+        opacity: sheet.open ? 0.5 : 0
         visible: opacity > 0
         Behavior on opacity {
-            NumberAnimation {
-                duration: HubTheme.fast
-            }
+            HubMove {}
         }
         MouseArea {
             anchors.fill: parent
-            enabled: sheet.item !== null
+            enabled: sheet.open
             onClicked: HubState.sheet = ""
             onWheel: event => event.accepted = true
         }
@@ -252,21 +344,44 @@ FocusScope {
     Loader {
         id: sheet
         readonly property real margin: Math.round(20 * HubTheme.u)
-        active: HubState.sheet !== "" && HubState.view === "hub"
+        readonly property bool open: HubState.sheet !== "" && HubState.view === "hub"
+        /// The one that is drawn: it stays until it is out of the screen.
+        property string shown: ""
+        /// From 1, out of the screen, to 0.
+        property real away: 1
+        active: sheet.shown !== ""
+        enabled: sheet.open
         width: Math.round(600 * HubTheme.u)
         height: root.height - root.reserved - 2 * margin
-        x: root.width - width - margin
+        x: root.width - (width + margin) * (1 - sheet.away)
         y: root.reserved + margin
-        sourceComponent: HubState.sheet === "game" ? gameSheet : HubState.sheet === "settings" ? settingsSheet : powerSheet
-        onLoaded: slide.restart()
+        sourceComponent: sheet.shown === "game" ? gameSheet : sheet.shown === "settings" ? settingsSheet : powerSheet
 
-        NumberAnimation {
+        function move(): void {
+            if (HubState.sheet !== "")
+                sheet.shown = HubState.sheet;
+            slide.stop();
+            slide.to = sheet.open ? 0 : 1;
+            slide.motion = sheet.open ? Appearance.animation.elementMoveEnter : Appearance.animation.elementMoveExit;
+            slide.start();
+        }
+        onOpenChanged: sheet.move()
+        Connections {
+            target: HubState
+            function onSheetChanged(): void {
+                if (sheet.open)
+                    sheet.shown = HubState.sheet;
+            }
+        }
+        Component.onCompleted: if (sheet.open)
+            sheet.move()
+
+        HubMove {
             id: slide
             target: sheet
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: HubTheme.fast
+            property: "away"
+            onFinished: if (!sheet.open)
+                sheet.shown = ""
         }
         Component {
             id: gameSheet
@@ -283,11 +398,36 @@ FocusScope {
     }
 
     Rectangle {
-        visible: HubState.notice !== null
+        id: plate
+        readonly property bool open: HubState.notice !== null
+        /// What it says, also while it leaves.
+        property var said: null
+        property real shown: plate.open ? 1 : 0
+        readonly property bool canUndo: (plate.said?.undo ?? null) !== null
+
+        Connections {
+            target: HubState
+            function onNoticeChanged(): void {
+                if (HubState.notice)
+                    plate.said = HubState.notice;
+            }
+        }
+        Behavior on shown {
+            HubMove {
+                motion: plate.open ? Appearance.animation.elementMoveSmall : Appearance.animation.elementMoveExit
+            }
+        }
+        Behavior on width {
+            enabled: plate.shown === 1
+            HubMove {}
+        }
+        visible: plate.shown > 0
+        opacity: Math.min(1, plate.shown)
+        enabled: plate.open
         anchors {
             horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom
-            bottomMargin: Math.round(32 * HubTheme.u)
+            bottomMargin: Math.round((92 * plate.shown - 60) * HubTheme.u)
         }
         width: notice.width + Math.round(48 * HubTheme.u)
         height: Math.round(60 * HubTheme.u)
@@ -301,17 +441,17 @@ FocusScope {
 
             HubLabel {
                 anchors.verticalCenter: parent.verticalCenter
-                text: HubState.notice?.text ?? ""
+                text: plate.said?.text ?? ""
             }
             HubButton {
-                visible: (HubState.notice?.undo ?? null) !== null
+                visible: plate.canUndo
                 size: 44
-                text: HubText.tr("Undo")
+                label: HubText.tr("Undo")
                 selected: true
-                onPressed: HubState.undo()
+                onActivated: HubState.undo()
             }
             HubKey {
-                visible: (HubState.notice?.undo ?? null) !== null
+                visible: plate.canUndo
                 anchors.verticalCenter: parent.verticalCenter
                 name: "undo"
             }

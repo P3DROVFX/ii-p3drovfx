@@ -1,4 +1,5 @@
 import QtQuick
+import qs.modules.common
 import qs.services
 
 /**
@@ -36,7 +37,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: HubText.listName(root.name)
             font.pixelSize: Math.round(22 * HubTheme.u)
-            font.weight: Font.DemiBold
+            weight: Font.DemiBold
         }
         HubLabel {
             anchors.verticalCenter: parent.verticalCenter
@@ -44,7 +45,10 @@ Item {
             color: HubTheme.m3onSurfaceVariant
         }
         HubLabel {
-            visible: text !== ""
+            opacity: text !== "" ? 1 : 0
+            Behavior on opacity {
+                HubMove {}
+            }
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: Math.round(12 * HubTheme.u)
             text: root.caption
@@ -67,7 +71,7 @@ Item {
         highlightRangeMode: ListView.ApplyRange
         preferredHighlightBegin: leftMargin
         preferredHighlightEnd: width - Math.round(320 * HubTheme.u)
-        highlightMoveDuration: HubTheme.fast
+        highlightMoveDuration: Appearance.animation.elementMoveEnter.duration
         highlightMoveVelocity: -1
         Component.onCompleted: {
             root.sync();

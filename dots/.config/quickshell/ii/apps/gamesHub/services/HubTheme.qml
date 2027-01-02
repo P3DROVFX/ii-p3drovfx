@@ -24,7 +24,7 @@ Singleton {
     property color m3surfaceContainer: "#1e2327"
     property color m3surfaceContainerHigh: "#23292e"
     property color m3surfaceContainerHighest: "#2d3339"
-    property color m3outlineVariant: "#49525a"
+    property color m3outline: "#89939c"
     property color m3primary: "#9ccffc"
     property color m3onPrimary: "#042b4e"
     property color m3primaryContainer: "#045195"
@@ -38,11 +38,6 @@ Singleton {
 
     readonly property string font: "Google Sans Flex"
     readonly property string iconFont: "Material Symbols Rounded"
-
-    /// Appearance.animation.elementMoveFast and elementMove.
-    readonly property int fast: 200
-    readonly property int slow: 320
-    readonly property var curve: [0.34, 0.80, 0.34, 1.00, 1, 1]
 
     function alpha(color: color, a: real): color {
         return Qt.rgba(color.r, color.g, color.b, a);

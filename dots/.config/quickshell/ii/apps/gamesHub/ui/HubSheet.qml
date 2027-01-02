@@ -1,4 +1,6 @@
 import QtQuick
+import qs.modules.common
+import qs.modules.common.widgets
 import qs.services
 
 /**
@@ -20,6 +22,16 @@ Rectangle {
     signal closed
 
     onClosed: HubState.sheet = ""
+    onIndexChanged: {
+        HubSound.play("move");
+        root.sync();
+    }
+    onRowsChanged: root.sync()
+
+    // ListView writes to its own currentIndex when the rows change, so it is not bound.
+    function sync(): void {
+        list.currentIndex = root.index;
+    }
 
     // All of it, for who gives it a window of its own.
     implicitHeight: list.y + root.rows.length * (line + list.spacing) + Math.round(20 * HubTheme.u)
@@ -53,7 +65,6 @@ Rectangle {
             root.closed();
             break;
         }
-        list.positionViewAtIndex(root.index, ListView.Contain);
         return true;
     }
 
@@ -62,6 +73,7 @@ Rectangle {
         root.index = index;
         if (!row)
             return;
+        HubSound.play("accept");
         row.act();
         if (row.close)
             root.closed();
@@ -84,7 +96,7 @@ Rectangle {
             width: parent.width
             text: root.title
             font.pixelSize: Math.round(36 * HubTheme.u)
-            font.weight: Font.Bold
+            weight: Font.Bold
             wrapMode: Text.Wrap
             maximumLineCount: 2
         }
@@ -112,18 +124,39 @@ Rectangle {
         spacing: Math.round(4 * HubTheme.u)
         boundsBehavior: Flickable.StopAtBounds
         model: root.rows.length
+        Component.onCompleted: {
+            root.sync();
+            list.positionViewAtIndex(root.index, ListView.Contain);
+        }
+        // The plate goes from one row to the other.
+        highlight: Rectangle {
+            radius: Math.round(20 * HubTheme.u)
+            color: HubTheme.m3primary
+        }
+        highlightMoveDuration: Appearance.animation.elementMoveFast.duration
+        highlightMoveVelocity: -1
+        highlightResizeDuration: 0
+        highlightRangeMode: ListView.ApplyRange
+        preferredHighlightBegin: height * 0.15
+        preferredHighlightEnd: height * 0.85
 
         delegate: Rectangle {
             id: line
             required property int index
             readonly property var row: root.rows[index] ?? ({})
             readonly property bool focused: root.index === index
-            readonly property color content: focused ? HubTheme.m3onPrimary : HubTheme.m3onSurface
+            property color content: focused ? HubTheme.m3onPrimary : HubTheme.m3onSurface
+            Behavior on content {
+                HubTint {}
+            }
+            Behavior on color {
+                HubTint {}
+            }
 
             width: ListView.view.width
             height: root.line
             radius: Math.round(20 * HubTheme.u)
-            color: focused ? HubTheme.m3primary : hover.containsMouse ? HubTheme.m3surfaceContainerHigh : "transparent"
+            color: !focused && hover.containsMouse ? HubTheme.m3surfaceContainerHigh : "transparent"
 
             HubIcon {
                 id: icon
@@ -145,7 +178,7 @@ Rectangle {
                 text: line.row.text ?? ""
                 color: line.content
                 font.pixelSize: Math.round(20 * HubTheme.u)
-                font.weight: Font.Medium
+                weight: Font.Medium
             }
             HubLabel {
                 id: value
@@ -159,27 +192,21 @@ Rectangle {
                 color: line.content
                 opacity: 0.8
             }
-            Rectangle {
+            // The row is what is pressed, so this only shows.
+            StyledSwitch {
                 visible: line.row.on !== undefined
                 anchors {
                     right: parent.right
                     rightMargin: Math.round(20 * HubTheme.u)
                     verticalCenter: parent.verticalCenter
                 }
-                width: Math.round(52 * HubTheme.u)
-                height: Math.round(32 * HubTheme.u)
-                radius: height / 2
-                color: line.row.on ? (line.focused ? HubTheme.m3onPrimary : HubTheme.m3secondaryContainer) : HubTheme.m3surfaceContainerHighest
-
-                Rectangle {
-                    readonly property real inset: Math.round((line.row.on ? 4 : 8) * HubTheme.u)
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: parent.height - 2 * inset
-                    width: height
-                    radius: height / 2
-                    x: line.row.on ? parent.width - width - inset : inset
-                    color: line.row.on ? (line.focused ? HubTheme.m3primary : HubTheme.m3onSecondaryContainer) : HubTheme.m3onSurfaceVariant
-                }
+                focusPolicy: Qt.NoFocus
+                sizeScale: HubTheme.u
+                checked: line.row.on === true
+                activeColor: line.focused ? HubTheme.m3onPrimary : HubTheme.m3primary
+                activeThumbColor: line.focused ? HubTheme.m3primary : HubTheme.m3onPrimary
+                inactiveColor: line.focused ? HubTheme.alpha(HubTheme.m3onPrimary, 0.24) : HubTheme.m3surfaceContainerHighest
+                inactiveThumbColor: line.focused ? HubTheme.m3onPrimary : HubTheme.m3outline
             }
             MouseArea {
                 id: hover

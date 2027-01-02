@@ -15,7 +15,7 @@ Singleton {
     id: root
 
     /// Rows of { id, title, source, platform, runner, state, playtime (min), last (ms), added (ms),
-    /// progress, needsUpdate, fav, hidden, art: { cover, hero, logo, header } }, the last played first.
+    /// progress, needsUpdate, fav, hidden, icon, art: { cover, hero, logo, header, snap } }, the last played first.
     /// A field that is empty is not in the row.
     property var games: []
     property var sources: ({})
@@ -25,6 +25,9 @@ Singleton {
     readonly property bool scanning: scanner.running
     readonly property bool fetchingArt: artist.running
     readonly property var shown: root.games.filter(g => !g.hidden)
+
+    /// What was decided about a game could not be written. `error` is why.
+    signal notSaved(error: string)
 
     /// All of one game, asked for with open().
     property var current: null
@@ -96,15 +99,32 @@ Singleton {
 
     /// Keys as `games.py set` takes them: fav, hidden, title, options, emulator, gamemode, mangohud.
     function change(id: string, key: string, value: string): void {
-        Quickshell.execDetached(["python3", GamesConfig.script, "set", id, `${key}=${value}`]);
+        writer.waiting = writer.waiting.concat([[id, `${key}=${value}`]]);
+        if (!writer.running)
+            root.writeNext();
+    }
+
+    /// One at a time: each reads the file, changes it and writes all of it.
+    function writeNext(): void {
+        if (writer.waiting.length === 0)
+            return;
+        writer.command = ["python3", GamesConfig.script, "set"].concat(writer.waiting[0]);
+        writer.waiting = writer.waiting.slice(1);
+        writer.running = true;
+    }
+
+    /// Shown at once, and written after. If it cannot be written, index.json has how it was.
+    function mark(id: string, key: string, on: bool): void {
+        root.games = root.games.map(g => g.id === id ? Object.assign({}, g, { [key]: on }) : g);
+        root.change(id, key, on ? "true" : "false");
     }
 
     function setFavorite(id: string, on: bool): void {
-        root.change(id, "fav", on ? "true" : "false");
+        root.mark(id, "fav", on);
     }
 
     function setHidden(id: string, on: bool): void {
-        root.change(id, "hidden", on ? "true" : "false");
+        root.mark(id, "hidden", on);
     }
 
     FileView {
@@ -123,6 +143,25 @@ Singleton {
             } catch (e) {
                 console.warn("[GameLibrary] index.json:", e);
             }
+        }
+    }
+
+    Process {
+        id: writer
+        property var waiting: []
+        command: []
+        stderr: StdioCollector {
+            id: complaint
+        }
+        onExited: code => {
+            if (code !== 0) {
+                console.warn("[GameLibrary] set ended with", code, complaint.text);
+                root.notSaved(complaint.text.trim().split("\n").pop());
+            }
+            if (writer.waiting.length > 0)
+                Qt.callLater(root.writeNext);
+            else
+                index.reload();
         }
     }
 

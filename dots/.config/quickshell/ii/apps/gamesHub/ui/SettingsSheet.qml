@@ -15,6 +15,11 @@ HubSheet {
         root.options.layout = root.layouts[(root.layouts.indexOf(root.options.layout) + way + 3) % 3];
     }
 
+    function louder(way: int): void {
+        root.options.soundVolume = Math.round(Math.max(0.05, Math.min(1, root.options.soundVolume + way * 0.05)) * 100) / 100;
+        HubSound.play("accept");
+    }
+
     function toggleList(name: string): void {
         const now = Array.from(root.options.lists);
         if (!now.includes(name)) {
@@ -37,6 +42,14 @@ HubSheet {
             step: way => root.nextLayout(way)
         },
         { icon: "toolbar", text: HubText.tr("Show the bar"), on: root.options.showBar, act: () => root.options.showBar = !root.options.showBar },
+        { icon: "music_note", text: HubText.tr("Sounds"), on: root.options.sounds, act: () => root.options.sounds = !root.options.sounds },
+        {
+            icon: "graphic_eq",
+            text: HubText.tr("Volume of the sounds"),
+            value: `${Math.round(root.options.soundVolume * 100)}%`,
+            act: () => root.louder(1),
+            step: way => root.louder(way)
+        },
         { icon: "pause_circle", text: HubText.tr("Pause the game with its menu open"), on: root.options.pauseInMenu, act: () => root.options.pauseInMenu = !root.options.pauseInMenu },
         { icon: "stadia_controller", text: HubText.tr("Use controllers"), on: root.options.controller, act: () => root.options.controller = !root.options.controller }
     ].concat(root.everyList.map(name => ({

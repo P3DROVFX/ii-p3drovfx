@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import Quickshell.Wayland
+import qs.modules.common
 import qs.services
 
 /**
@@ -18,8 +19,6 @@ PanelWindow {
     readonly property int focused: HubState.zone === "bar" ? HubState.bar : -1
     readonly property var controllerBattery: UPower.devices.values.find(d => d.type === UPowerDeviceType.GamingInput) ?? null
     readonly property var battery: UPower.displayDevice
-
-    signal home
 
     anchors {
         top: true
@@ -63,7 +62,26 @@ PanelWindow {
         precision: SystemClock.Minutes
     }
 
+    // It comes down with the hub.
+    property real shown: 0
+    Component.onCompleted: root.shown = 1
+    Behavior on shown {
+        HubMove {
+            motion: Appearance.animation.elementMoveEnter
+        }
+    }
+
     component Pill: Rectangle {
+        opacity: root.shown
+        transform: Translate {
+            y: -root.height * (1 - root.shown)
+        }
+        Behavior on width {
+            enabled: root.shown === 1
+            HubMove {
+                motion: Appearance.animation.elementMoveSmall
+            }
+        }
         default property alias content: row.data
         anchors.verticalCenter: parent.verticalCenter
         width: row.width + Math.round(32 * HubTheme.u)
@@ -81,7 +99,7 @@ PanelWindow {
     component Text: HubLabel {
         anchors.verticalCenter: parent.verticalCenter
         font.pixelSize: Math.round(17 * HubTheme.u)
-        font.weight: Font.Medium
+        weight: Font.Medium
     }
 
     component Icon: HubIcon {
@@ -92,15 +110,6 @@ PanelWindow {
     Pill {
         anchors.horizontalCenter: parent.horizontalCenter
 
-        Icon {
-            text: "stadia_controller"
-            filled: true
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.home()
-            }
-        }
         Repeater {
             model: root.workspaces
 
@@ -114,11 +123,27 @@ PanelWindow {
                 height: Math.round(12 * HubTheme.u)
                 radius: height / 2
                 color: dot.active ? HubTheme.m3onSurface : HubTheme.m3onSurfaceVariant
+                Behavior on width {
+                    HubMove {
+                        motion: Appearance.animation.elementMoveSmall
+                    }
+                }
+                Behavior on color {
+                    HubTint {}
+                }
+                Behavior on opacity {
+                    HubMove {}
+                }
 
                 // Around it, since what is inside says whether there is something there.
                 Rectangle {
                     z: -1
-                    visible: root.focused === dot.index
+                    opacity: root.focused === dot.index ? 1 : 0
+                    visible: opacity > 0
+                    scale: 0.6 + 0.4 * opacity
+                    Behavior on opacity {
+                        HubMove {}
+                    }
                     anchors.fill: parent
                     anchors.margins: Math.round(-7 * HubTheme.u)
                     radius: height / 2
@@ -156,7 +181,10 @@ PanelWindow {
             width: soundRow.width + Math.round(16 * HubTheme.u)
             height: Math.round(30 * HubTheme.u)
             radius: height / 2
-            color: sound.focused ? HubTheme.m3primary : "transparent"
+            color: HubTheme.alpha(HubTheme.m3primary, sound.focused ? 1 : 0)
+            Behavior on color {
+                HubTint {}
+            }
 
             Row {
                 id: soundRow
@@ -180,6 +208,7 @@ PanelWindow {
                 onWheel: event => HubAudio.change(event.angleDelta.y > 0 ? 0.05 : -0.05)
             }
         }
+        // Only while there is a controller.
         Icon {
             visible: HubPad.connected
             text: "sports_esports"

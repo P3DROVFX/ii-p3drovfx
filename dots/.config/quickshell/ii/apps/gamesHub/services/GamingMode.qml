@@ -19,6 +19,7 @@ Singleton {
         if (root.leaving)
             return;
         root.leaving = true;
+        HubSound.greet("leave");
         Quickshell.execDetached(["setsid", "-f", "bash", Quickshell.shellPath("scripts/gameMode/swap.sh"), "exit"]);
     }
 }

@@ -140,7 +140,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.heading
                 font.pixelSize: Math.round(26 * HubTheme.u)
-                font.weight: Font.DemiBold
+                weight: Font.DemiBold
                 color: HubTheme.m3onSurfaceVariant
             }
         }
@@ -148,7 +148,7 @@ Item {
             width: parent.width
             text: root.game?.title ?? root.session?.title ?? ""
             font.pixelSize: Math.round(80 * HubTheme.u)
-            font.weight: Font.Bold
+            weight: Font.Bold
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: Math.round(40 * HubTheme.u)
         }
@@ -179,10 +179,10 @@ Item {
                 HubButton {
                     required property var modelData
                     required property int index
-                    icon: modelData.icon
-                    text: modelData.text
+                    face: modelData.icon
+                    label: modelData.text
                     focused: HubState.zone !== "bar" && index === Math.min(HubState.action, root.actions.length - 1)
-                    onPressed: {
+                    onActivated: {
                         HubState.action = index;
                         modelData.act();
                     }

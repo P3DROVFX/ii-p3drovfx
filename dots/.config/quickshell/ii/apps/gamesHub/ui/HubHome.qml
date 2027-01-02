@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.modules.common
 import qs.services
 
 /**
@@ -143,13 +144,11 @@ Item {
         contentHeight: root.heroHeight + root.lists.length * root.rowHeight + height % root.rowHeight
         onMovementStarted: glide.stop()
 
-        NumberAnimation {
+        HubMove {
             id: glide
             target: page
             property: "contentY"
-            duration: HubTheme.slow
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: HubTheme.curve
+            motion: Appearance.animation.elementMoveEnter
         }
 
         HubHero {
@@ -175,6 +174,36 @@ Item {
                 required property int index
                 readonly property var list: root.lists[index] ?? null
                 y: root.heroHeight + index * root.rowHeight
+                transform: Translate {
+                    id: place
+                }
+                // One after the other, when the page is opened.
+                SequentialAnimation {
+                    running: slot.index < 3
+                    PropertyAction {
+                        target: slot
+                        property: "opacity"
+                        value: 0
+                    }
+                    PauseAnimation {
+                        duration: 60 * slot.index
+                    }
+                    ParallelAnimation {
+                        HubMove {
+                            target: slot
+                            property: "opacity"
+                            to: 1
+                            motion: Appearance.animation.elementMoveEnter
+                        }
+                        HubMove {
+                            target: place
+                            property: "y"
+                            from: Math.round(40 * HubTheme.u)
+                            to: 0
+                            motion: Appearance.animation.elementMoveEnter
+                        }
+                    }
+                }
                 width: page.width
                 height: root.rowHeight
                 // The covers of a list that is out of sight are not kept.

@@ -4,7 +4,11 @@ The library of games in place of the desktop. It is a process of its own: `scrip
 
 ## Small on purpose
 
-This folder is a root of its own, as `apps/settingsApp` is: `qs.` is only what is here, and the one link is to `scripts`. Do not add `Config`, `Appearance` or the shared widgets. QML loads the code of every singleton that an import could reach, used or not, so a single link would bring back most of what was taken out. `scripts/tests/test_gaming_mode_contract.py` checks it.
+This folder is a root of its own, as `apps/settingsApp` is: `qs.` is only what is here. QML loads the code of every singleton that an import could reach, used or not, so importing the shell's own folders would bring back most of what was taken out.
+
+The pieces of the shell are used one by one. `modules/common/widgets/` has a link to the file of each one that the hub needs (switch, button, icon, text, keyboard key), and `modules/common/Appearance.qml` is a small one of its own, with only the names that those files ask for: its colours come from `HubTheme`, and its motion has the values of the shell's. To use one more, link its file, and add what it asks for to that `Appearance`. Do not link the shell's `Appearance`, `Config` or a whole folder. `scripts/tests/test_gaming_mode_contract.py` checks all of it, the values of the motion too.
+
+They are not free: `RippleButton` and `StyledSwitch` bring Qt Quick Controls, and the hub took about 15 MB more with them than with plain rectangles.
 
 What is drawn is only in memory while it can be seen. It goes as soon as a game covers the hub, and half a minute after any other window does. Lists and covers out of sight are not kept, and art is read at the size it is shown.
 
@@ -12,8 +16,10 @@ What is drawn is only in memory while it can be seen. It goes as soon as a game 
 
 | Folder | What |
 | --- | --- |
-| `services/` | The library, the game that is open, settings, where the person is, colours and texts. No interface |
-| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome` and `HubLibrary` are the pages, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar, `MenuWindow` and `GameMenu` are the menu over the game |
+| `services/` | The library, the programs, the game that is open, settings, where the person is, sounds, colours and texts. No interface |
+| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome`, `HubLibrary` and `HubProgramsPage` are the pages, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar, `MenuWindow` and `GameMenu` are the menu over the game |
+| `modules/` | The pieces of the shell, by link, and the `Appearance` they ask for |
+| `sounds/` | The sounds, and `make.py`, which makes them |
 | `ui/translations/` | One file for each language. English is in the code |
 | `../../scripts/games/` | Reading the launchers and opening the games: see its README |
 
@@ -29,7 +35,7 @@ Everything can be reached with the keyboard alone and with a controller alone, a
 | `favorite` | F | X | □ | Y |
 | `search` | / or Ctrl + F | Y | △ | X |
 | `menu`, the game's options | M, Menu, F10 | Menu | Options | + |
-| `tabPrevious`, `tabNext`, home and library | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
+| `tabPrevious`, `tabNext`, home, library and programs | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
 | `previous`, `next`, a page of covers or a filter | Page Up and Down | LT and RT | L2 and R2 | ZL and ZR |
 | `undo` | Ctrl + Z | View | Create | − |
 | `home`, the menu over a game, and from the hub back to the game | Super + Alt + G | middle button | the same | the same |
@@ -39,6 +45,16 @@ Letters move and do things, so a search is opened first. Inside it every letter 
 The keys are in `services/HubKeys.qml`, and the buttons in `scripts/games/gamepad.py`.
 
 Above the navigation there is the bar, with the workspaces and the volume. In a sheet, left and right change the value of a row.
+
+The search is the page's own: of games, or of programs in the programs page.
+
+## Motion
+
+Everything that moves uses `HubMove`, and every colour `HubTint`, with the motions of `Appearance.animation`. What comes in is slower than what goes out, as in the shell.
+
+## Sounds
+
+`HubSound` plays one short sound when the person moves, chooses, changes the page, opens or closes something, and when the mode opens and ends. They can be turned off in the settings, and are at a quarter of the volume at first (`sounds` and `soundVolume`). `sounds/make.py` makes all of them from sine waves; none comes from a console or from another program. `pw-play` plays each one and ends, so there is no audio library in memory.
 
 ## The menu over the game
 

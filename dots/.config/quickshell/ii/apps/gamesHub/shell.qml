@@ -34,6 +34,10 @@ ShellRoot {
         GameLibrary.scan();
     }
 
+    // With the settings read: they say whether there are sounds.
+    readonly property bool ready: GamesConfig.ready
+    onReadyChanged: HubSound.greet("enter")
+
     /// The hub is on one screen: the chosen one, or the one that had the focus.
     readonly property var screen: Quickshell.screens.find(s => s.name === root.screenName) ?? Quickshell.screens[0]
     property string focusedName: ""
@@ -61,24 +65,34 @@ ShellRoot {
 
         HubBar {
             screen: root.screen
-            onHome: root.show()
         }
     }
 
     /// Over the game, on the screen with the focus.
     LazyLoader {
         id: menu
-        active: HubState.menu
+        // Until it has left the screen.
+        property bool wanted: false
+        active: menu.wanted
         onActiveChanged: if (!menu.active)
             Qt.callLater(gc)
 
         MenuWindow {
             screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? root.screen
+            onGone: menu.wanted = false
             // A game that was paused stays so, and the hub says it.
             onHub: {
                 root.show();
                 HubState.menu = false;
             }
+        }
+    }
+
+    Connections {
+        target: HubState
+        function onMenuChanged(): void {
+            if (HubState.menu)
+                menu.wanted = true;
         }
     }
 

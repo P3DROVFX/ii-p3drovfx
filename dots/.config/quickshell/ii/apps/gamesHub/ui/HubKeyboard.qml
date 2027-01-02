@@ -85,17 +85,17 @@ Rectangle {
                     HubButton {
                         required property string modelData
                         required property int index
-                        readonly property string face: ({
+                        readonly property string symbol: ({
                                 space: "space_bar",
                                 erase: "backspace",
                                 done: "check"
                             })[modelData] ?? ""
                         size: 56
                         width: Math.round(64 * HubTheme.u)
-                        icon: face
-                        text: face === "" ? modelData.toUpperCase() : ""
+                        face: symbol
+                        label: symbol === "" ? modelData.toUpperCase() : ""
                         focused: root.row === line.index && root.column === index
-                        onPressed: {
+                        onActivated: {
                             root.row = line.index;
                             root.column = index;
                             root.press(modelData);

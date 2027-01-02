@@ -110,5 +110,14 @@
   "You played for %1": "Você jogou por %1",
   "less than a minute": "menos de um minuto",
   "today": "hoje",
-  "yesterday": "ontem"
+  "yesterday": "ontem",
+  "Programs": "Programas",
+  "Pages": "Páginas",
+  "Open": "Abrir",
+  "Name of the program": "Nome do programa",
+  "No program has “%1” in its name": "Nenhum programa tem “%1” no nome",
+  "Opening %1": "Abrindo %1",
+  "It could not be saved: %1": "Não deu para salvar: %1",
+  "Sounds": "Sons",
+  "Volume of the sounds": "Volume dos sons"
 }

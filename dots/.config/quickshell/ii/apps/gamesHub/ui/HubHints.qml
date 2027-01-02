@@ -1,4 +1,5 @@
 import QtQuick
+import qs.modules.common
 import qs.services
 
 /**
@@ -29,19 +30,66 @@ Rectangle {
         case "nav":
             return [t("accept", "Choose"), t("back", "Back"), t("search", "Search")];
         case "filters":
-            return [t("tabNext", "Home"), t("search", "Search")];
+            return [t("tabNext", "Pages"), t("search", "Search")];
+        case "programs":
+            return [t("accept", "Open"), t("search", "Search"), t("tabNext", "Pages")];
         case "grid":
-            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("next",
-                                                                                              "Filters"), t(
-                        "tabNext", "Home")];
+            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("next", "Filters"), t("tabNext", "Pages")];
         case "home":
-            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("tabNext",
-                                                                                              "Library")];
+            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("tabNext", "Pages")];
         }
         return [];
     }
 
-    visible: HubState.device !== "mouse" && root.hints.length > 0
+    readonly property bool open: HubState.device !== "mouse" && root.hints.length > 0
+    /// What is written, which changes only while it cannot be seen.
+    property var shown: root.hints
+    readonly property string names: JSON.stringify(root.hints)
+
+    onNamesChanged: {
+        if (!root.open)
+            return;
+        if (root.opacity < 1 || root.shown.length === 0)
+            root.shown = root.hints;
+        else
+            turn.restart();
+    }
+    onOpenChanged: if (root.open)
+        root.shown = root.hints
+
+    SequentialAnimation {
+        id: turn
+        HubMove {
+            target: row
+            property: "opacity"
+            to: 0
+            duration: 90
+        }
+        ScriptAction {
+            script: root.shown = root.hints
+        }
+        HubMove {
+            target: row
+            property: "opacity"
+            to: 1
+        }
+    }
+
+    opacity: root.open ? 1 : 0
+    visible: opacity > 0
+    scale: 0.9 + 0.1 * opacity
+    transformOrigin: Item.Right
+    Behavior on opacity {
+        HubMove {
+            motion: root.open ? Appearance.animation.elementMoveEnter : Appearance.animation.elementMoveExit
+        }
+    }
+    Behavior on width {
+        HubMove {
+            motion: Appearance.animation.elementMoveSmall
+        }
+    }
+    clip: true
     width: row.width + Math.round(36 * HubTheme.u)
     height: Math.round(48 * HubTheme.u)
     radius: height / 2
@@ -54,7 +102,7 @@ Rectangle {
         spacing: Math.round(20 * HubTheme.u)
 
         Repeater {
-            model: root.visible ? root.hints : []
+            model: root.visible ? root.shown : []
 
             Row {
                 id: hint

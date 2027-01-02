@@ -1,5 +1,7 @@
 import QtQuick
+import Quickshell
 import Quickshell.Widgets
+import qs.modules.common
 import qs.services
 
 /**
@@ -16,25 +18,28 @@ Item {
     property real coverHeight: 190
     readonly property bool playable: root.game.state === "installed" || root.game.state === "updating"
 
+    readonly property string iconPath: root.game.art?.cover || !root.game.icon ? "" : root.game.icon.startsWith("/") ? `file://${root.game.icon}` : Quickshell.iconPath(root.game.icon, true)
+
     signal clicked
     signal menu
 
-    implicitWidth: Math.round((root.coverWidth + (root.focused ? 30 : 0)) * HubTheme.u)
-    implicitHeight: Math.round((root.coverHeight + 46) * HubTheme.u)
-
-    Behavior on implicitWidth {
-        NumberAnimation {
-            duration: HubTheme.fast
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: HubTheme.curve
+    /// From 0 to 1, how much of the focus it has: everything about it goes by this.
+    property real lit: root.focused ? 1 : 0
+    Behavior on lit {
+        HubMove {
+            motion: root.focused ? Appearance.animation.elementMoveSmall : Appearance.animation.elementMoveFast
         }
     }
+
+    implicitWidth: Math.round((root.coverWidth + 30 * root.lit) * HubTheme.u)
+    implicitHeight: Math.round((root.coverHeight + 46) * HubTheme.u)
 
     Rectangle {
         anchors.fill: parent
         radius: Math.round(28 * HubTheme.u)
         color: HubTheme.m3primary
-        visible: root.focused
+        visible: opacity > 0
+        opacity: Math.min(1, root.lit)
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -52,7 +57,7 @@ Item {
             HubLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 text: HubText.action(root.game).text
-                font.weight: Font.DemiBold
+                weight: Font.DemiBold
                 color: HubTheme.m3onPrimary
             }
         }
@@ -61,12 +66,12 @@ Item {
     ClippingRectangle {
         id: cover
 
-        readonly property int inset: root.focused ? Math.round(8 * HubTheme.u) : 0
+        readonly property real inset: 8 * HubTheme.u * root.lit
 
         x: inset
         y: inset
         width: parent.width - 2 * inset
-        height: Math.round((root.focused ? root.coverHeight - 4 : root.coverHeight) * HubTheme.u)
+        height: Math.round((root.coverHeight - 4 * root.lit) * HubTheme.u)
         radius: Math.round(20 * HubTheme.u)
         color: HubTheme.m3surfaceContainerHigh
 
@@ -78,10 +83,21 @@ Item {
             spacing: Math.round(8 * HubTheme.u)
 
             HubIcon {
+                visible: root.iconPath === ""
                 width: parent.width
                 text: root.game.source === "emu" ? "videogame_asset" : "stadia_controller"
                 size: 36
                 color: HubTheme.m3onSurfaceVariant
+            }
+            // Its own icon says more than one for all of them.
+            Image {
+                visible: root.iconPath !== ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                source: root.iconPath
+                width: Math.round(72 * HubTheme.u)
+                height: width
+                sourceSize: Qt.size(width, height)
+                asynchronous: true
             }
             HubLabel {
                 width: parent.width
@@ -90,7 +106,7 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: 4
                 font.pixelSize: Math.round(17 * HubTheme.u)
-                font.weight: Font.DemiBold
+                weight: Font.DemiBold
             }
         }
         Image {
@@ -101,7 +117,10 @@ Item {
             sourceSize.width: Math.round((root.coverWidth + 30) * HubTheme.u)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            opacity: root.playable ? 1 : 0.45
+            opacity: status !== Image.Ready ? 0 : root.playable ? 1 : 0.45
+            Behavior on opacity {
+                HubMove {}
+            }
         }
         Rectangle {
             visible: root.game.state !== "installed"

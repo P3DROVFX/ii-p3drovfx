@@ -16,15 +16,46 @@ class GamingModeContract(unittest.TestCase):
         return sorted(HUB.rglob("*.qml"))
 
     def test_it_is_a_root_of_its_own(self):
-        """One import from outside, or a link to it, would bring the code of most of the shell."""
-        self.assertEqual([p.name for p in HUB.rglob("*") if p.is_symlink()], ["scripts"])
+        """One import from outside, or a link to more than one piece, would bring most of the shell."""
+        for link in (p for p in HUB.rglob("*") if p.is_symlink() and p.name != "scripts"):
+            with self.subTest(link=link.name):
+                self.assertTrue(link.is_file())
+                self.assertEqual(link.resolve(), ROOT / link.relative_to(HUB))
         for file in self.files():
             for name in re.findall(r"^import\s+(\S+)", file.read_text(), re.M):
                 with self.subTest(file=file.name, name=name):
-                    self.assertFalse(name.startswith(('"', "'")), name)
+                    if name.startswith(('"', "'")):
+                        self.assertTrue((file.parent / name.strip("\"'")).is_file() and "/" not in name, name)
                     if name.startswith("qs"):
-                        self.assertIn(name, ("qs.services", "qs.ui"))
+                        self.assertTrue((HUB / name.removeprefix("qs.").replace(".", "/")).is_dir(), name)
         self.assertIn('"gamesHub"', (ROOT / "scripts/startup/build-local-qml.py").read_text())
+
+    def test_what_the_pieces_of_the_shell_ask_for_is_there(self):
+        """A name that only the shell's Appearance has would be undefined here, with no error."""
+        light = HUB / "modules/common/Appearance.qml"
+        text = light.read_text()
+        for file in self.files():
+            for path in re.findall(r"\bAppearance\??\.([\w.?]+)", re.sub(r"//.*|(?s:/\*.*?\*/)", "", file.read_text())):
+                names = [n for n in path.replace("?", "").split(".") if n]
+                for name in names[:3] if names[0] == "font" else names[:2]:
+                    with self.subTest(file=file.name, name=path):
+                        self.assertRegex(text, rf"\b{name}\b")
+
+    def test_the_motion_is_the_same_as_in_the_shell(self):
+        def values(path):
+            return dict(re.findall(r"readonly property (?:int|real|list<real>) (expressive\w+|emphasized\w*|standard\w*):\s*(\[[^\]]*\]|\d+)", path.read_text()))
+        shell, hub = (values(r / "modules/common/Appearance.qml") for r in (ROOT, HUB))
+        self.assertGreater(len(hub), 4)
+        for name, value in hub.items():
+            self.assertEqual(eval(value), eval(shell[name]), name)
+
+    def test_every_sound_has_its_file(self):
+        code = (HUB / "services/HubSound.qml").read_text() + (HUB / "services/GamingMode.qml").read_text() + ENTRY.read_text()
+        used = set(re.findall(r'(?:root|HubSound)\.(?:play|start|greet)\((?:[^")]*\? )?"(\w+)"', code)) | {"close", "move"}
+        for file in self.files():
+            used.update(re.findall(r'HubSound\.\w+\("(\w+)"', file.read_text()))
+        self.assertGreater(len(used), 8)
+        self.assertEqual({p.stem for p in (HUB / "sounds").glob("*.wav")}, used)
 
     def test_shortcut_and_command_are_the_same_in_both_shells(self):
         overlay = (ROOT / "modules/ii/overlay/Overlay.qml").read_text()

@@ -45,6 +45,11 @@ Singleton {
             property bool controller: true
             /// Pauses the game while the menu is over it. One that is online can lose its connection.
             property bool pauseInMenu: false
+            property bool sounds: true
+            /// From 0 to 1, over the volume of the system.
+            property real soundVolume: 0.25
+            /// Where programs of the terminal open. Empty is the first that is found.
+            property string terminal: ""
 
             /// "banner" (the game and two lists), "lists" or "hero".
             property string layout: "banner"

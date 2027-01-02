@@ -12,9 +12,12 @@ import Quickshell.Hyprland
 Singleton {
     id: root
 
-    /// "home" or "library".
+    readonly property var pages: ["home", "library", "programs"]
+    /// What is at the top, in order.
+    readonly property var entries: root.pages.concat(["search", "settings", "power"])
+    /// One of `pages`.
     property string page: "home"
-    /// What has the focus: "bar" or "nav" anywhere, "hero" or "rows" at home, "filters" or "grid" in the library.
+    /// What has the focus: "bar" or "nav" anywhere, "hero" or "rows" at home, "filters" or "grid" in the others.
     property string zone: "rows"
     property int nav: 0
     /// The bar is another window: it says how many things it has, and hears when one is pressed.
@@ -75,16 +78,24 @@ Singleton {
     function go(page: string, zone: string): void {
         root.summary = null;
         root.searching = false;
+        if (root.page !== page)
+            root.query = "";
         root.page = page;
-        root.nav = page === "home" ? 0 : 1;
+        root.nav = root.entries.indexOf(page);
         root.zone = zone;
+    }
+
+    function turnPage(way: int): void {
+        const page = root.pages[(root.pages.indexOf(root.page) + way + root.pages.length) % root.pages.length];
+        root.go(page, page === "home" ? "rows" : "grid");
     }
 
     function search(): void {
         root.sheet = "";
-        if (root.page !== "library")
+        // Among the programs it is a program that is looked for.
+        if (root.page === "home")
             root.go("library", "grid");
-        root.nav = 2;
+        root.nav = root.entries.indexOf("search");
         root.zone = "grid";
         root.searching = true;
     }
@@ -92,6 +103,7 @@ Singleton {
     function toggleFavorite(game: var): void {
         if (!game)
             return;
+        HubSound.play("favorite");
         GameLibrary.setFavorite(game.id, !game.fav);
         root.say(HubText.fill(game.fav ? "%1 is not a favorite any more" : "%1 is a favorite now", game.title));
     }
@@ -187,6 +199,13 @@ Singleton {
         id: forget
         interval: 8000
         onTriggered: root.notice = null
+    }
+
+    Connections {
+        target: GameLibrary
+        function onNotSaved(error: string): void {
+            root.say(HubText.fill("It could not be saved: %1", error));
+        }
     }
 
     Connections {
