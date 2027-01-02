@@ -36,6 +36,7 @@ FocusScope {
     /// Everything that can be asked, by a key or by a controller (scripts/games/gamepad.py):
     /// up, down, left, right, accept, back, menu, favorite, search, undo, previous, next,
     /// tabPrevious, tabNext. "home" is in shell.qml, since it also has to work from a game.
+    /// The keys are in services/HubKeys.qml.
     function command(name: string): void {
         if (name === "undo") {
             HubState.undo();
@@ -131,59 +132,20 @@ FocusScope {
         }
     }
 
-    readonly property var keys: ({
-            [Qt.Key_Up]: "up",
-            [Qt.Key_Down]: "down",
-            [Qt.Key_Left]: "left",
-            [Qt.Key_Right]: "right",
-            [Qt.Key_Return]: "accept",
-            [Qt.Key_Enter]: "accept",
-            [Qt.Key_Escape]: "back",
-            [Qt.Key_Menu]: "menu",
-            [Qt.Key_F10]: "menu",
-            [Qt.Key_PageUp]: "previous",
-            [Qt.Key_PageDown]: "next",
-            [Qt.Key_Tab]: "tabNext",
-            [Qt.Key_Backtab]: "tabPrevious"
-        })
-    /// The ones that are letters while something is typed.
-    readonly property var letters: ({
-            [Qt.Key_W]: "up",
-            [Qt.Key_S]: "down",
-            [Qt.Key_A]: "left",
-            [Qt.Key_D]: "right",
-            [Qt.Key_Space]: "accept",
-            [Qt.Key_Backspace]: "back",
-            [Qt.Key_Q]: "tabPrevious",
-            [Qt.Key_E]: "tabNext",
-            [Qt.Key_F]: "favorite",
-            [Qt.Key_M]: "menu",
-            [Qt.Key_Slash]: "search"
-        })
-
     Keys.onPressed: event => {
-        const ctrl = event.modifiers & Qt.ControlModifier;
         const typing = HubState.searching && HubState.view === "hub" && HubState.sheet === "" && HubState.zone !== "bar";
-        let name = "";
-        if (ctrl)
-            name = ({ [Qt.Key_F]: "search", [Qt.Key_Z]: "undo", [Qt.Key_Left]: "tabPrevious", [Qt.Key_Right]: "tabNext" })[event.key] ?? "";
-        else
-            name = root.keys[event.key] ?? (typing ? "" : root.letters[event.key] ?? "");
+        const name = HubKeys.nameOf(event, typing);
         HubState.device = "keys";
         event.accepted = true;
-        if (name !== "") {
-            // Holding Enter is not pressing it again: it would turn the computer off.
-            if (!event.isAutoRepeat || ["up", "down", "left", "right"].includes(name))
-                root.command(name);
-        } else if (typing && event.key === Qt.Key_Backspace) {
+        if (name !== "")
+            root.command(name);
+        else if (typing && event.key === Qt.Key_Backspace)
             HubState.query = HubState.query.slice(0, -1);
-        } else if (typing && !ctrl && event.text >= " " && event.text !== "\u007f") {
-            // A space by itself is not a search.
-            if (event.text !== " " || HubState.query !== "")
-                HubState.query += event.text;
-        } else {
+        // A space by itself is not a search.
+        else if (typing && !(event.modifiers & Qt.ControlModifier) && event.text >= " " && event.text !== "\u007f" && (event.text !== " " || HubState.query !== ""))
+            HubState.query += event.text;
+        else
             event.accepted = false;
-        }
     }
 
     Rectangle {

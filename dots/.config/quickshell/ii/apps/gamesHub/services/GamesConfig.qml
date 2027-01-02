@@ -43,6 +43,8 @@ Singleton {
             property bool showBar: true
             /// Reads the controllers. Off, only the keyboard and the mouse move in the hub.
             property bool controller: true
+            /// Pauses the game while the menu is over it. One that is online can lose its connection.
+            property bool pauseInMenu: false
 
             /// "banner" (the game and two lists), "lists" or "hero".
             property string layout: "banner"

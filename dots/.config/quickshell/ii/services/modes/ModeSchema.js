@@ -245,6 +245,8 @@ var GAME_MODE_OPTIONS = {
     "decoration:rounding_power": 2,
     "general:allow_tearing": 1
 };
+// The gaming mode's too: it can pause a game, and Hyprland would offer to close it for not answering.
+var GAMING_MODE_OPTIONS = Object.assign({ "misc:enable_anr_dialog": 0 }, GAME_MODE_OPTIONS);
 var GAME_MODE_RULE_MARKER = "shell:game-mode-opaque";
 var GAME_MODE_RULE = 'hl.window_rule({name="' + GAME_MODE_RULE_MARKER + '",match={class=".*"},'
     + 'opacity="1.0 override 1.0 override 1.0 override",opaque=true})';

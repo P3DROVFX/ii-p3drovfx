@@ -3,7 +3,7 @@ import qs.services
 
 /**
  * The sheet on the right: a title, some facts, and rows that are gone through with the arrows.
- * What is in it comes from GameSheet, SettingsSheet or PowerSheet.
+ * What is in it comes from GameSheet, SettingsSheet, PowerSheet or GameMenu.
  */
 Rectangle {
     id: root
@@ -16,6 +16,14 @@ Rectangle {
     property var rows: []
     property var facts: []
     property int index: 0
+
+    signal closed
+
+    onClosed: HubState.sheet = ""
+
+    // All of it, for who gives it a window of its own.
+    implicitHeight: list.y + root.rows.length * (line + list.spacing) + Math.round(20 * HubTheme.u)
+    readonly property real line: Math.round(68 * HubTheme.u)
 
     color: HubTheme.m3surfaceContainerLow
     radius: Math.round(32 * HubTheme.u)
@@ -42,7 +50,7 @@ Rectangle {
             break;
         case "back":
         case "menu":
-            HubState.sheet = "";
+            root.closed();
             break;
         }
         list.positionViewAtIndex(root.index, ListView.Contain);
@@ -56,7 +64,7 @@ Rectangle {
             return;
         row.act();
         if (row.close)
-            HubState.sheet = "";
+            root.closed();
     }
 
     // Under everything, so that a click on the sheet is not one on what is behind it.
@@ -113,7 +121,7 @@ Rectangle {
             readonly property color content: focused ? HubTheme.m3onPrimary : HubTheme.m3onSurface
 
             width: ListView.view.width
-            height: Math.round(68 * HubTheme.u)
+            height: root.line
             radius: Math.round(20 * HubTheme.u)
             color: focused ? HubTheme.m3primary : hover.containsMouse ? HubTheme.m3surfaceContainerHigh : "transparent"
 
@@ -191,7 +199,7 @@ Rectangle {
 
         footer: Column {
             width: ListView.view?.width ?? 0
-            topPadding: Math.round(16 * HubTheme.u)
+            topPadding: root.facts.length > 0 ? Math.round(16 * HubTheme.u) : 0
             spacing: Math.round(10 * HubTheme.u)
 
             Repeater {

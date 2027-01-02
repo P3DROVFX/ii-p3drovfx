@@ -12,8 +12,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    /// Who the controller is for. With a game in front only the middle button is read.
-    property bool forHub: true
+    /// Who the controller is for: "hub", "alone" (the hub, and a game that is open must not
+    /// hear it) or "game", when only the middle button is read.
+    property string mode: "hub"
     /// "xbox", "playstation" or "nintendo", one for each that is connected.
     property var kinds: []
     readonly property bool connected: root.kinds.length > 0
@@ -21,11 +22,11 @@ Singleton {
 
     signal pressed(name: string)
 
-    onForHubChanged: root.tell()
+    onModeChanged: root.tell()
 
     function tell(): void {
         if (reader.running)
-            reader.write(root.forHub ? "hub\n" : "game\n");
+            reader.write(`${root.mode}\n`);
     }
 
     Process {

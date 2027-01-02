@@ -37,6 +37,7 @@ HubSheet {
             step: way => root.nextLayout(way)
         },
         { icon: "toolbar", text: HubText.tr("Show the bar"), on: root.options.showBar, act: () => root.options.showBar = !root.options.showBar },
+        { icon: "pause_circle", text: HubText.tr("Pause the game with its menu open"), on: root.options.pauseInMenu, act: () => root.options.pauseInMenu = !root.options.pauseInMenu },
         { icon: "stadia_controller", text: HubText.tr("Use controllers"), on: root.options.controller, act: () => root.options.controller = !root.options.controller }
     ].concat(root.everyList.map(name => ({
                 icon: "view_list",

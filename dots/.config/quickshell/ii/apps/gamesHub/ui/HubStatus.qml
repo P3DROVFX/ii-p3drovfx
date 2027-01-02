@@ -12,7 +12,6 @@ Item {
     readonly property var game: GameLibrary.find(HubState.subject)
     readonly property var session: GameSession.current
     readonly property string code: HubState.failure?.code ?? ""
-    property bool armed: false
 
     readonly property string heading: {
         if (root.view === "failed")
@@ -56,15 +55,7 @@ Item {
         return [
             back,
             root.session?.paused ? { icon: "play_arrow", text: HubText.tr("Resume"), act: () => GameSession.resume() } : { icon: "pause", text: HubText.tr("Pause"), act: () => GameSession.pause() },
-            {
-                icon: "close",
-                text: HubText.tr(root.armed ? "Press again: what was not saved is lost" : "Close the game"),
-                act: () => {
-                    if (root.armed)
-                        GameSession.stop();
-                    root.armed = !root.armed;
-                }
-            },
+            { icon: "close", text: HubText.closing(true), act: () => HubState.closeGame() },
             see
         ];
     }
@@ -81,11 +72,11 @@ Item {
             return false;
         case "left":
             HubState.action = Math.max(0, Math.min(HubState.action, root.actions.length - 1) - 1);
-            root.armed = false;
+            HubState.disarm();
             break;
         case "right":
             HubState.action = Math.min(root.actions.length - 1, HubState.action + 1);
-            root.armed = false;
+            HubState.disarm();
             break;
         case "accept":
             root.actions[Math.min(HubState.action, root.actions.length - 1)].act();
@@ -98,7 +89,10 @@ Item {
     }
 
     onViewChanged: HubState.action = 0
-    Component.onCompleted: HubState.action = 0
+    Component.onCompleted: {
+        HubState.action = 0;
+        HubState.disarm();
+    }
 
     SystemClock {
         id: clock

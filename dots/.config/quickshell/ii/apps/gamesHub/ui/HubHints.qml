@@ -19,6 +19,8 @@ Rectangle {
             return [t("accept", "Write"), t("favorite", "Erase"), t("search", "Space"), t("back", "Done")];
         case "typing":
             return [t("accept", "See the results"), t("back", "Cancel")];
+        case "menu":
+            return [t("accept", "Choose"), t("back", "Back to the game")];
         case "status":
             return [t("accept", "Choose"), t("back", "See the library")];
         case "volume":

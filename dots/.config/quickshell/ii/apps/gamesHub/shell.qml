@@ -65,24 +65,47 @@ ShellRoot {
         }
     }
 
+    /// Over the game, on the screen with the focus.
+    LazyLoader {
+        id: menu
+        active: HubState.menu
+        onActiveChanged: if (!menu.active)
+            Qt.callLater(gc)
+
+        MenuWindow {
+            screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? root.screen
+            // A game that was paused stays so, and the hub says it.
+            onHub: {
+                root.show();
+                HubState.menu = false;
+            }
+        }
+    }
+
     /// An empty workspace, where the hub is what there is.
     function show(): void {
+        const from = Hyprland.focusedMonitor ?? surface.monitor;
+        if (surface.covered || from !== surface.monitor)
+            HubState.cameFrom = from?.activeWorkspace?.id ?? 0;
+        if (from !== surface.monitor)
+            Hyprland.dispatch(`hl.dsp.focus({ monitor = ${JSON.stringify(root.screen.name)} })`);
         if (surface.covered) {
-            HubState.cameFrom = surface.monitor?.activeWorkspace?.id ?? 0;
             Hyprland.dispatch("hl.dsp.focus({ workspace = 'empty' })");
         } else {
             surface.takeKeyboard();
         }
     }
 
-    /// Hub.qml's commands, and "home": from a game to the hub, and from there back to the game.
+    /// Hub.qml's commands, and "home": the menu over a game, and from the hub back to the game.
     function command(name: string): void {
         if (surface.locked)
             return;
-        if (name !== "home")
+        if (HubState.menu)
+            name === "home" ? HubState.closeMenu() : menu.item?.command(name);
+        else if (name !== "home")
             surface.command(name);
         else if (!surface.inFront)
-            root.show();
+            GameSession.current?.state === "running" ? HubState.openMenu() : root.show();
         else if (HubState.view === "playing" && !HubState.browsing)
             HubState.returnToGame();
         else if (HubState.sheet !== "")
@@ -113,6 +136,15 @@ ShellRoot {
         onPressed: GamingMode.exit()
     }
 
+    GlobalShortcut {
+        name: "gamesHubHome"
+        description: "The menu over the game, and from the hub back to the game"
+        onPressed: {
+            HubState.device = "keys";
+            root.command("home");
+        }
+    }
+
     IpcHandler {
         target: "gamesHub"
 
@@ -130,9 +162,9 @@ ShellRoot {
                 HubState.play(game);
         }
 
-        /// The commands of Hub.qml, for a remote or a test: up, down, accept, back…
+        /// What a controller asks, for a remote or a test: up, down, accept, back, home…
         function command(name: string): void {
-            surface.command(name);
+            root.command(name);
         }
 
         function rescan(): void {

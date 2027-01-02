@@ -86,8 +86,8 @@ PanelWindow {
 
     Binding {
         target: HubPad
-        property: "forHub"
-        value: root.inFront && !root.locked
+        property: "mode"
+        value: root.locked || !(root.inFront || HubState.menu) ? "game" : GameSession.current ? "alone" : "hub"
     }
 
     property bool locked: false

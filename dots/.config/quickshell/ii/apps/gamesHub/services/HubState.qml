@@ -46,6 +46,11 @@ Singleton {
     property bool browsing: false
     property var notice: null
 
+    /// The menu over the game.
+    property bool menu: false
+    /// Closing a game takes two presses, and a third one when it does not go: "", "armed", "asked" or "stuck".
+    property string closing: ""
+
     signal barPressed
 
     readonly property string view: {
@@ -113,6 +118,39 @@ Singleton {
             GameSession.launch(game.id);
     }
 
+    function openMenu(): void {
+        if (GameSession.current?.state !== "running")
+            return;
+        root.disarm();
+        root.menu = true;
+        if (GamesConfig.options.pauseInMenu)
+            GameSession.pause();
+    }
+
+    /// In the game nothing says that it is paused, so it is not.
+    function closeMenu(): void {
+        if (GameSession.current?.paused || GameSession.pauseAsked)
+            GameSession.resume();
+        root.menu = false;
+    }
+
+    function closeGame(): void {
+        if (root.closing === "stuck") {
+            GameSession.stop(true);
+        } else if (root.closing === "armed") {
+            GameSession.stop();
+            root.closing = "asked";
+            patience.restart();
+        } else if (root.closing === "") {
+            root.closing = "armed";
+        }
+    }
+
+    function disarm(): void {
+        if (root.closing === "armed")
+            root.closing = "";
+    }
+
     function returnToGame(): void {
         if (GameSession.current?.paused)
             GameSession.resume();
@@ -139,6 +177,13 @@ Singleton {
     }
 
     Timer {
+        id: patience
+        interval: 5000
+        onTriggered: if (root.closing === "asked")
+            root.closing = "stuck"
+    }
+
+    Timer {
         id: forget
         interval: 8000
         onTriggered: root.notice = null
@@ -146,6 +191,12 @@ Singleton {
 
     Connections {
         target: GameSession
+        function onCurrentChanged(): void {
+            if (GameSession.current)
+                return;
+            root.menu = false;
+            root.closing = "";
+        }
         function onEnded(session: var): void {
             root.browsing = false;
             root.failure = null;

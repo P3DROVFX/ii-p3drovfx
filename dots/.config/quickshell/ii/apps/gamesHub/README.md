@@ -13,7 +13,7 @@ What is drawn is only in memory while it can be seen. It goes as soon as a game 
 | Folder | What |
 | --- | --- |
 | `services/` | The library, the game that is open, settings, where the person is, colours and texts. No interface |
-| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome` and `HubLibrary` are the pages, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar |
+| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome` and `HubLibrary` are the pages, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar, `MenuWindow` and `GameMenu` are the menu over the game |
 | `ui/translations/` | One file for each language. English is in the code |
 | `../../scripts/games/` | Reading the launchers and opening the games: see its README |
 
@@ -32,13 +32,25 @@ Everything can be reached with the keyboard alone and with a controller alone, a
 | `tabPrevious`, `tabNext`, home and library | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
 | `previous`, `next`, a page of covers or a filter | Page Up and Down | LT and RT | L2 and R2 | ZL and ZR |
 | `undo` | Ctrl + Z | View | Create | − |
-| `home`, from a game to the hub and back | | middle button | the same | the same |
+| `home`, the menu over a game, and from the hub back to the game | Super + Alt + G | middle button | the same | the same |
 
 Letters move and do things, so a search is opened first. Inside it every letter is written, and Enter goes to the results, where they move again. With a controller the letters are on the screen.
 
+The keys are in `services/HubKeys.qml`, and the buttons in `scripts/games/gamepad.py`.
+
 Above the navigation there is the bar, with the workspaces and the volume. In a sheet, left and right change the value of a row.
 
-`scripts/games/gamepad.py` reads the controllers, from `/dev/input`, and only while the hub is in front. With a game in front the kernel passes on nothing but the middle button. To try the commands without a controller:
+## The menu over the game
+
+It pauses, changes the volume, goes to the library and closes the game. Its window exists only while it is open, and is as large as what is in it. Going back to the game always resumes it, since nothing in a game says that it is paused. Going to the library leaves it paused. `pauseInMenu` in the settings pauses whenever the menu opens, and is off because a game that is online can lose its connection.
+
+Closing takes a second press. A game that is still there five seconds later can be forced with a third.
+
+Games read the controller whether or not they have the focus, so while the menu, or the hub with a game open, is in front, `gamepad.py` takes the controller for itself (`EVIOCGRAB`) and gives it back after. It waits for every button to be let go first. A game that reads the device in another way (`hidraw`, as some do with PlayStation controllers) still hears it.
+
+## Controllers
+
+`scripts/games/gamepad.py` reads them, from `/dev/input`, and only while the hub is in front. With a game in front the kernel passes on nothing but the middle button. To try the commands without a controller:
 
 ```
 qs -p ~/.config/quickshell/ii/apps/gamesHub/shell.qml ipc call gamesHub command down

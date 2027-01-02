@@ -35,6 +35,17 @@ class GamingModeContract(unittest.TestCase):
             self.assertIn("function toggle()", text)
         self.assertIn('name: "lock"', entry)
 
+    def test_the_key_of_the_menu_over_the_game(self):
+        keys = (ROOT.parents[1] / "hypr/hyprland/keybinds.lua").read_text()
+        name = re.search(r'hl\.bind\("SUPER \+ ALT \+ G", hl\.dsp\.global\("quickshell:(\w+)"\)', keys).group(1)
+        self.assertIn(f'name: "{name}"', ENTRY.read_text())
+
+    def test_hyprland_options_of_the_gaming_mode_are_taken_back(self):
+        """One that is only turned on would stay after the mode, in the person's own desktop."""
+        full = (ROOT / "services/FullGameMode.qml").read_text()
+        self.assertIn('name === "gamesHub" ? ModeSchema.GAMING_MODE_OPTIONS', full)
+        self.assertIn("resetMany(Object.keys(ModeSchema.GAMING_MODE_OPTIONS)", full)
+
     def test_functions_that_qt_javascript_does_not_have(self):
         for file in self.files():
             code = re.sub(r"//.*", "", file.read_text())
@@ -42,7 +53,7 @@ class GamingModeContract(unittest.TestCase):
 
     def test_a_controller_and_the_keyboard_ask_for_the_same_things(self):
         """A name that one of them sends and nobody answers would be a dead button."""
-        hub = (HUB / "ui/Hub.qml").read_text()
+        hub = (HUB / "services/HubKeys.qml").read_text()
         sys.path.insert(0, str(ROOT / "scripts/games"))
         import gamepad
         pads = {name for vendor in (0, gamepad.SONY, gamepad.NINTENDO) for name in gamepad.Pad(vendor, {}).buttons.values()}

@@ -56,6 +56,20 @@ Singleton {
         }
     }
 
+    /// The button that closes the game. `whole` says what is lost too, where there is room for it.
+    function closing(whole: bool): string {
+        switch (HubState.closing) {
+        case "armed":
+            return root.tr(whole ? "Press again: what was not saved is lost" : "Press again");
+        case "asked":
+            return root.tr("Closing…");
+        case "stuck":
+            return root.tr("It did not close. Force it");
+        default:
+            return root.tr("Close the game");
+        }
+    }
+
     function listName(name: string): string {
         switch (name) {
         case "continue":

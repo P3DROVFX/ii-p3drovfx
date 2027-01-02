@@ -24,6 +24,8 @@ Singleton {
     readonly property bool playing: root.current?.state === "running" && !root.current.paused
     readonly property bool launching: launcher.running && launcher.command[2] === "launch"
     readonly property string launchingId: launcher.wanted
+    /// What was last asked. `current.paused` comes a moment later.
+    property bool pauseAsked: false
 
     signal opened(session: var)
     /// The game's own launcher is asking where to install it.
@@ -68,16 +70,38 @@ Singleton {
     }
 
     function pause(): void {
+        root.pauseAsked = true;
         root.tell("pause");
     }
 
     function resume(): void {
+        root.pauseAsked = false;
         root.tell("resume");
     }
 
     function tell(what: string): void {
-        if (root.current)
-            Quickshell.execDetached(["python3", GamesConfig.script, what, root.current.id]);
+        if (!root.current)
+            return;
+        teller.waiting = teller.waiting.concat([["python3", GamesConfig.script, what, root.current.id]]);
+        if (!teller.running)
+            root.tellNext();
+    }
+
+    /// In the order they were asked: a pause that arrived after its resume would last for ever.
+    function tellNext(): void {
+        if (teller.waiting.length === 0)
+            return;
+        teller.command = teller.waiting[0];
+        teller.waiting = teller.waiting.slice(1);
+        teller.running = true;
+    }
+
+    Process {
+        id: teller
+        property var waiting: []
+        command: []
+        onRunningChanged: if (!teller.running)
+            root.tellNext()
     }
 
     function read(text: string): void {

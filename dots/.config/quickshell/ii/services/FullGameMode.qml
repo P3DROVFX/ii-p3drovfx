@@ -60,7 +60,7 @@ Singleton {
         // Already in game mode: the overrides are on, and the marker knows whose they are.
         const restore = !root.running && !root.hyprlandGameModeOn;
         if (restore)
-            HyprlandConfig.setMany(ModeSchema.GAME_MODE_OPTIONS, { addLines: [ModeSchema.GAME_MODE_RULE] });
+            HyprlandConfig.setMany(name === "gamesHub" ? ModeSchema.GAMING_MODE_OPTIONS : ModeSchema.GAME_MODE_OPTIONS, { addLines: [ModeSchema.GAME_MODE_RULE] });
         root.swapWhenWritten(["enter", root.running ? "keep" : restore ? "1" : "0", name]);
     }
 
@@ -105,7 +105,7 @@ Singleton {
         printErrors: false
         onLoaded: {
             if (sessionFile.text().trim() === "1")
-                HyprlandConfig.resetMany(Object.keys(ModeSchema.GAME_MODE_OPTIONS), {
+                HyprlandConfig.resetMany(Object.keys(ModeSchema.GAMING_MODE_OPTIONS), {
                     removeMatching: [ModeSchema.GAME_MODE_RULE_MARKER]
                 });
             Quickshell.execDetached(["bash", root.swapScript, "recover"]);
