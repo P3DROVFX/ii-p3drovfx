@@ -6,6 +6,7 @@
     show ID                 all that is known of one game
     about ID [--language L] what the shops say of it: texts, pictures, trailers, reviews and news
     picture ID N            one of those pictures, in the size of the screen
+    video ID                the beginning of its trailer in Steam's shop, for behind the hub
     launch ID               opens a game and follows it until it ends
     install ID              opens the launcher that installs a game of the account
     open LAUNCHER [PAGE]    opens a launcher or an emulator by itself: steam, heroic, retroarch…
@@ -32,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ii_games import about, apps, art, emulators, launch, launchers, library, owned, paths, programs, steam, transfers  # noqa: E402
+from ii_games import about, apps, art, emulators, launch, launchers, library, owned, paths, programs, steam, transfers, videos  # noqa: E402
 
 KEYS = {"fav": bool, "hidden": bool, "title": str, "options": str, "emulator": str, "gamemode": bool, "mangohud": bool}
 
@@ -111,7 +112,7 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     for name in ("scan", "list", "status", "emulators", "doctor"):
         commands.add_parser(name)
-    for name in ("show", "launch", "install", "explain", "remove"):
+    for name in ("show", "launch", "install", "explain", "remove", "video"):
         commands.add_parser(name).add_argument("id")
     one = commands.add_parser("open")
     one.add_argument("id")
@@ -163,6 +164,8 @@ def main(argv: list[str]) -> int:
         out = about.show(args.id, args.language, say)
     elif args.command == "picture":
         out = about.picture(args.id, args.index)
+    elif args.command == "video":
+        out = videos.get(args.id)
     elif args.command == "downloads":
         out = transfers.follow(say, args.wait)
     elif args.command == "explain":

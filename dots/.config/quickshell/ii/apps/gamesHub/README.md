@@ -55,6 +55,16 @@ The search is the page's own: of games, or of programs in the programs page.
 
 The list of launchers and emulators opens them by themselves. Their banners are drawn by `LauncherArt`: shapes in a colour for each one, and the icon it has in the menus. Nobody's artwork is in the repository, so a new one needs nothing but its line in `scripts/games/ii_games/launchers.py`, and a hue if the one that comes from its name does not suit it.
 
+## Choosing the program of a system
+
+An emulator is found by itself as a command, a Flatpak, a menu entry or an AppImage anywhere in the home. When none opens a system, the page that says so has "Choose the program", which is also in the options of the game. `ProgramSheet` shows what `games.py programs` found, and the folders as rows: a file dialog cannot be used with a controller. What is chosen is kept in `emulators` of the settings, for all of that system.
+
+## The video behind the home
+
+When the focus rests for four seconds on a game of Steam, the beginning of its trailer takes the place of the art, with no sound (`HubVideo`, `BackdropVideo`). `games.py video` takes its first forty seconds from the store, in 720 lines at most, as a file: played again it costs no network. It goes as soon as the game is another one, the page changes, a window covers the hub, the screen is locked or a game opens, and after four times with nobody touching anything. `videos` in the settings turns it off.
+
+`HubBackdrop` names `BackdropVideo.qml` as a text, so Qt Multimedia is not loaded before the first video. Over sway and with no graphics card, private memory went up by about 40 MB with the video and came back to what it would be without it, with the allocator options that `swap.sh` gives this process. The decoding is done by the processor, as in the rest of the shell.
+
 ## The system tray
 
 This process shows the tray while the full shell is not here (`HubTray`). The menus are read with `QsMenuOpener` and drawn as rows of a sheet, so that QtWidgets is not loaded and a controller can use them.
@@ -65,7 +75,7 @@ This process shows the tray while the full shell is not here (`HubTray`). The me
 
 ## Games that are not installed
 
-They are in a list of their own. Installing always goes through the launcher, which asks where to and starts it: Steam has no way for another program to do that, or to pause a download, so the hub shows no button for it. What it shows is how the download goes (`HubDownloads`), and "See the download" opens the launcher where it can be paused or cancelled.
+They are in a list of their own. When it is empty it says why: no account, files that could not be read, or everything installed. Installing always goes through the launcher, which asks where to and starts it: Steam has no way for another program to do that, or to pause a download, so the hub shows no button for it. What it shows is how the download goes (`HubDownloads`), and "See the download" opens the launcher where it can be paused or cancelled.
 
 ## Motion
 

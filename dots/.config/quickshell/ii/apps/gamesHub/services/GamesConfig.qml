@@ -109,6 +109,8 @@ Singleton {
             property bool mangohud: false
             /// Downloads the covers and banners that no launcher has on this machine.
             property bool downloadArt: true
+            /// Plays the trailer of a game of Steam behind the home, with no sound, when the focus rests on it.
+            property bool videos: true
         }
     }
 }

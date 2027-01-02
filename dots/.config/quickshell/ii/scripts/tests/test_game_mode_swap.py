@@ -71,7 +71,7 @@ class SwapTests(unittest.TestCase):
         self.fail(f"started: {self.started()}")
 
     def test_in_and_out_restarts_the_process_each_time(self):
-        hub = f"-p {ROOT}/apps/gamesHub/shell.qml narenas:1"
+        hub = f"-p {ROOT}/apps/gamesHub/shell.qml narenas:1,background_thread:true,dirty_decay_ms:2000,muzzy_decay_ms:0"
         enter = self.swap("enter", "1", "gamesHub")
         self.until(lambda: self.started() == [hub])
         self.assertEqual((self.state / "active").read_text().strip(), "1")

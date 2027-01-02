@@ -20,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "games"))
 
-from ii_games import about, apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, programs, roms, shops, steam, transfers, vdf, watch  # noqa: E402
+from ii_games import about, apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, programs, roms, shops, steam, transfers, vdf, videos, watch  # noqa: E402
 import games as games_cli  # noqa: E402
 
 
@@ -948,6 +948,69 @@ class AboutTests(Home):
         about._forget_old()
         self.assertEqual(len(list(about.folder().iterdir())), about.GAMES)
         self.assertFalse((about.folder() / "0").exists())
+
+
+class VideoTests(Home):
+    MASTER = ('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",URI="a.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080,CODECS="avc1.64,mp4a"\nbig.m3u8?t=1\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=1280x720,CODECS="avc1.64,mp4a"\nmiddle.m3u8?t=1\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,CODECS="avc1.64,mp4a"\nsmall.m3u8\n')
+
+    def setUp(self):
+        super().setUp()
+        self.steam({"10": {"name": "Farol"}})
+        library.scan()
+        self.asked = []
+        pieces = "".join(f"#EXTINF:4.0,\np{i}.m4s\n" for i in range(30))
+        self.site = {"m.m3u8": self.MASTER, "middle.m3u8": f'#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n{pieces}', "init.mp4": "\0\0\0\x08ftyp", **{f"p{i}.m4s": f"<{i}>" for i in range(30)}}
+        self.movies = [{"hls_h264": "https://shop.test/1/m.m3u8?t=5"}]
+
+        def get(url, timeout=6.0):
+            self.asked.append(url)
+            if self.site is None:
+                raise art.Unreachable
+            if "appdetails" in url:
+                return json.dumps({"10": {"data": {"movies": self.movies}}}).encode()
+            return self.site.get(url.split("?")[0].split("/")[-1], "").encode()
+        patch = mock.patch.object(art, "_get", get)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_beginning_in_a_middle_size_and_only_once(self):
+        out = videos.get("steam:10")
+        self.assertEqual(Path(out["file"]).read_text(), "\0\0\0\x08ftyp" + "".join(f"<{i}>" for i in range(10)))
+        self.assertFalse([u for u in self.asked if "big" in u or "a.m3u8" in u])
+        self.asked.clear()
+        self.assertEqual((videos.get("steam:10"), self.asked), (out, []))
+
+    def test_what_is_not_there_is_not_asked_for_again(self):
+        self.movies = []
+        self.assertEqual(videos.get("steam:10")["code"], "none")
+        self.asked.clear()
+        self.assertEqual((videos.get("steam:10")["code"], self.asked), ("none", []))
+        self.assertEqual(videos.get("steam:99")["code"], "none")
+
+    def test_with_no_network_it_is_tried_another_time(self):
+        site, self.site = self.site, None
+        self.assertEqual(videos.get("steam:10")["code"], "offline")
+        self.site = site
+        self.assertTrue(videos.get("steam:10")["ok"])
+
+    def test_a_piece_that_did_not_come_ends_it_there(self):
+        del self.site["p3.m4s"]
+        self.assertTrue(Path(videos.get("steam:10")["file"]).read_text().endswith("<0><1><2>"))
+
+    def test_a_list_that_names_another_place_is_not_followed(self):
+        for name, text in {"m.m3u8": self.MASTER.replace("middle.m3u8", "https://else.test/middle.m3u8"), "middle.m3u8": '#EXTM3U\n#EXT-X-MAP:URI="file:///etc/passwd"\n#EXTINF:4,\np0.m4s\n'}.items():
+            with self.subTest(name=name), mock.patch.dict(self.site, {name: text}):
+                self.assertEqual(videos.get("steam:10")["code"], "none")
+                self.assertFalse([u for u in self.asked if "else.test" in u or "passwd" in u])
+                (videos.folder() / "10.mp4").unlink()
+
+    def test_only_the_last_ones_are_kept(self):
+        for i in range(videos.KEPT + 3):
+            os.utime(write(videos.folder() / f"{100 + i}.mp4", "x"), (i + 1, i + 1))
+        videos.get("steam:10")
+        self.assertEqual(len(list(videos.folder().iterdir())), videos.KEPT + 1)
+        self.assertFalse((videos.folder() / "100.mp4").exists())
 
 
 class ArtTests(Home):

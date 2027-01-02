@@ -61,6 +61,7 @@ HubSheet {
         { icon: "speed", text: "GameMode", on: root.options.gamemode, act: () => root.options.gamemode = !root.options.gamemode },
         { icon: "monitoring", text: "MangoHud", on: root.options.mangohud, act: () => root.options.mangohud = !root.options.mangohud },
         { icon: "image", text: HubText.tr("Download missing covers"), on: root.options.downloadArt, act: () => root.options.downloadArt = !root.options.downloadArt },
+        { icon: "movie", text: HubText.tr("Videos of Steam's games in the home"), on: root.options.videos, act: () => root.options.videos = !root.options.videos },
         { icon: "refresh", text: HubText.tr("Look for games again"), value: GameLibrary.scanning ? HubText.tr("Looking…") : "", act: () => GameLibrary.scan() }
     ])
 }

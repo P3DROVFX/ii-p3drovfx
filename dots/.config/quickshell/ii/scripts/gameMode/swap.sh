@@ -66,9 +66,12 @@ start_full_shell() {
 # A shell that cannot load its file exits at once, and would leave a screen with nothing on
 # it and no key that works. In that case the full shell comes back, and says so.
 start_light_shell() {
-    local name="$1" token="$$-$1" pid
+    local name="$1" token="$$-$1" pid memory=narenas:1
+    # The hub plays a video and then does nothing for hours: what it took is given back in
+    # seconds, by a thread of the allocator, and not when something else is allocated.
+    [ "$name" = gamesHub ] && memory=narenas:1,background_thread:true,dirty_decay_ms:2000,muzzy_decay_ms:0
     echo "$token" > "$state/light"
-    MALLOC_CONF=narenas:1 setsid qs -p "$(entry "$name")" >"$state/$name.log" 2>&1 9>&- </dev/null &
+    MALLOC_CONF=$memory setsid qs -p "$(entry "$name")" >"$state/$name.log" 2>&1 9>&- </dev/null &
     pid=$!
     # From here on another swap may run: leaving right away is allowed.
     exec 9>&-

@@ -102,6 +102,12 @@ PanelWindow {
         value: root.inFront && !root.locked && GameSession.current === null
     }
 
+    Binding {
+        target: HubVideo
+        property: "front"
+        value: root.inFront && root.needed && !root.locked && GameSession.current === null
+    }
+
     property bool locked: false
 
     function command(name: string): void {

@@ -79,6 +79,13 @@ class GamingModeContract(unittest.TestCase):
         self.assertIn('name === "gamesHub" ? ModeSchema.GAMING_MODE_OPTIONS', full)
         self.assertIn("resetMany(Object.keys(ModeSchema.GAMING_MODE_OPTIONS)", full)
 
+    def test_what_plays_videos_is_not_in_memory_until_there_is_one(self):
+        """A type that is named is loaded with who names it, used or not. A text is not."""
+        mine = [f for f in self.files() if "QtMultimedia" in f.read_text()]
+        self.assertEqual([f.name for f in mine if "import QtMultimedia" in f.read_text()], ["BackdropVideo.qml"])
+        for file in self.files():
+            self.assertNotIn("BackdropVideo {", file.read_text(), file.name)
+
     def test_functions_that_qt_javascript_does_not_have(self):
         for file in self.files():
             code = re.sub(r"//.*", "", file.read_text())

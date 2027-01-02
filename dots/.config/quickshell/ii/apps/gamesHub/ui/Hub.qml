@@ -181,6 +181,12 @@ FocusScope {
         dim: status.item ? 0 : details.item ? 0.55 : root.atHome ? 0 : 0.45
     }
 
+    Binding {
+        target: HubVideo
+        property: "game"
+        value: root.atHome && page.item ? page.item.game : null
+    }
+
     Loader {
         id: page
         anchors.fill: parent

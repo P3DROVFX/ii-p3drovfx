@@ -11,6 +11,8 @@ python3 games.py launch ID       opens the game and follows it
 python3 games.py install ID      opens the launcher that installs a game of the account
 python3 games.py downloads       how the downloads of Steam and Heroic go, until they end
 python3 games.py about ID        what the shops say of a game
+python3 games.py video ID        the beginning of its trailer, without sound, for behind the hub
+python3 games.py programs switch what can be chosen to open the games of a system
 python3 games.py open steam      opens a launcher or an emulator by itself
 python3 games.py --help          the rest
 ```
@@ -33,7 +35,15 @@ A game that two sources have is one game, and the one that can open it wins. A d
 
 ## The account of Steam
 
-`ii_games/owned.py` reads the files where the client keeps what the account has and what each thing is called. No key, password or session is asked for or read. Steam changes the form of these files now and then: the ones known are the ones of 2022 to 2024 (one `appinfo.vdf`) and the one of December 2026 (256 files), whose exact widths were not published, so the reader checks each part by its length and its SHA-1 and does not guess. With a form it does not know, `doctor` says so, and the names come from Steam's shop by their numbers, if downloading art is allowed.
+`ii_games/owned.py` reads the files where the client keeps what the account has and what each thing is called. No key, password or session is asked for or read. Steam changes the form of these files now and then: the ones known are the ones of 2022 to 2024 (one `appinfo.vdf`) and the one of December 2026 (256 files, each with its own index and names, as [SteamAppInfo](https://github.com/xPaw/SteamAppInfo) describes them). Where an index begins is checked by the SHA-1 of the first thing in it, and without an index the things are read one after the other. With a form it does not know, the numbers come from what the client has seen (its pictures and the options of each game) and the names from Steam's shop, if downloading art is allowed.
+
+`note` in the source is why there is nothing to install: `noAccount`, `unread` or `allHere`. `doctor` prints the size and the first bytes of each file and how many things came out of it. It prints no e-mail, no name of the account and no token, and `~` in place of the home, so that it can be copied and sent.
+
+## Where emulators are looked for
+
+In this order: a command (also in the folders of the home that a session may not have in its `PATH`), a Flatpak, an entry of the menus that opens the program and not a game, and an AppImage anywhere in the home, three folders deep, in `/opt` and in other drives. What says that a file is an emulator is the beginning of its name, whatever version or machine comes after it. The newest one wins. One that is not allowed to run is not used, and launching says so (`asleep`).
+
+The folders of games that were added in Eden, Citron, yuzu, Azahar, Citra or Ryujinx are read from their own settings, whatever they are called.
 
 ## Downloads
 

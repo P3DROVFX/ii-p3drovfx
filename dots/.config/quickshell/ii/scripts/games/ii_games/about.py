@@ -63,8 +63,8 @@ def _names(values) -> list[str]:
     return [v for v in out if v]
 
 
-def _data(number: str, language: str) -> dict:
-    found = (art.ask("https://store.steampowered.com/api/appdetails", appids=number, l=language).get(number) or {}).get("data")
+def _data(number: str, language: str, **more: str) -> dict:
+    found = (art.ask("https://store.steampowered.com/api/appdetails", appids=number, l=language, **more).get(number) or {}).get("data")
     return found if isinstance(found, dict) else {}
 
 

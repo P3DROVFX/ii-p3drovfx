@@ -102,6 +102,43 @@ Item {
             front.source = ""
     }
 
+    // Over the picture, which stays for when the game is another one.
+    Loader {
+        id: film
+        /// The last one, while it goes.
+        property string file: ""
+        readonly property bool shown: HubVideo.file !== "" && HubVideo.file === film.file && (film.item?.ready ?? false)
+        z: 1
+        anchors.fill: parent
+        active: film.file !== ""
+        opacity: film.shown ? 1 : 0
+        Behavior on opacity {
+            HubMove {
+                motion: film.shown ? Appearance.animation.elementMoveEnter : Appearance.animation.elementMoveFast
+            }
+        }
+        function change(): void {
+            if (HubVideo.file !== "")
+                film.file = HubVideo.file;
+            else if (film.opacity === 0)
+                film.file = "";
+        }
+        onOpacityChanged: if (opacity === 0)
+            film.change()
+        onActiveChanged: {
+            if (film.active)
+                film.setSource("BackdropVideo.qml", { file: film.file });
+            else
+                Qt.callLater(gc);
+        }
+        Connections {
+            target: HubVideo
+            function onFileChanged(): void {
+                film.change();
+            }
+        }
+    }
+
     Loader {
         id: banner
         z: 1
