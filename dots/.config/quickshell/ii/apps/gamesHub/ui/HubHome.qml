@@ -13,7 +13,8 @@ Item {
     /// Above it there is the navigation.
     property real pageTop: 0
     /// The lists that have something, with at most what somebody would go through sideways.
-    readonly property var lists: GamesConfig.options.lists.map(name => {
+    /// Under the first one: what was chosen there does not move when a download begins.
+    readonly property var lists: Array.from(GamesConfig.options.lists).map((name, i) => i === 0 ? [name, "downloads"] : [name]).reduce((all, some) => all.concat(some), []).map(name => {
         const games = GameLibrary.list(name);
         return { name: name, total: games.length, games: games.slice(0, 40) };
     }).filter(list => list.total > 0)
@@ -131,7 +132,29 @@ Item {
         return false;
     }
 
-    onRowChanged: root.follow()
+    onRowChanged: {
+        root.keepName();
+        root.follow();
+    }
+    onListsChanged: {
+        // It left the list where it was asked for, and what took its place there is another game.
+        if (HubDownloads.ids.includes(HubDownloads.wanted)) {
+            if (HubState.rowName === "available" && HubState.zone === "rows") {
+                HubState.rowName = "downloads";
+                HubState.remember("downloads", HubDownloads.wanted);
+            }
+            HubDownloads.wanted = "";
+        }
+        const at = root.lists.findIndex(list => list.name === HubState.rowName);
+        if (at >= 0)
+            HubState.row = at;
+        root.keepName();
+    }
+
+    function keepName(): void {
+        HubState.rowName = root.lists[root.row]?.name ?? "";
+    }
+
     // Built again after a game or the library, it is where it was, with no movement.
     Component.onCompleted: root.settle()
 

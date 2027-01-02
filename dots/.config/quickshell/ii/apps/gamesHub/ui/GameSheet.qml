@@ -61,6 +61,9 @@ HubSheet {
                 }
             }
         ];
+        // What is done with an update is done there: when it begins, stopping it, and which goes first.
+        if (game.source === "steam" && (game.needsUpdate || HubDownloads.of(game.id)) && !HubText.downloading(game))
+            out.splice(1, 0, { icon: "download", text: HubText.tr("See the update in Steam"), close: true, act: () => HubState.seeDownload(game) });
         const emulators = root.details?.emulators ?? [];
         if (emulators.length > 1) {
             const now = emulators.find(e => root.emulatorKey(e) === root.emulator);

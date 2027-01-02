@@ -90,6 +90,11 @@ Item {
             color: HubTheme.m3onSurfaceVariant
             font.pixelSize: Math.round(20 * HubTheme.u)
         }
+        HubProgress {
+            visible: !root.compact && transfer !== null
+            transfer: root.game ? HubDownloads.of(root.game.id) : null
+            width: Math.round(480 * HubTheme.u)
+        }
         Row {
             visible: !root.compact
             topPadding: Math.round(10 * HubTheme.u)

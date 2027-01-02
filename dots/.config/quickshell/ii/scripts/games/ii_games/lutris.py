@@ -30,6 +30,12 @@ def command(gid: str, via: str) -> list[str]:
     return found.command([f"lutris:rungameid/{gid}"]) if found else []
 
 
+def install_command(service: str, appid: str, via: str) -> list[str]:
+    """Lutris looks for an installer of it, and asks the rest in its own window."""
+    found = program(via)
+    return found.command([f"lutris:install/{service}:{appid}"]) if found else []
+
+
 def _rows(db: Path) -> list[dict]:
     """Read only, and never waiting long for a Lutris that is writing. Raises sqlite3.Error."""
     with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2.0)) as conn:
@@ -46,6 +52,22 @@ def _rows(db: Path) -> list[dict]:
                 "SELECT game_id FROM games_categories JOIN categories ON categories.id = category_id WHERE categories.name = '.hidden'")}
             rows = [r for r in rows if r["id"] not in hidden]
     return [r for r in rows if not r.get("hidden")]
+
+
+# The shops that Lutris installs from. What Steam has is Steam's.
+_SHOPS = {"gog": "GOG", "egs": "Epic", "humblebundle": "Humble Bundle", "ubisoft": "Ubisoft", "ea_app": "EA", "amazon": "Amazon", "itchio": "itch", "battlenet": "Battle.net"}
+
+
+def _account(db: Path) -> list[dict]:
+    """What is on the accounts that were connected in it and is not installed, as it last saw them."""
+    with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2.0)) as conn:
+        conn.row_factory = sqlite3.Row
+        have = {r[1] for r in conn.execute("PRAGMA table_info(service_games)")}
+        if not {"service", "appid", "name"} <= have:
+            return []
+        here = {(r[0], str(r[1])) for r in conn.execute("SELECT service, service_id FROM games WHERE installed = 1")}
+        rows = [dict(r) for r in conn.execute("SELECT service, appid, name FROM service_games")]
+    return [r for r in rows if r["service"] in _SHOPS and r["name"] and (r["service"], str(r["appid"])) not in here]
 
 
 def _config(data: Path, config: Path, name: str) -> dict[str, str]:
@@ -90,6 +112,16 @@ def scan() -> dict:
             title = str(row.get("name") or "").strip()
             if title:
                 games.append(_entry(row, title, data, config, via))
+        try:
+            account = _account(db)
+        except sqlite3.Error as exc:
+            errors.append(f"{db}: {exc}")
+            continue
+        for row in account:
+            games.append(model.game(
+                f"lutris:{row['service']}:{row['appid']}", str(row["name"]).strip(), "lutris", runner="Lutris", store=_SHOPS[row["service"]], state=model.AVAILABLE,
+                launch={"kind": "lutris", "service": row["service"], "appid": str(row["appid"]), "via": via, "steam": ""},
+            ))
     return {"found": found, "games": games, "away": [], "errors": errors}
 
 

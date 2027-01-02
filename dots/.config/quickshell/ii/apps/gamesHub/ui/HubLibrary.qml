@@ -12,7 +12,7 @@ Item {
 
     property real pageTop: 0
     readonly property var filters: {
-        const names = ["favorites", "steam", "heroic", "lutris", "emulators", "available", "hidden"].filter(name => GameLibrary.list(name).length > 0);
+        const names = ["downloads", "favorites", "steam", "heroic", "lutris", "emulators", "available", "hidden"].filter(name => GameLibrary.list(name).length > 0);
         return ["all"].concat(names);
     }
     readonly property string filter: root.filters.includes(HubState.filter) ? HubState.filter : "all"

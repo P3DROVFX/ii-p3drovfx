@@ -6,7 +6,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import apps, model, paths, vdf
+from . import apps, model, owned, paths, vdf
 
 APP = "com.valvesoftware.Steam"
 # Tools that come as "games": the runtimes, Proton and the redistributables.
@@ -18,6 +18,8 @@ _UPDATE_REQUIRED = 2
 _WHOLE = 4
 # Update running, paused or started, uninstalling, reconfiguring, validating, adding
 # files, preallocating, downloading, staging, committing.
+_VALIDATING = 131072
+_PLACING = 524288 | 2097152 | 4194304  # preallocating, staging, committing
 _BUSY = 256 | 512 | 1024 | 2048 | 65536 | 131072 | 262144 | 524288 | 1048576 | 2097152 | 4194304
 
 
@@ -97,7 +99,7 @@ def libraries(root: Path) -> tuple[list[Path], list[Path]]:
     return here, away
 
 
-def _users(root: Path) -> list[Path]:
+def users(root: Path) -> list[Path]:
     """The accounts' folders, the last one that was used first."""
     found = [p for p in (root / "userdata").glob("*") if p.name.isdigit() and p.name != "0"]
     return sorted(found, key=lambda p: -_mtime(p / "config/localconfig.vdf"))
@@ -111,15 +113,15 @@ def _mtime(path: Path) -> float:
 
 
 def persona(root: Path) -> str:
-    users = [u for u in _get(_read(root / "config/loginusers.vdf"), "users").values() if isinstance(u, dict)]
-    users.sort(key=lambda u: u.get("mostrecent") != "1")
-    return users[0].get("personaname", "") if users else ""
+    people = [u for u in _get(_read(root / "config/loginusers.vdf"), "users").values() if isinstance(u, dict)]
+    people.sort(key=lambda u: u.get("mostrecent") != "1")
+    return people[0].get("personaname", "") if people else ""
 
 
 def _played(root: Path) -> dict[str, dict]:
     """Minutes and the last time for each game, of all the accounts that were used here."""
     out: dict[str, dict] = {}
-    for user in _users(root):
+    for user in users(root):
         store = _read(user / "config/localconfig.vdf")
         for appid, info in _get(store, "userlocalconfigstore", "software", "valve", "steam", "apps").items():
             if not isinstance(info, dict):
@@ -130,18 +132,48 @@ def _played(root: Path) -> dict[str, dict]:
     return out
 
 
-def _is_tool(appid: str, name: str, folder: Path) -> bool:
+def is_tool(appid: str, name: str, folder: Path) -> bool:
     return appid in _TOOL_IDS or bool(_TOOL_NAME.match(name)) or (folder / "toolmanifest.vdf").is_file()
 
 
-def manifest_state(manifest: dict) -> tuple[str, dict | None]:
-    """What Steam is doing with it. One that is updating is still a game: it stays in the library."""
+def manifest(acf: Path) -> dict:
+    return _get(_read(acf), "appstate")
+
+
+def is_busy(manifest: dict) -> bool:
+    """Not whole yet, or being changed. One with an update that did not begin is neither."""
     flags = vdf.number(manifest.get("stateflags"))
-    total, done = vdf.number(manifest.get("bytestodownload")), vdf.number(manifest.get("bytesdownloaded"))
-    progress = {"done": done, "total": total} if total > 0 and done < total else None
-    if flags & _WHOLE:
-        return (model.UPDATING if flags & _BUSY else model.INSTALLED), progress
-    return model.DOWNLOADING, progress
+    return not flags & _WHOLE or bool(flags & _BUSY)
+
+
+def phase(manifest: dict) -> str:
+    flags = vdf.number(manifest.get("stateflags"))
+    return "checking" if flags & _VALIDATING else "installing" if flags & _PLACING else "downloading"
+
+
+def progress(manifest: dict, library: Path) -> dict | None:
+    """How much of a download is here, by the space it takes: BytesDownloaded does not move until the end."""
+    total = vdf.number(manifest.get("bytestostage")) or vdf.number(manifest.get("bytestodownload"))
+    done, todo = 0, [library / "steamapps/downloading" / str(manifest.get("appid") or "0")]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        todo.append(Path(entry.path))
+                    else:
+                        done += entry.stat(follow_symlinks=False).st_blocks * 512
+        except OSError:
+            continue
+    done = max(done, vdf.number(manifest.get("bytesstaged")))
+    return {"done": min(done, total), "total": total} if total > 0 else None
+
+
+def manifest_state(manifest: dict) -> str:
+    """What Steam is doing with it. One that is updating is still a game: it stays in the library."""
+    if not vdf.number(manifest.get("stateflags")) & _WHOLE:
+        return model.DOWNLOADING
+    return model.UPDATING if is_busy(manifest) else model.INSTALLED
 
 
 def manifest_path(appid: str, library: str) -> Path:
@@ -149,7 +181,7 @@ def manifest_path(appid: str, library: str) -> Path:
 
 
 def scan() -> dict:
-    games, away, names, seen = [], [], [], set()
+    games, away, names, seen, errors = [], [], [], set(), []
     found = installs()
     for steam in found:
         if persona(steam.root):
@@ -162,13 +194,13 @@ def scan() -> dict:
                 manifest = _get(_read(acf), "appstate")
                 appid, name = str(manifest.get("appid") or ""), str(manifest.get("name") or "").strip()
                 folder = lib / "steamapps/common" / str(manifest.get("installdir") or "")
-                if not appid.isdigit() or not name or appid in seen or _is_tool(appid, name, folder):
+                if not appid.isdigit() or not name or appid in seen or is_tool(appid, name, folder):
                     continue
                 seen.add(appid)
-                state, progress = manifest_state(manifest)
+                state = manifest_state(manifest)
                 times = played.get(appid, {})
                 games.append(model.game(
-                    f"steam:{appid}", name, "steam", appid=appid, runner="Steam", state=state, progress=progress,
+                    f"steam:{appid}", name, "steam", appid=appid, runner="Steam", state=state, progress=progress(manifest, lib) if is_busy(manifest) else None,
                     needsUpdate=bool(vdf.number(manifest.get("stateflags")) & _UPDATE_REQUIRED),
                     root=str(lib), folder=str(folder) if folder.is_dir() else "",
                     size=vdf.number(manifest.get("sizeondisk")), playtime=times.get("playtime", 0),
@@ -177,13 +209,26 @@ def scan() -> dict:
                     launch={"kind": "steam", "gameid": appid, "appid": appid, "via": steam.via, "library": str(lib)},
                 ))
         games += _shortcuts(steam)
-    return {"found": bool(found) or bool(apps.find(["steam"], [APP])), "games": games, "away": away, "user": names[0] if names else ""}
+        account = owned.read(steam.root)
+        if account["error"]:
+            errors.append(f"the games that are not installed: {account['error']}")
+        for appid, about in account["games"].items():
+            if appid in seen or appid in _TOOL_IDS or _TOOL_NAME.match(about["name"]):
+                continue
+            seen.add(appid)
+            times = played.get(appid, {})
+            games.append(model.game(
+                f"steam:{appid}", about["name"], "steam", appid=appid, runner="Steam", state=model.AVAILABLE,
+                playtime=times.get("playtime", 0), last=times.get("last", 0) * 1000, art=local_art(steam.root, appid),
+                launch={"kind": "steam", "gameid": appid, "appid": appid, "via": steam.via},
+            ))
+    return {"found": bool(found) or bool(apps.find(["steam"], [APP])), "games": games, "away": away, "user": names[0] if names else "", "warnings": errors}
 
 
 def _shortcuts(steam: Steam) -> list[dict]:
     """The games from elsewhere that were added to Steam by hand."""
     out, seen = [], set()
-    for user in _users(steam.root):
+    for user in users(steam.root):
         path = user / "config/shortcuts.vdf"
         try:
             entries = vdf.parse_binary(path.read_bytes())[0].get("shortcuts", {})
@@ -252,7 +297,7 @@ def local_art(root: Path, appid: str) -> dict:
             if os.path.isfile(path):
                 out[kind] = path
                 break
-    for user in reversed(_users(root)):
+    for user in reversed(users(root)):
         out.update(_grid_art(user / "config/grid", appid))
     return out
 

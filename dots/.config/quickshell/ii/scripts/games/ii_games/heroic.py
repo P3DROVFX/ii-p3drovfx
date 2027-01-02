@@ -35,6 +35,12 @@ def command(store: str, app: str, via: str) -> list[str]:
     return ["xdg-open", url] if shutil.which("xdg-open") else []
 
 
+def install_command(store: str, app: str, via: str) -> list[str]:
+    """The same link with the window: of one that is not installed, Heroic asks whether to do it and where."""
+    found = program(via)
+    return found.command([f"heroic://launch?appName={app}&runner={store}"]) if found else []
+
+
 def epoch_ms(value) -> int:
     if not value:
         return 0

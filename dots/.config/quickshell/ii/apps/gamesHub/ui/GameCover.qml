@@ -18,6 +18,7 @@ Item {
     /// A launcher is a banner, and a game its cover.
     property real coverWidth: root.launcher ? 300 : 134
     property real coverHeight: 190
+    readonly property var transfer: root.launcher ? null : HubDownloads.of(root.game.id)
     readonly property bool playable: ["installed", "updating"].includes(root.game.state)
 
     readonly property string iconPath: root.game.art?.cover || !root.game.icon ? "" : root.game.icon.startsWith("/") ? `file://${root.game.icon}` : Quickshell.iconPath(root.game.icon, true)
@@ -58,7 +59,7 @@ Item {
             }
             HubLabel {
                 anchors.verticalCenter: parent.verticalCenter
-                text: HubText.action(root.game).text
+                text: HubText.action(root.game).small ?? HubText.action(root.game).text
                 weight: Font.DemiBold
                 color: HubTheme.m3onPrimary
             }
@@ -146,7 +147,7 @@ Item {
             }
         }
         Rectangle {
-            visible: !root.launcher && root.game.state !== "installed"
+            visible: !root.launcher && (root.game.state !== "installed" || root.game.needsUpdate === true)
             anchors {
                 left: parent.left
                 bottom: parent.bottom
@@ -160,7 +161,8 @@ Item {
             HubIcon {
                 anchors.centerIn: parent
                 size: 20
-                text: ({
+                text: root.transfer ? "downloading" : ({
+                        installed: "update",
                         available: "cloud",
                         offline: "link_off",
                         missing: "error",
@@ -168,6 +170,18 @@ Item {
                         updating: "sync"
                     })[root.game.state] ?? ""
                 color: root.game.state === "missing" ? HubTheme.m3onErrorContainer : HubTheme.m3onSurface
+            }
+        }
+        HubProgress {
+            visible: root.transfer !== null
+            transfer: root.transfer
+            anchors {
+                left: parent.left
+                leftMargin: Math.round(52 * HubTheme.u)
+                right: parent.right
+                rightMargin: Math.round(14 * HubTheme.u)
+                bottom: parent.bottom
+                bottomMargin: Math.round(21 * HubTheme.u)
             }
         }
     }

@@ -144,7 +144,7 @@ def scan() -> dict:
 
     before = paths.read_json(library_file(), {})
     games = model.merge([g for out in read.values() for g in out["games"]] + _remembered(before, read))
-    sources = {name: {"found": out["found"], "games": len(out["games"]), "away": out["away"], "errors": out.get("errors", []), "ms": ms} for name, out, ms in results}
+    sources = {name: {"found": out["found"], "games": len(out["games"]), "away": out["away"], "errors": out.get("errors", []) + out.get("warnings", []), "ms": ms} for name, out, ms in results}
     library = {"version": VERSION, "scannedAt": int(time.time() * 1000), "user": read.get("steam", {}).get("user", ""), "sources": sources,
                "launchers": launchers.scan(games), "games": {g["id"]: g for g in games}}
     paths.write_json(library_file(), library)

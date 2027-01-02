@@ -44,20 +44,44 @@ Singleton {
     }
 
     /// What pressing a game does, and it is always something: one that cannot be opened says why.
+    /// `small` is for under a cover, when the whole does not fit there.
     function action(game: var): var {
+        // One that is being updated can be asked to open, and does when the update ends.
+        if (root.downloading(game))
+            return { icon: "downloading", text: root.tr("See the download"), small: root.tr("Download") };
         switch (game?.state) {
         case "installed":
+            // Steam does not open an old one: it updates it before, by itself.
+            return game.needsUpdate ? { icon: "update", text: root.tr("Update and play"), small: root.tr("Update") } : { icon: "play_arrow", text: root.tr("Play") };
         case "updating":
             return { icon: "play_arrow", text: root.tr("Play") };
         case "available":
             return { icon: "download", text: root.tr("Install") };
         case "launcher":
             return { icon: "open_in_new", text: root.tr("Open") };
-        case "downloading":
-            return { icon: "downloading", text: root.tr("Downloading") };
         default:
             return { icon: "info", text: root.tr("See why") };
         }
+    }
+
+    /// Not all of it is here, and it is on its way.
+    function downloading(game: var): bool {
+        return game?.state === "downloading" || game?.state === "available" && HubDownloads.of(game.id) !== null;
+    }
+
+    /// How a download goes, or "" when nothing is known of it now.
+    function transfer(row: var): string {
+        if (!row)
+            return "";
+        if (row.phase === "waiting")
+            return root.tr("Download paused or in the queue");
+        const part = row.total > 0 ? Math.floor(100 * row.done / row.total) : 0;
+        const parts = [root.fill({ downloading: "Downloading, %1%", installing: "Installing, %1%", checking: "Checking the files, %1%" }[row.phase] ?? "Downloading, %1%", part)];
+        if (row.speed > 0)
+            parts.push(`${Number(row.speed / 1048576).toLocaleString(Qt.locale(root.language), "f", 1)} MB/s`);
+        if (row.left > 0)
+            parts.push(row.left < 60 ? root.tr("less than a minute left") : root.fill("%1 left", root.duration(row.left / 60)));
+        return parts.join("  ·  ");
     }
 
     /// The button that closes the game. `whole` says what is lost too, where there is room for it.
@@ -89,7 +113,9 @@ Singleton {
         case "emulators":
             return root.tr("Emulators");
         case "available":
-            return root.tr("Not installed");
+            return root.tr("To install");
+        case "downloads":
+            return root.tr("Downloads");
         case "all":
             return root.tr("All");
         case "hidden":
@@ -132,6 +158,9 @@ Singleton {
         const parts = [];
         if (game.state === "launcher")
             return game.count > 0 ? root.fill(game.count === 1 ? "%1 game here" : "%1 games here", game.count) : root.tr("No games of it here");
+        const transfer = root.transfer(HubDownloads.of(game.id));
+        if (transfer !== "")
+            return transfer;
         if (game.state === "available")
             parts.push(root.tr("Not installed"));
         else if (game.state === "offline")
@@ -139,9 +168,11 @@ Singleton {
         else if (game.state === "missing")
             parts.push(root.tr("Its files are not there any more"));
         else if (game.state === "downloading")
-            parts.push(game.progress?.total > 0 ? root.fill("Downloading, %1%", Math.round(100 * game.progress.done / game.progress.total)) : root.tr("Downloading"));
+            parts.push(root.tr("Not all of it is here yet"));
         else if (game.state === "updating")
             parts.push(root.tr("Updating"));
+        else if (game.needsUpdate)
+            parts.push(root.tr("There is an update"));
         if (game.last > 0)
             parts.push(root.fill("Played %1", root.ago(game.last)));
         if (game.playtime > 0)

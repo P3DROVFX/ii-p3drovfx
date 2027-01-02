@@ -206,8 +206,9 @@ def install(gid: str) -> dict:
         if how["kind"] == "steam":
             argv = _need(steam.install_command(how["appid"], how["via"]), "Steam")
         elif how["kind"] == "heroic":
-            found = heroic.program(how["via"])
-            argv = _need(found.command([]) if found else [], "Heroic")
+            argv = _need(heroic.install_command(how["store"], how["app"], how["via"]), "Heroic")
+        elif how["kind"] == "lutris" and how.get("service"):
+            argv = _need(lutris.install_command(how["service"], how["appid"], how["via"]), "Lutris")
         else:
             raise CannotRun("unknown", f"{game['title']} is not installed by a launcher")
     except CannotRun as exc:

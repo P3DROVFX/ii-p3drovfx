@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The gaming mode's library (scripts/games) on a made-up home: what it finds, what it joins and what it runs."""
 
+import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import stat
 import struct
@@ -16,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "games"))
 
-from ii_games import apps, art, emulators, heroic, launch, launchers, library, lutris, model, paths, roms, shops, steam, vdf, watch  # noqa: E402
+from ii_games import apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, roms, shops, steam, transfers, vdf, watch  # noqa: E402
 
 
 def write(path, text="", run=False):
@@ -84,12 +86,13 @@ class SteamTests(Home):
 
     def test_a_game_that_is_updating_stays_in_the_library(self):
         self.steam({"1": {"name": "Whole"}, "2": {"name": "Waiting", "flags": 6}, "3": {"name": "Updating", "flags": 1030},
-                    "4": {"name": "New", "flags": 1026, "BytesToDownload": 100, "BytesDownloaded": 40}})
+                    "4": {"name": "New", "flags": 1026, "BytesToDownload": 90, "BytesToStage": 8192}})
+        write(self.home / ".local/share/Steam/steamapps/downloading/4/part/a", "x" * 4096)
         games = {g["title"]: g for g in steam.scan()["games"]}
         self.assertEqual({k: g["state"] for k, g in games.items()},
                          {"Whole": "installed", "Waiting": "installed", "Updating": "updating", "New": "downloading"})
         self.assertTrue(games["Waiting"]["needsUpdate"])
-        self.assertEqual(games["New"]["progress"], {"done": 40, "total": 100})
+        self.assertEqual(games["New"]["progress"], {"done": 4096, "total": 8192})
 
     def test_tools_are_not_games_and_a_game_called_proton_is(self):
         root = self.steam({"1": {"name": "Proton 9.0"}, "2": {"name": "Proton Experimental"}, "3": {"name": "Steam Linux Runtime 3.0 (sniper)"},
@@ -145,6 +148,147 @@ class SteamTests(Home):
         self.assertEqual(steam.scan()["games"][0]["art"], {"hero": str(hero), "cover": str(cover)})
 
 
+def branch(tree, name):
+    """A tree as Steam writes it: with the names of the fields in place, or as numbers of a table."""
+    out = b""
+    for key, value in tree.items():
+        if isinstance(value, dict):
+            out += b"\0" + name(key) + branch(value, name) + b"\x08"
+        elif isinstance(value, int):
+            out += b"\x02" + name(key) + struct.pack("<I", value)
+        else:
+            out += b"\x01" + name(key) + value.encode() + b"\0"
+    return out
+
+
+class OwnedTests(Home):
+    """The games of the account that are not installed, in each of the forms Steam has kept them."""
+    APPS = {10: ("Here", "Game"), 20: ("Owned", "game"), 30: ("Its Music", "Music"), 40: ("A Demo", "Demo"), 50: ("Of Somebody Else", "Game"), 60: ("Free For All", "Game")}
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.home / ".local/share/Steam"
+        SteamTests.steam(self, {"10": {"name": "Here"}})
+        data = struct.pack("<II", 0x06555628, 1)
+        for package, held in {0: [60], 7: [10, 20], 8: [30, 40]}.items():
+            tree = {str(package): {"packageid": package, "appids": {str(i): a for i, a in enumerate(held)}}}
+            data += struct.pack("<I20sIQ", package, b"s" * 20, 1, 2) + branch(tree, lambda k: k.encode() + b"\0") + b"\x08"
+        write(self.root / "appcache/packageinfo.vdf", data + struct.pack("<I", 0xFFFFFFFF))
+
+    def app(self, number, name):
+        title, kind = self.APPS[number]
+        return branch({"appinfo": {"appid": number, "common": {"name": title, "type": kind, "oslist": "windows,linux"}, "extended": {"a": "b"}}}, name) + b"\x08"
+
+    def whole(self, magic):
+        keys = []
+        table = lambda k: struct.pack("<I", keys.index(k) if k in keys else keys.append(k) or len(keys) - 1)  # noqa: E731
+        name = table if magic == 0x07564429 else lambda k: k.encode() + b"\0"
+        body = b""
+        for number in self.APPS:
+            data = struct.pack("<IIQ20sI", 2, 0, 0, b"s" * 20, 1) + (b"" if magic == 0x07564427 else b"b" * 20) + self.app(number, name)
+            body += struct.pack("<II", number, len(data)) + data
+        head = struct.pack("<II", magic, 1)
+        if magic != 0x07564429:
+            return head + body + b"\0\0\0\0"
+        return head + struct.pack("<q", 16 + len(body) + 4) + body + b"\0\0\0\0" + struct.pack("<I", len(keys)) + b"".join(k.encode() + b"\0" for k in keys)
+
+    def shard(self, numbers, widths="QIIQ"):
+        keys = []
+        name = lambda k: struct.pack("<I", keys.index(k) if k in keys else keys.append(k) or len(keys) - 1)  # noqa: E731
+        rows = body = b""
+        for number in numbers:
+            tree = self.app(number, name)
+            one = hashlib.sha1(tree).digest() + tree
+            rows += struct.pack("<I4xQI60x", number, len(body), len(one))
+            body += one
+        table = b"".join(k.encode() + b"\0" for k in keys)
+        return struct.pack(f"<5I{widths}", 0x0756442A, 1, 0, 256, len(numbers), len(rows), len(keys), len(table), len(body)) + rows + table + body
+
+    def owned(self):
+        out = steam.scan()
+        return {g["title"]: g["state"] for g in out["games"]}, out["warnings"]
+
+    def test_the_one_file(self):
+        for magic in owned.APPS:
+            with self.subTest(magic=hex(magic)):
+                write(self.root / "appcache/appinfo.vdf", self.whole(magic))
+                self.assertEqual(self.owned(), ({"Here": "installed", "Owned": "available"}, []))
+                shutil.rmtree(paths.cache_dir())
+
+    def test_the_many_files_and_not_the_old_one(self):
+        write(self.root / "appcache/appinfo.vdf", b"old")
+        write(self.root / "appcache/appinfo/appinfo_00.vdf", self.shard([10, 50]))
+        write(self.root / "appcache/appinfo/appinfo_01.vdf", self.shard([20, 30, 40, 60], "IIQQ"))
+        write(self.root / "appcache/appinfo/appinfo_02.vdf", self.shard([]))
+        self.assertEqual(self.owned(), ({"Here": "installed", "Owned": "available"}, []))
+
+    def test_an_index_nobody_expected(self):
+        data = self.shard([20, 30])
+        write(self.root / "appcache/appinfo/appinfo_00.vdf", data[:44] + b"\xff" * 160 + data[204:])
+        self.assertEqual(self.owned()[0]["Owned"], "available")
+
+    def test_a_form_nobody_knows_is_said_and_the_shop_knows_the_names(self):
+        write(self.root / "appcache/appinfo.vdf", struct.pack("<II", 0x07564499, 1) + b"x" * 90)
+        found, warnings = self.owned()
+        self.assertEqual((found, len(warnings)), ({"Here": "installed"}, 1))
+        answer = {"response": {"store_items": [{"appid": 10, "name": "Here", "type": 0}, {"appid": 20, "name": "Owned", "type": 0}, {"appid": 30, "name": "Its Music", "type": 11}]}}
+        with mock.patch.object(art, "ask", lambda *a, **k: answer):
+            self.assertTrue(owned.names_from_the_shop(self.root))
+            self.assertFalse(owned.names_from_the_shop(self.root))
+        self.assertEqual(self.owned()[0], {"Here": "installed", "Owned": "available"})
+
+    def test_a_game_that_was_removed_is_not_installed_because_the_account_could_not_be_read(self):
+        write(self.root / "appcache/appinfo.vdf", b"xxxxxxxxxx")
+        library.scan()
+        (self.root / "steamapps/appmanifest_10.acf").unlink()
+        self.assertEqual(library.scan()["games"], {})
+
+
+class TransferTests(Home):
+    def follow(self, steps, patience=0.0):
+        """Runs it with a clock of its own: each step changes the disk before the next look."""
+        said, now = [], [100.0]
+        todo = iter(steps)
+
+        def sleep(seconds):
+            now[0] += seconds
+            next(todo, lambda: None)()
+        with mock.patch.object(transfers.time, "sleep", sleep), mock.patch.object(transfers.time, "monotonic", lambda: now[0]):
+            out = transfers.follow(said.append, patience)
+        return said, out
+
+    def test_steam_by_what_is_on_the_disk(self):
+        SteamTests.steam(self, {"1": {"name": "Whole"}, "2": {"name": "New", "flags": 1026, "BytesToStage": 4096 * 100, "BytesDownloaded": 0}})
+        base = self.home / ".local/share/Steam/steamapps"
+        write(base / "downloading/2/a", b"x" * 4096 * 10)
+        steps = [lambda: write(base / "downloading/2/b", b"x" * 4096 * 40), *[lambda: None] * 8,
+                 lambda: SteamTests.steam(self, {"1": {"name": "Whole"}, "2": {"name": "New"}})]
+        said, out = self.follow(steps)
+        rows = [s["downloads"][0] for s in said if s.get("downloads")]
+        self.assertEqual((rows[0]["id"], rows[0]["done"], rows[0]["total"], rows[0]["phase"]), ("steam:2", 40960, 409600, "downloading"))
+        self.assertEqual((rows[1]["done"], rows[1]["speed"], rows[1]["left"]), (204800, 81920, 2))
+        self.assertEqual(rows[-1]["phase"], "waiting")
+        self.assertEqual(out["changed"], ["steam:2"])
+
+    def test_nothing_is_downloaded(self):
+        self.assertEqual(self.follow([]), ([{"downloads": []}], {"ok": True, "changed": []}))
+
+    def test_one_that_begins_while_it_waits(self):
+        SteamTests.steam(self, {})
+        said, out = self.follow([lambda: None, lambda: SteamTests.steam(self, {"5": {"name": "Asked", "flags": 1026}}), lambda: SteamTests.steam(self, {"5": {"name": "Asked"}})], 20)
+        self.assertEqual(out["changed"], ["steam:5"])
+
+    def test_heroic_by_its_log(self):
+        item = {"type": "install", "params": {"appName": "abc", "runner": "legendary", "gameInfo": {"title": "Alone: II"}}}
+        queue = write(self.home / ".config/heroic/store/download-manager.json", json.dumps({"queue": [item, {"params": {"appName": "b", "runner": "gog", "gameInfo": {"title": "Next"}}}], "finished": []}))
+        write(self.home / ".local/state/Heroic/logs/heroic.log", "(10:00:00) INFO:    [DownloadManager]: Progress for Alone: II: 12.5%/1.2GB/00:10:00 Down: 2MB/s / Disk: 1MB/s\n"
+              "(10:00:01) INFO:    [Legendary]: Progress for Alone: II: 42.3%/1.2GiB/01:05:00 Down: 12.5MB/s / Disk: 9MB/s\nsomething else\n")
+        said, _ = self.follow([lambda: queue.write_text('{"queue": []}')])
+        first, second = said[0]["downloads"]
+        self.assertEqual(first, {"id": "heroic:legendary:abc", "title": "Alone: II", "phase": "downloading", "done": 4230, "total": 10000, "speed": int(12.5 * 1024 ** 2), "left": 3900})
+        self.assertEqual((second["id"], second["phase"]), ("heroic:gog:b", "waiting"))
+
+
 class LauncherTests(Home):
     def heroic(self, root=None):
         root = root or self.home / ".config/heroic"
@@ -198,6 +342,14 @@ class LauncherTests(Home):
         self.assertEqual((games["Quake"]["file"], games["Quake"]["playtime"], games["Quake"]["last"]), (str(exe), 90, 100000))
         self.steam({"10": {}})
         self.assertEqual([g["title"] for g in lutris.drop_removed(list(games.values()), steam.scan())], ["Quake"])
+
+    def test_lutris_knows_what_is_on_the_accounts(self):
+        root = self.lutris([{"id": 1, "name": "Here", "slug": "here", "runner": "wine", "installed": 1, "service": "egs", "service_id": "a"}])
+        with sqlite3.connect(root / "pga.db") as conn:
+            conn.execute("CREATE TABLE service_games (id INTEGER, service TEXT, appid TEXT, name TEXT, details TEXT)")
+            conn.executemany("INSERT INTO service_games VALUES (?, ?, ?, ?, '')", [(1, "egs", "a", "Here"), (2, "egs", "b", "Away"), (3, "steam", "9", "Of Steam"), (4, "flathub", "x", "A Program")])
+        conn.close()
+        self.assertEqual({g["id"]: g["state"] for g in lutris.scan()["games"]}, {"lutris:1": "installed", "lutris:egs:b": "available"})
 
     def test_a_database_that_is_not_one_is_an_error_and_not_an_empty_library(self):
         write(self.home / ".local/share/lutris/pga.db", "not a database, just text that is long enough to be read")
@@ -563,7 +715,10 @@ class InstallTests(Home):
         answer, ran = self.asked(model.game("steam:7", "Away", "steam", state="available", launch={"kind": "steam", "appid": "7", "gameid": "7", "via": "native"}))
         self.assertEqual((answer["ok"], ran), (True, [[str(steam_bin), "steam://install/7"]]))
         answer, ran = self.asked(model.game("heroic:gog:x", "Away", "heroic", state="available", launch={"kind": "heroic", "store": "gog", "app": "x", "via": "native"}))
-        self.assertEqual((answer["ok"], ran), (True, [[str(heroic_bin)]]))
+        self.assertEqual((answer["ok"], ran), (True, [[str(heroic_bin), "heroic://launch?appName=x&runner=gog"]]))
+        lutris_bin = self.program("lutris")
+        answer, ran = self.asked(model.game("lutris:egs:y", "Away", "lutris", state="available", launch={"kind": "lutris", "service": "egs", "appid": "y", "via": "native"}))
+        self.assertEqual((answer["ok"], ran), (True, [[str(lutris_bin), "lutris:install/egs:y"]]))
 
     def test_what_has_no_launcher_says_so(self):
         for how, code in (({"kind": "heroic", "store": "gog", "app": "x", "via": "native"}, "noLauncher"), ({"kind": "emu"}, "unknown")):

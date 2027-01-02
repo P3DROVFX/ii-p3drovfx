@@ -27,6 +27,8 @@ Singleton {
     property string barPlace: "workspace"
     property int action: 0
     property int row: 0
+    /// Its list, for when one appears or goes above it.
+    property string rowName: ""
     /// The last game focused in each list, by the list's name.
     property var places: ({})
 
@@ -136,12 +138,18 @@ Singleton {
         root.browsing = false;
         if (open)
             return;
-        if (game.state === "available")
+        if (HubText.downloading(game))
+            root.seeDownload(game);
+        else if (game.state === "available")
             GameSession.install(game.id);
-        else if (game.state === "downloading")
-            root.openSheet("game", game.id);
         else
             GameSession.launch(game.id);
+    }
+
+    /// Only the launcher can pause it, put it first or take it away.
+    function seeDownload(game: var): void {
+        root.say(HubText.fill("Opening %1", HubText.source(game)));
+        GameLibrary.openLauncher(game.source, "downloads");
     }
 
     function openMenu(): void {
@@ -245,6 +253,7 @@ Singleton {
             root.action = 0;
         }
         function onInstalling(id: string): void {
+            HubDownloads.expect(id);
             root.say(HubText.fill("%1 opens its own window to install", HubText.source(GameLibrary.find(id))));
         }
     }

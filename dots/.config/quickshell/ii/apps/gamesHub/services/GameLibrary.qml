@@ -70,9 +70,12 @@ Singleton {
         const here = root.shown.filter(g => g.state !== "available");
         switch (name) {
         case "all":
-            return root.shown;
+            // An account may have hundreds of games that are not here.
+            return here.concat(root.shown.filter(g => g.state === "available"));
         case "launchers":
             return root.launchers;
+        case "downloads":
+            return HubDownloads.ids.map(id => root.find(id) ?? { id: id, title: HubDownloads.of(id)?.title ?? "", source: id.split(":")[0], state: "downloading" });
         case "hidden":
             return root.games.filter(g => g.hidden);
         case "continue":
@@ -94,7 +97,7 @@ Singleton {
         }
     }
 
-    /// Opens a launcher by itself. `page` is "downloads" or nothing.
+    /// Opens a launcher by itself. `page` is nothing or one that `games.py open` knows: "downloads", "store/ID".
     function openLauncher(key: string, page = ""): void {
         Quickshell.execDetached(["python3", GamesConfig.script, "open", key].concat(page ? [page] : []));
     }

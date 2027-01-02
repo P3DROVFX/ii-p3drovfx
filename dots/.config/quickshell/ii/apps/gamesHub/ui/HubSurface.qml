@@ -96,6 +96,12 @@ PanelWindow {
         value: root.locked || !(root.inFront || HubState.menu || HubTray.chosen) ? "game" : GameSession.current ? "alone" : "hub"
     }
 
+    Binding {
+        target: HubDownloads
+        property: "front"
+        value: root.inFront && !root.locked && GameSession.current === null
+    }
+
     property bool locked: false
 
     function command(name: string): void {
