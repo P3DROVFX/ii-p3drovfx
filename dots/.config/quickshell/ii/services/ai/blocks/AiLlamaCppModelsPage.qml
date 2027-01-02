@@ -24,7 +24,12 @@ Item {
     property bool active: false
     property bool showHeader: true
     property bool fillAvailableHeight: false
+    readonly property bool modelCatalogueCanRefresh: true
     property string query: ""
+
+    function refreshModelCatalogue() {
+        LlamaCppCatalog.refreshRunningModels();
+    }
 
     readonly property real rowGap: Appearance.rounding.unsharpenmore
     readonly property real maxListHeight: 520

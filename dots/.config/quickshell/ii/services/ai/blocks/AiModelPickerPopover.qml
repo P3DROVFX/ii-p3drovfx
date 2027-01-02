@@ -26,9 +26,8 @@ Item {
     property bool openRouterModelsOpen: false
     property bool ollamaModelsOpen: false
     property bool llamaCppModelsOpen: false
-    // Canvas hosts already provide the title and back action. OpenRouter also
-    // receives the canvas refresh action; other hosts retain a standalone
-    // catalogue header by default.
+    // Canvas hosts already provide the title, back action, and refresh button;
+    // other hosts retain a standalone catalogue header by default.
     property bool hostOwnsCatalogueHeader: false
     // Only canvas hosts have a deliberate full-height viewport for this page.
     // Small popovers still size naturally to their catalogue content.
@@ -59,12 +58,20 @@ Item {
     }
 
     readonly property bool modelCatalogueOpen: root.openRouterModelsOpen || root.ollamaModelsOpen || root.llamaCppModelsOpen
-    readonly property bool modelCatalogueCanRefresh: root.openRouterModelsOpen
+    readonly property bool modelCatalogueCanRefresh: true
     readonly property string modelCatalogueTitle: root.openRouterModelsOpen
         ? Translation.tr("OpenRouter models")
         : root.ollamaModelsOpen
             ? Translation.tr("Ollama models")
             : Translation.tr("llama.cpp models")
+
+    Component.onCompleted: {
+        // Local daemons (Ollama / llama-server) may start or pull models
+        // after Quickshell boots, so refresh the local index whenever the
+        // model picker opens.
+        if (Ai.enabled)
+            Ai.refreshOllamaModels();
+    }
 
     function closeModelCatalogue() {
         if (root.openRouterModelsOpen)
@@ -82,6 +89,8 @@ Item {
             root.refreshOllamaModels();
         else if (root.llamaCppModelsOpen)
             root.refreshLlamaCppModels();
+        else
+            root.refreshOllamaModels();
     }
 
     readonly property var badgeDefs: [

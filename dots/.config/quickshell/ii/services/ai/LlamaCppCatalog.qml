@@ -130,7 +130,7 @@ Singleton {
         words = words.map(word => word.charAt(0).toUpperCase() + word.slice(1));
         if (words[words.length - 1] === "Latest")
             words.pop();
-        else
+        else if (words.length > 1)
             words[words.length - 1] = `(${words[words.length - 1]})`;
         return words.join(' ');
     }

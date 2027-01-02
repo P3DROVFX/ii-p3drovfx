@@ -2109,8 +2109,10 @@ Singleton {
         aiIndexProc.running = true;
     }
 
-    /** Re-index after a user-initiated local pull, without duplicating jobs. */
+    /** Re-index after a user-initiated local pull or picker open, without duplicating jobs. */
     function refreshOllamaModels() {
+        if (!root.enabled)
+            return;
         AiRagService.refreshInstalledModels();
         if (aiIndexProc.running) {
             root.ollamaRefreshPending = true;
