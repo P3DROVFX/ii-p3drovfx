@@ -13,6 +13,20 @@ Rectangle {
     property real s: 1
     property bool live: false
     readonly property var player: MprisController.activePlayer
+    // The last song stays written while the pill leaves.
+    property string title: ""
+    property string artist: ""
+    readonly property string nowTitle: StringUtils.cleanMusicTitle(root.player?.trackTitle ?? "") || (root.player?.identity ?? "")
+    readonly property string nowArtist: root.player?.trackArtist ?? ""
+    onNowTitleChanged: root.write()
+    onNowArtistChanged: root.write()
+    Component.onCompleted: root.write()
+    function write() {
+        if (root.nowTitle === "")
+            return;
+        root.title = root.nowTitle;
+        root.artist = root.nowArtist;
+    }
 
     implicitWidth: 344 * root.s
     implicitHeight: 83 * root.s
@@ -25,15 +39,15 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: 67 * root.s
         height: width
-        radius: Math.min(Appearance.rounding.full, MprisController.isPlaying ? 24 * root.s : width / 2)
+        radius: Math.min(Appearance.rounding.full, width / 2)
         color: Appearance.colors.colTertiaryContainer
-        Behavior on radius {
+        scale: MprisController.isPlaying ? 1 : 0.86
+        Behavior on scale {
             enabled: !Appearance.reducedMotion
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
         }
         MaterialSymbol {
             anchors.centerIn: parent
-            visible: art.status !== Image.Ready
             text: "music_note"
             fill: 1
             iconSize: 32 * root.s
@@ -46,6 +60,15 @@ Rectangle {
             sourceSize: Qt.size(Math.round(width * 1.5), Math.round(width * 1.5))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            opacity: status === Image.Ready ? 1 : 0
+            scale: status === Image.Ready ? 1 : 1.25
+            Behavior on opacity {
+                animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(this)
+            }
+            Behavior on scale {
+                enabled: !Appearance.reducedMotion
+                animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
+            }
         }
     }
     Column {
@@ -56,19 +79,21 @@ Rectangle {
             rightMargin: 12 * root.s
             verticalCenter: parent.verticalCenter
         }
-        StyledText {
+        AnimatedStyledText {
             width: parent.width
-            text: StringUtils.cleanMusicTitle(root.player?.trackTitle ?? "") || root.player?.identity || Translation.tr("Unknown Title")
+            animateChange: !Appearance.reducedMotion
+            text: root.title || Translation.tr("Unknown Title")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: Appearance.colors.colOnSurface
             font.pixelSize: 21.6 * root.s
             font.variableAxes: ({ "wght": 700, "ROND": 100 })
         }
-        StyledText {
+        AnimatedStyledText {
             width: parent.width
             visible: text !== ""
-            text: root.player?.trackArtist ?? ""
+            animateChange: !Appearance.reducedMotion
+            text: root.artist
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: Appearance.colors.colOnSurfaceVariant
@@ -85,7 +110,6 @@ Rectangle {
         symbolSize: 28 * root.s
         label: MprisController.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
         symbol: MprisController.isPlaying ? "pause" : "play_arrow"
-        on: MprisController.isPlaying
         enabled: MprisController.canTogglePlaying
         color: Appearance.colors.colPrimary
         ink: Appearance.colors.colOnPrimary

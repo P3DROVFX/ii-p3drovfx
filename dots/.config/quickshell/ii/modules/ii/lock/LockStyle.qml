@@ -6,6 +6,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.panels.lock
 import qs.modules.common.widgets
+import "../background/lockscreen"
 import "../../common/functions/lock_faces.js" as LockFaces
 import "../../common/functions/lock_layout.js" as LockLayout
 
@@ -49,9 +50,25 @@ Item {
     readonly property bool checking: root.auth.unlockInProgress
     // Only for a moment. The words stay until something is typed.
     readonly property bool failed: root.surface.interactive ? GlobalStates.lockFailureShown : root.auth.showFailure
+    // The symbols drawn: a deleted one stays until it has shrunk away.
+    property int drawnSymbols: 0
+    onTypedChanged: {
+        if (root.typed >= root.drawnSymbols)
+            root.drawnSymbols = root.typed;
+        else
+            symbolsLeave.restart();
+    }
+    Timer {
+        id: symbolsLeave
+        interval: Appearance.reducedMotion ? 0 : Appearance.animation.elementMoveFast.duration + 20
+        onTriggered: root.drawnSymbols = root.typed
+    }
     readonly property bool typing: root.typed > 0 || root.checking || root.failed
     readonly property var notifications: root.surface.notifications
     readonly property int notificationCount: root.notifications?.filtered.length ?? 0
+    // What a button that is leaving still says.
+    property int lastCount: 0
+    onNotificationCountChanged: if (root.notificationCount > 0) root.lastCount = root.notificationCount
     // The apps behind them, newest first, as far as the privacy mode tells.
     readonly property var senders: {
         const seen = new Map();
@@ -119,6 +136,40 @@ Item {
         return t * t * (3 - 2 * t);
     }
     readonly property real reveal: root.arrival * (1 - root.surface.aodProgress)
+    // The same, linear: every LockReveal shapes its own part of it.
+    readonly property real exit: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.24) / 0.76)) * (1 - root.surface.aodProgress)
+
+    // That clock is over before pieces that take turns could be seen arriving, so the entrance
+    // has its own, counted in drawn frames: raising the lock can stall the shell.
+    property bool begun: false
+    readonly property real entry: Appearance.reducedMotion ? 1 : root.begun ? opening.fraction : 0
+    function begin() {
+        if (root.begun)
+            return;
+        root.begun = true;
+        opening.begin();
+        openingGuard.start();
+    }
+    FrameClock {
+        id: opening
+        duration: Math.round(1100 * Appearance.animMultiplier)
+    }
+    // Whatever happens to the frames, the lock ends up complete.
+    Timer {
+        id: openingGuard
+        interval: opening.duration * 2 + 500
+        onTriggered: {
+            opening.stop();
+            opening.spent = opening.duration;
+        }
+    }
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() {
+            if (GlobalStates.screenLocked)
+                root.begin();
+        }
+    }
 
     component Spatial: NumberAnimation {
         duration: Appearance.animation.elementMove.duration
@@ -138,7 +189,12 @@ Item {
 
     // Nothing moves while the style is being placed: the first sizes land as they are.
     property bool settled: false
-    Component.onCompleted: Qt.callLater(() => root.settled = true)
+    Component.onCompleted: {
+        Qt.callLater(() => root.settled = true);
+        // A preview plays it too, when its style is picked.
+        if (!root.surface.interactive || GlobalStates.screenLocked)
+            root.begin();
+    }
     readonly property bool moves: root.settled && !Appearance.reducedMotion
 
     // ── Shared pieces ───────────────────────────────────────────────────────
@@ -148,38 +204,48 @@ Item {
     }
 
     property real statusRight: 44 * root.s
-    LockStatusRow {
-        id: status
+    LockReveal {
+        id: statusIn
         z: 5
         anchors.right: parent.right
         anchors.rightMargin: root.statusRight
         y: 40 * root.s
-        surface: root.surface
-        s: root.s
-        live: root.live
-        opacity: root.reveal
-        visible: opacity > 0
+        width: status.width
+        height: status.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.12
+        fromY: -56 * root.s
+        LockStatusRow {
+            id: status
+            surface: root.surface
+            s: root.s
+            live: root.live
+        }
     }
 
     property var inboxPlace: ({ "x": 0, "y": 0, "width": 0 })
-    Loader {
-        id: inbox
+    LockReveal {
+        id: inboxIn
         z: 4
         x: root.inboxPlace.x
         y: root.inboxPlace.y
         width: root.inboxPlace.width
-        active: root.inboxOpen || opacity > 0.001
-        opacity: root.inboxOpen ? root.reveal : 0
-        transform: Translate { y: (1 - inbox.opacity) * 26 * root.s }
-        Behavior on opacity {
-            enabled: root.moves
-            Effect {}
-        }
-        sourceComponent: LockInbox {
-            objectName: "lockInbox"
-            notifications: root.notifications
-            s: root.s
-            maxHeight: Math.max(0, root.height - root.inboxPlace.y - 48 * root.s)
+        height: inbox.height
+        exit: root.exit
+        shown: root.inboxOpen
+        fromY: 48 * root.s
+        shrink: 0.06
+        Loader {
+            id: inbox
+            width: parent.width
+            active: root.inboxOpen || inboxIn.presence > 0
+            sourceComponent: LockInbox {
+                objectName: "lockInbox"
+                notifications: root.notifications
+                s: root.s
+                maxHeight: Math.max(0, root.height - root.inboxPlace.y - 48 * root.s)
+            }
         }
     }
 }

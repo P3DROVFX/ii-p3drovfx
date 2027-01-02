@@ -19,39 +19,74 @@ Row {
     property real s: 1
     property bool live: false
     property bool open: false
-    readonly property alias layoutButton: keyboardLayout
+    readonly property Item layoutButton: keyboardLayout.button
     readonly property var auth: root.surface.context
     readonly property bool canAct: root.live && !root.auth.unlockInProgress
     readonly property bool hasPower: ["sleep", "reboot", "power"].some(id => !root.surface.islandHidden(id))
 
-    spacing: 9.6 * root.s
+    readonly property real gap: 9.6 * root.s
     layoutDirection: Qt.LeftToRight
 
-    component Chip: LockButton {
-        size: 56 * root.s
-        symbolSize: 24 * root.s
-        textSize: 19.2 * root.s
-        visible: !root.open
+    // A place in the row: it opens and closes around its button, which the others slide past.
+    component Chip: Item {
+        id: chip
+        property bool shown: true
+        property bool last: false
+        property alias label: face.label
+        property alias symbol: face.symbol
+        property alias symbolSize: face.symbolSize
+        property alias buttonText: face.buttonText
+        property alias color: face.color
+        property alias ink: face.ink
+        property alias showTip: face.showTip
+        // A fact, not a control.
+        property bool still: false
+        readonly property alias button: face
+        signal clicked
+
+        property real room: chip.shown ? 1 : 0
+        Behavior on room {
+            enabled: !Appearance.reducedMotion
+            animation: Appearance.animation.elementMoveSmall.numberAnimation.createObject(this)
+        }
+        width: Math.max(0, (face.width + (chip.last ? 0 : root.gap)) * chip.room)
+        height: face.height
+        visible: chip.shown || chip.room > 0.001 || cover.opacity > 0
+
+        LockReveal {
+            id: cover
+            width: face.width
+            height: face.height
+            shown: chip.shown
+            fromY: -18 * root.s
+            shrink: 0.5
+            LockButton {
+                id: face
+                label: ""
+                size: 56 * root.s
+                symbolSize: 24 * root.s
+                textSize: 19.2 * root.s
+                hoverEnabled: !chip.still
+                pointingHandCursor: !chip.still
+                rippleEnabled: !chip.still
+                onClicked: if (chip.shown) chip.clicked()
+            }
+        }
     }
     component Status: Chip {
-        // Facts, not controls.
-        hoverEnabled: false
-        pointingHandCursor: false
-        rippleEnabled: false
-        animationsEnabled: false
-        enabled: true
+        still: true
     }
 
     Status {
         label: Translation.tr("Caps Lock")
-        visible: GlobalStates.capsLockActive && !root.surface.islandHidden("capsLock")
+        shown: GlobalStates.capsLockActive && !root.surface.islandHidden("capsLock")
         symbol: "keyboard_capslock"
         buttonText: "Caps"
         color: Appearance.colors.colTertiary
         ink: Appearance.colors.colOnTertiary
     }
     Status {
-        visible: !root.open && Modes.active && Config.options.modes.lockPill && !root.surface.islandHidden("mode")
+        shown: !root.open && Modes.active && Config.options.modes.lockPill && !root.surface.islandHidden("mode")
         label: Modes.activeMode?.name || ""
         symbol: Modes.activeMode?.icon || "tune"
         buttonText: label
@@ -59,7 +94,7 @@ Row {
         ink: ModeUi.onContainer(Modes.activeMode?.color ?? "")
     }
     Status {
-        visible: !root.open && Idle.inhibit && !root.surface.islandHidden("keepAwake")
+        shown: !root.open && Idle.inhibit && !root.surface.islandHidden("keepAwake")
         label: Translation.tr("Keep awake")
         symbol: Idle.timed ? "hourglass_top" : "coffee"
         buttonText: Idle.timed ? Idle.remainingText : ""
@@ -69,7 +104,7 @@ Row {
         readonly property int percent: Math.round(Battery.percentage * 100)
         readonly property bool charging: Battery.isCharging || Battery.isPluggedIn
         readonly property bool low: !charging && percent <= Config.options.battery.low
-        visible: !root.open && Battery.available && !root.surface.islandHidden("battery")
+        shown: !root.open && Battery.available && !root.surface.islandHidden("battery")
         label: Translation.tr("Battery")
         symbol: charging ? "battery_charging_full" : percent >= 95 ? "battery_full"
             : "battery_" + Math.max(0, Math.min(6, Math.floor(percent / 14.3))) + "_bar"
@@ -80,7 +115,7 @@ Row {
     Chip {
         id: keyboardLayout
         objectName: "keyboardLayout"
-        visible: !root.open && HyprlandXkb.layoutCodes.length > 1 && !root.surface.islandHidden("keyboardLayout")
+        shown: !root.open && HyprlandXkb.layoutCodes.length > 1 && !root.surface.islandHidden("keyboardLayout")
         label: Translation.tr("Keyboard layout")
         symbol: "keyboard"
         buttonText: (HyprlandXkb.currentLayoutCode || "").toUpperCase()
@@ -88,10 +123,10 @@ Row {
     }
     Chip {
         objectName: "toggleKeyboard"
-        visible: !root.open && root.surface.touchKeyboardAvailable
+        shown: !root.open && root.surface.touchKeyboardAvailable
         label: Translation.tr("Touch keyboard")
         symbol: root.surface.touchKeyboardShown ? "keyboard_hide" : "keyboard"
-        on: root.surface.touchKeyboardShown
+        readonly property bool on: root.surface.touchKeyboardShown
         color: on ? Appearance.colors.colPrimary : Appearance.m3colors.m3surfaceContainerHigh
         ink: on ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
         onClicked: if (root.live) root.surface.touchKeyboardOpen = !root.surface.touchKeyboardOpen
@@ -101,9 +136,9 @@ Row {
         id: choice
         required property string item
         property var target: null
-        visible: root.open && !root.surface.islandHidden(item)
+        shown: root.open && !root.surface.islandHidden(item)
         showTip: true
-        on: target !== null && root.auth.targetAction === target
+        readonly property bool on: target !== null && root.auth.targetAction === target
         color: on ? Appearance.colors.colPrimary : Appearance.m3colors.m3surfaceContainerHigh
         ink: on ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
         onClicked: {
@@ -136,14 +171,14 @@ Row {
         label: Translation.tr("Shutdown")
         symbol: "power_settings_new"
     }
-    LockButton {
+    Chip {
         objectName: "lockPowerMenu"
-        visible: root.hasPower
-        size: 56 * root.s
+        last: true
+        shown: root.hasPower
         symbolSize: 26 * root.s
         label: Translation.tr("Power")
         symbol: root.open ? "close" : "power_settings_new"
-        on: root.open
+        readonly property bool on: root.open
         color: on ? Appearance.colors.colPrimary : Appearance.m3colors.m3surfaceContainerHigh
         ink: on ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
         onClicked: if (root.canAct) root.open = !root.open

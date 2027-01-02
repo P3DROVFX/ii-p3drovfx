@@ -48,6 +48,7 @@ Column {
         return null;
     }
     readonly property string shownLine: root.line || (root.next?.text ?? "")
+    readonly property string shownSymbol: root.line ? root.lineSymbol : (root.next?.symbol ?? "")
 
     spacing: 6 * root.s
     Accessible.name: [DateTime.longDate, root.hasWeather ? Weather.data.temp : "", root.shownLine].filter(Boolean).join(", ")
@@ -87,24 +88,50 @@ Column {
         }
     }
 
-    Row {
-        visible: !root.dateOnly && root.shownLine !== ""
+    // The last line stays written while it leaves.
+    property string lastLine: ""
+    property string lastSymbol: ""
+    onShownLineChanged: root.writeLine()
+    onShownSymbolChanged: root.writeLine()
+    Component.onCompleted: root.writeLine()
+    function writeLine() {
+        if (root.shownLine === "")
+            return;
+        root.lastLine = root.shownLine;
+        root.lastSymbol = root.shownSymbol;
+    }
+    // A countdown changes too often to slide.
+    readonly property bool lineSlides: !Appearance.reducedMotion && !["timer", "pause", "file_save"].includes(root.shownSymbol)
+
+    LockReveal {
         x: root.centred ? (root.width - width) / 2 : 0
-        spacing: 12 * root.s
-        MaterialSymbol {
-            id: glyph
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.line ? root.lineSymbol : (root.next?.symbol ?? "")
-            iconSize: 26.4 * root.s
-            fill: 1
-            color: root.ink
-        }
-        Label {
-            width: Math.min(implicitWidth, root.lineWidth - glyph.width - parent.spacing)
-            text: root.shownLine
-            elide: Text.ElideRight
-            font.pixelSize: 24 * root.s
-            font.variableAxes: ({ "wght": 550, "ROND": 100 })
+        width: underline.width
+        height: underline.height
+        shown: !root.dateOnly && root.shownLine !== ""
+        fromX: root.centred ? 0 : -24 * root.s
+        fromY: root.centred ? 16 * root.s : 0
+        Row {
+            id: underline
+            spacing: 12 * root.s
+            AnimatedMaterialSymbol {
+                id: glyph
+                anchors.verticalCenter: parent.verticalCenter
+                animateChange: !Appearance.reducedMotion
+                text: root.lastSymbol
+                iconSize: 26.4 * root.s
+                fill: 1
+                color: root.ink
+            }
+            AnimatedStyledText {
+                width: Math.min(implicitWidth, root.lineWidth - glyph.width - parent.spacing)
+                animateChange: root.lineSlides
+                text: root.lastLine
+                color: root.ink
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: 24 * root.s
+                font.variableAxes: ({ "wght": 550, "ROND": 100 })
+            }
         }
     }
 }

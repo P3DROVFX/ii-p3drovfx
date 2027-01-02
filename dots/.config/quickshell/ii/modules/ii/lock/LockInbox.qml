@@ -43,11 +43,12 @@ Flickable {
         spacing: 6.4 * root.s
 
         Repeater {
-            model: root.items
+            // By position: a new notification rewrites the cards instead of building them all again.
+            model: root.items.length
             delegate: Rectangle {
                 id: card
-                required property var modelData
                 required property int index
+                readonly property var modelData: root.items[card.index] ?? ({})
                 readonly property var notif: modelData.notif ?? null
                 readonly property var group: modelData.group ?? null
                 readonly property bool first: index === 0
@@ -63,6 +64,21 @@ Flickable {
                 Layout.fillWidth: true
                 implicitHeight: row.implicitHeight + 30.4 * root.s
                 color: Appearance.m3colors.m3surfaceContainer
+                // One after the other.
+                property real born: Appearance.reducedMotion ? 1 : 0
+                SequentialAnimation on born {
+                    running: !Appearance.reducedMotion
+                    PauseAnimation { duration: Math.min(card.index, 7) * 45 * Appearance.animMultiplier }
+                    NumberAnimation {
+                        to: 1
+                        duration: Appearance.animation.elementMove.duration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                    }
+                }
+                opacity: Math.min(1, card.born * 1.5)
+                scale: 0.94 + 0.06 * card.born
+                transform: Translate { y: (1 - card.born) * 36 * root.s }
                 topLeftRadius: first ? outer : inner
                 topRightRadius: topLeftRadius
                 bottomLeftRadius: last ? outer : inner

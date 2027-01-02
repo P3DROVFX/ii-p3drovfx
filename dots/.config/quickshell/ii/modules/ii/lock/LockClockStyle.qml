@@ -63,176 +63,245 @@ LockStyle {
         wantsSubject: root.wantsDepth
     }
 
-    LockClockFace {
-        id: clock
-        objectName: "lockClock"
+    LockReveal {
+        id: clockIn
         z: -1
-        face: root.face
-        time: root.time
-        unit: root.place.unit
-        transformOrigin: Item.TopLeft
         x: root.place.x
         y: root.place.y
-        scale: root.place.scale
-        opacity: root.reveal
-        visible: opacity > 0
-        animated: root.live
-        inkHours: root.ink
-        inkMinutes: root.secondInk
-        stretch: root.place.stretch > 0 ? root.place.stretch : LockFaces.TALL_REST
-
-        subject: root.stand ? picture.subjectItem : null
-        subjectCover: root.stand && root.resting ? 1 : 0
-        subjectFromClock: picture.matrix(Subject.mul(picture.cutoutFromScreen,
-            [clock.scale, 0, 0, clock.scale, clock.x + nod.x, clock.y]))
+        width: clock.width * clock.scale
+        height: (clock.inLine ? clock.stretch * 100 * clock.unit : clock.height) * clock.scale
+        entry: root.entry
+        exit: root.exit
+        fromY: -70 * root.s
+        shrink: 0.12
 
         Behavior on x { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
         Behavior on y { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
-        Behavior on scale { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
-        Behavior on stretch { enabled: root.moves; LockStyle.Spatial {} }
-        Behavior on subjectCover { enabled: root.settled; LockStyle.Effect {} }
-        Behavior on inkHours { LockStyle.Tint {} }
-        Behavior on inkMinutes { LockStyle.Tint {} }
-        transform: Translate { id: nod }
+
+        LockClockFace {
+            id: clock
+            objectName: "lockClock"
+            face: root.face
+            time: root.time
+            unit: root.place.unit
+            entry: root.entry
+            transformOrigin: Item.TopLeft
+            scale: root.place.scale
+            animated: root.live
+            inkHours: root.ink
+            inkMinutes: root.secondInk
+            stretch: root.place.stretch > 0 ? root.place.stretch : LockFaces.TALL_REST
+
+            // The subject steps in front once the clock has landed.
+            subject: root.stand ? picture.subjectItem : null
+            subjectCover: root.stand && root.resting && clockIn.settled ? 1 : 0
+            subjectFromClock: picture.matrix(Subject.mul(picture.cutoutFromScreen,
+                [clock.scale, 0, 0, clock.scale, clockIn.x + nod.x, clockIn.y]))
+
+            Behavior on scale { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
+            Behavior on stretch { enabled: root.moves; LockStyle.Spatial {} }
+            Behavior on subjectCover { enabled: root.settled; LockStyle.Effect {} }
+            Behavior on inkHours { LockStyle.Tint {} }
+            Behavior on inkMinutes { LockStyle.Tint {} }
+            transform: Translate { id: nod }
+        }
     }
 
     // ── Around it ───────────────────────────────────────────────────────────
-    LockGlance {
+    LockReveal {
         x: 72 * root.s
         y: 52 * root.s
-        s: root.s
-        ink: root.ink
-        opacity: root.reveal
-        visible: opacity > 0
+        width: glance.width
+        height: glance.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.12
+        fromX: -64 * root.s
+        fromY: 0
+        LockGlance {
+            id: glance
+            s: root.s
+            ink: root.ink
+        }
     }
 
     readonly property var pill: LockLayout.pill(root.width, root.height, root.metrics, root.typing, root.forPower || root.auth.showFailure || root.fingerNote !== "")
     inboxPlace: LockLayout.clockList(root.width, root.height, root.metrics, root.place)
     // Media and notifications make room for the password and the list.
-    property real cornersShown: root.resting ? 1 : 0
-    Behavior on cornersShown { enabled: root.settled; LockStyle.Effect {} }
-
-    Loader {
-        id: media
-        active: Config.options.lock.nowPlaying && MprisController.hasRecognizedTrack(MprisController.activePlayer)
+    readonly property bool hasMedia: Config.options.lock.nowPlaying && MprisController.hasRecognizedTrack(MprisController.activePlayer)
+    LockReveal {
+        id: mediaIn
         x: root.tall ? (root.width - width) / 2 : 64 * root.s
         y: root.tall ? root.pill.y - 120 * root.s : root.pill.y
-        opacity: root.reveal * root.cornersShown
-        visible: opacity > 0
-        sourceComponent: LockMediaPill {
-            s: root.s
-            live: root.live && root.resting
+        width: media.width
+        height: media.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.3
+        shown: root.hasMedia && root.resting
+        fromX: root.tall ? 0 : -72 * root.s
+        fromY: 28 * root.s
+        Loader {
+            id: media
+            active: root.hasMedia || mediaIn.presence > 0
+            sourceComponent: LockMediaPill {
+                s: root.s
+                live: root.live && root.resting
+            }
         }
     }
 
-    LockButton {
-        id: inboxButton
-        objectName: "lockInboxButton"
+    LockReveal {
         anchors.right: parent.right
         anchors.rightMargin: 68 * root.s
         y: root.tall ? 176 * root.s : root.pill.y + 8 * root.s
-        size: 68 * root.s
-        implicitWidth: waiting.implicitWidth + 48 * root.s
-        label: root.notificationCount === 1 ? Translation.tr("1 new notification")
-            : Translation.tr("%1 new notifications").arg(root.notificationCount)
-        opacity: root.reveal * root.cornersShown
-        visible: opacity > 0 && root.notificationCount > 0
-        onClicked: if (root.live) root.wantsInbox = true
-        contentItem: Item {
-            Row {
-                id: waiting
-                anchors.centerIn: parent
-                spacing: 11 * root.s
-                Repeater {
-                    model: root.senders
-                    delegate: NotificationAppIcon {
-                        required property var modelData
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitSize: 36 * root.s
-                        appIcon: modelData.appIcon
-                        summary: modelData.summary ?? modelData.appName
+        width: inboxButton.width
+        height: inboxButton.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.3
+        shown: root.resting && root.notificationCount > 0
+        fromX: 72 * root.s
+        fromY: root.tall ? 0 : 28 * root.s
+        LockButton {
+            id: inboxButton
+            objectName: "lockInboxButton"
+            size: 68 * root.s
+            implicitWidth: waiting.implicitWidth + 48 * root.s
+            label: root.lastCount === 1 ? Translation.tr("1 new notification")
+                : Translation.tr("%1 new notifications").arg(root.lastCount)
+            onClicked: if (root.live) root.wantsInbox = true
+            contentItem: Item {
+                Row {
+                    id: waiting
+                    anchors.centerIn: parent
+                    spacing: 11 * root.s
+                    Repeater {
+                        // By position, so only a new app's icon pops in.
+                        model: root.senders.length
+                        delegate: NotificationAppIcon {
+                            id: sender
+                            required property int index
+                            readonly property var entry: root.senders[sender.index] ?? null
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 36 * root.s
+                            appIcon: sender.entry?.appIcon ?? ""
+                            summary: sender.entry?.summary ?? sender.entry?.appName ?? ""
+                            NumberAnimation on scale {
+                                running: !Appearance.reducedMotion
+                                from: 0
+                                to: 1
+                                duration: Appearance.animation.elementMove.duration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                            }
+                        }
                     }
-                }
-                MaterialSymbol {
-                    visible: root.senders.length === 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "notifications"
-                    fill: 1
-                    iconSize: 26 * root.s
-                    color: Appearance.colors.colOnSurface
-                }
-                StyledText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.notificationCount
-                    color: Appearance.colors.colOnSurface
-                    font.pixelSize: 21.6 * root.s
-                    font.variableAxes: ({ "wght": 700, "ROND": 100 })
+                    MaterialSymbol {
+                        visible: root.senders.length === 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "notifications"
+                        fill: 1
+                        iconSize: 26 * root.s
+                        color: Appearance.colors.colOnSurface
+                    }
+                    AnimatedStyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        animateChange: !Appearance.reducedMotion
+                        text: root.lastCount
+                        color: Appearance.colors.colOnSurface
+                        font.pixelSize: 21.6 * root.s
+                        font.variableAxes: ({ "wght": 700, "ROND": 100 })
+                    }
                 }
             }
         }
     }
 
     // ── Password ────────────────────────────────────────────────────────────
-    Rectangle {
-        id: field
-        objectName: "lockPill"
+    LockReveal {
+        id: fieldIn
         x: (root.width - width) / 2
         y: root.pill.y
         width: root.pill.width
         height: root.pill.height
-        radius: Math.min(Appearance.rounding.full, height / 2)
-        color: root.failed ? Appearance.colors.colErrorContainer : Appearance.m3colors.m3surfaceContainerHigh
-        opacity: root.reveal
-        visible: opacity > 0
-        readonly property color ink: root.failed ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSurface
-
+        entry: root.entry
+        exit: root.exit
+        delay: 0.2
+        fromY: 110 * root.s
+        shrink: 0.2
         Behavior on width { enabled: root.moves; LockStyle.Spatial {} }
-        Behavior on color { LockStyle.Tint {} }
-        transform: Translate { id: shake }
 
-        StyledText {
-            x: 34 * root.s
-            anchors.verticalCenter: parent.verticalCenter
-            width: go.x - x - 8 * root.s
-            text: root.hint
-            elide: Text.ElideRight
-            color: field.ink
-            font.pixelSize: 24 * root.s
-            font.variableAxes: ({ "wght": 650, "ROND": 100 })
-            opacity: root.typed > 0 && !root.checking && !root.failed ? 0 : 1
-            Behavior on opacity { LockStyle.Effect {} }
-        }
-        Item {
-            id: symbols
-            readonly property var row: LockLayout.pillSymbols({ "width": root.pill.width, "height": root.pill.height }, root.metrics, root.typed)
-            width: go.x
-            height: parent.height
-            clip: true
-            visible: !root.checking
-            Repeater {
-                model: root.typed
-                delegate: LockSymbol {
-                    size: symbols.row.size
-                    ink: field.ink
-                    x: symbols.row.start + index * symbols.row.step
-                    y: (symbols.height - size) / 2
-                    Behavior on x { enabled: root.moves; LockStyle.Spatial { duration: Appearance.animation.elementMoveFast.duration * 1.75 } }
+        Rectangle {
+            id: field
+            objectName: "lockPill"
+            anchors.fill: parent
+            radius: Math.min(Appearance.rounding.full, height / 2)
+            color: root.failed ? Appearance.colors.colErrorContainer : Appearance.m3colors.m3surfaceContainerHigh
+            readonly property color ink: root.failed ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSurface
+
+            Behavior on color { LockStyle.Tint {} }
+            transform: Translate { id: shake }
+
+            LockReveal {
+                x: 34 * root.s
+                width: go.x - x - 8 * root.s
+                height: parent.height
+                shown: root.typed === 0 || root.checking || root.failed
+                fromX: -28 * root.s
+                fromY: 0
+                shrink: 0
+                AnimatedStyledText {
+                    width: parent.width
+                    height: parent.height
+                    animateChange: !Appearance.reducedMotion
+                    text: root.hint
+                    elide: Text.ElideRight
+                    color: field.ink
+                    font.pixelSize: 24 * root.s
+                    font.variableAxes: ({ "wght": 650, "ROND": 100 })
                 }
             }
-        }
-        LockButton {
-            id: go
-            objectName: "lockSubmit"
-            x: parent.width - width - 8 * root.s
-            anchors.verticalCenter: parent.verticalCenter
-            size: parent.height - 16 * root.s
-            symbolSize: 34 * root.s
-            label: root.forPower ? root.hint : Translation.tr("Unlock")
-            symbol: root.goSymbol
-            on: root.typing
-            color: root.failed ? Appearance.colors.colError : Appearance.colors.colPrimary
-            ink: root.failed ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
-            onClicked: root.submit()
+            Item {
+                id: symbols
+                readonly property var row: LockLayout.pillSymbols({ "width": root.pill.width, "height": root.pill.height }, root.metrics, root.typed)
+                width: go.x
+                height: parent.height
+                clip: true
+                // They go to the button that checks them.
+                opacity: root.checking ? 0 : 1
+                visible: opacity > 0
+                transform: Translate {
+                    x: root.checking ? 90 * root.s : 0
+                    Behavior on x { enabled: root.moves; LockStyle.Spatial {} }
+                }
+                Behavior on opacity { LockStyle.Effect {} }
+                Repeater {
+                    model: root.drawnSymbols
+                    delegate: LockSymbol {
+                        gone: index >= root.typed
+                        size: symbols.row.size
+                        ink: field.ink
+                        x: symbols.row.start + index * symbols.row.step
+                        y: (symbols.height - size) / 2
+                        Behavior on x { enabled: root.moves; LockStyle.Spatial { duration: Appearance.animation.elementMoveFast.duration * 1.75 } }
+                    }
+                }
+            }
+            LockButton {
+                id: go
+                objectName: "lockSubmit"
+                x: parent.width - width - 8 * root.s
+                anchors.verticalCenter: parent.verticalCenter
+                size: parent.height - 16 * root.s
+                symbolSize: 34 * root.s
+                label: root.forPower ? root.hint : Translation.tr("Unlock")
+                symbol: root.goSymbol
+                busy: root.checking
+                color: root.failed ? Appearance.colors.colError : Appearance.colors.colPrimary
+                ink: root.failed ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
+                onClicked: root.submit()
+            }
         }
     }
     fieldSlot {

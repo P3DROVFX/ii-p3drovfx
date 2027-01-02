@@ -31,7 +31,9 @@ LockStyle {
     // ── Opening ─────────────────────────────────────────────────────────────
     // The edge clock again: the shape grows until the whole screen is the wallpaper in its own
     // place, and only then does the style fade, over the same picture.
-    readonly property real framed: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.36) / 0.64))
+    // Arriving, it closes around the picture at the entrance's pace.
+    readonly property real landing: 1 - Math.pow(1 - Math.min(1, root.entry / 0.7), 4)
+    readonly property real framed: Math.min(root.landing, Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.36) / 0.64)))
     readonly property real presence: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.24) / 0.12))
 
     readonly property var shape: LockLayout.cutoutShape(root.width, root.height, root.metrics)
@@ -72,104 +74,131 @@ LockStyle {
     readonly property var art: LockFaces.art(root.face, root.time, {})
     readonly property var place: LockLayout.cutoutClock(root.width, root.height, root.metrics, root.shape, root.face, root.art, root.inboxOpen)
 
-    LockClockFace {
-        id: clock
-        objectName: "lockClock"
+    LockReveal {
         z: -1
-        face: root.face
-        time: root.time
-        unit: root.place.unit
-        stretch: root.place.stretch > 0 ? root.place.stretch : LockFaces.TALL_REST
-        transformOrigin: Item.TopLeft
         x: root.place.x
         y: root.place.y
-        scale: root.place.scale
-        opacity: root.reveal
-        visible: opacity > 0
-        animated: root.live
-        inkHours: root.ink
-        inkMinutes: root.accent
-        // It leaves by its own side while the picture takes the screen.
-        transform: Translate { x: -root.width * 0.3 * (1 - root.arrival) }
+        width: clock.width * clock.scale
+        height: (clock.inLine ? clock.stretch * 100 * clock.unit : clock.height) * clock.scale
+        entry: root.entry
+        exit: root.exit
+        // It comes and leaves by its own side while the picture has the screen.
+        fromX: -root.width * 0.16
+        fromY: 0
+        shrink: 0.12
 
         Behavior on x { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
         Behavior on y { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
-        Behavior on scale { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
-        Behavior on stretch { enabled: root.moves; LockStyle.Spatial {} }
-        Behavior on inkHours { LockStyle.Tint {} }
-        Behavior on inkMinutes { LockStyle.Tint {} }
+
+        LockClockFace {
+            id: clock
+            objectName: "lockClock"
+            face: root.face
+            time: root.time
+            unit: root.place.unit
+            entry: root.entry
+            stretch: root.place.stretch > 0 ? root.place.stretch : LockFaces.TALL_REST
+            transformOrigin: Item.TopLeft
+            scale: root.place.scale
+            animated: root.live
+            inkHours: root.ink
+            inkMinutes: root.accent
+
+            Behavior on scale { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
+            Behavior on stretch { enabled: root.moves; LockStyle.Spatial {} }
+            Behavior on inkHours { LockStyle.Tint {} }
+            Behavior on inkMinutes { LockStyle.Tint {} }
+        }
     }
 
     readonly property var player: MprisController.activePlayer
     readonly property bool hasMedia: Config.options.lock.nowPlaying && MprisController.hasRecognizedTrack(root.player)
     readonly property bool speaks: root.typing || root.forPower || root.auth.showFailure || root.fingerNote !== ""
-    LockGlance {
-        id: glance
+    LockReveal {
         readonly property real room: root.tall ? root.width - 96 * root.s : root.shape.x - root.shape.radius - 60 * root.s - x
         x: root.tall ? (root.width - width) / 2 : root.place.x + 6 * root.s
         y: root.place.y + root.place.height + (root.tall ? 46 : 44) * root.s
-        s: root.s
-        centred: root.tall
-        lineWidth: Math.max(200 * root.s, room)
-        ink: root.ink
-        line: root.speaks ? root.hint
-            : root.hasMedia ? [StringUtils.cleanMusicTitle(root.player?.trackTitle ?? "") || root.player?.identity, root.player?.trackArtist].filter(Boolean).join(", ")
-            : ""
-        lineSymbol: root.speaks ? (root.failed || root.auth.showFailure ? "error" : "lock") : "music_note"
-        property real shown: root.inboxOpen ? 0 : 1
-        opacity: root.reveal * shown
-        visible: opacity > 0
-        Behavior on shown { enabled: root.settled; LockStyle.Effect {} }
+        width: glance.width
+        height: glance.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.16
+        shown: !root.inboxOpen
+        fromX: root.tall ? 0 : -72 * root.s
+        fromY: root.tall ? 32 * root.s : 0
+        Behavior on y { enabled: root.moves; LockStyle.Spatial { duration: 600 * Appearance.animMultiplier } }
+        LockGlance {
+            id: glance
+            s: root.s
+            centred: root.tall
+            lineWidth: Math.max(200 * root.s, parent.room)
+            ink: root.ink
+            line: root.speaks ? root.hint
+                : root.hasMedia ? [StringUtils.cleanMusicTitle(root.player?.trackTitle ?? "") || root.player?.identity, root.player?.trackArtist].filter(Boolean).join(", ")
+                : ""
+            lineSymbol: root.speaks ? (root.failed || root.auth.showFailure ? "error" : "lock") : "music_note"
+        }
     }
     inboxPlace: LockLayout.cutoutList(root.width, root.metrics, root.shape, root.place)
 
     // ── On the rim ──────────────────────────────────────────────────────────
     Repeater {
-        model: root.senders
-        delegate: LockButton {
+        // By position, so only a new app pops in.
+        model: root.senders.length
+        delegate: LockReveal {
             id: satellite
-            required property var modelData
             required property int index
+            readonly property var sender: root.senders[satellite.index] ?? null
             readonly property var spot: LockLayout.onRing(root.shape, [232, 217.5, 246.5][index], root.shape.radius)
-            property real out: root.resting ? 1 : 0
+            // Out of the picture, and back into it.
+            property bool born: false
+            Component.onCompleted: satellite.born = true
             z: 1
-            size: 88 * root.s
-            x: spot.x - width / 2 + (root.shape.x - spot.x) * 0.35 * (1 - out)
-            y: spot.y - height / 2 + (root.shape.y - spot.y) * 0.35 * (1 - out)
-            visualScale: out
-            opacity: root.reveal
-            visible: opacity > 0 && out > 0.01
-            label: root.notificationCount === 1 ? Translation.tr("1 new notification")
-                : Translation.tr("%1 new notifications").arg(root.notificationCount)
-            color: "transparent"
-            onClicked: if (root.live) root.wantsInbox = true
-            Behavior on out { enabled: root.moves; LockStyle.Spatial {} }
-            contentItem: Item {
-                NotificationAppIcon {
-                    anchors.centerIn: parent
-                    implicitSize: 88 * root.s
-                    shape: [MaterialShape.Shape.Cookie4Sided, MaterialShape.Shape.Cookie9Sided, MaterialShape.Shape.Cookie6Sided][satellite.index]
-                    color: Appearance.colors.colTertiaryContainer
-                    appIcon: satellite.modelData.appIcon
-                    summary: satellite.modelData.summary ?? satellite.modelData.appName
-                }
-                Rectangle {
-                    readonly property int count: satellite.modelData.count ?? 1
-                    visible: count > 1
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: -2.4 * root.s
-                    height: 24.8 * root.s
-                    width: Math.max(height, badge.implicitWidth + 11 * root.s)
-                    radius: height / 2
-                    color: Appearance.colors.colTertiary
-                    StyledText {
-                        id: badge
+            width: 88 * root.s
+            height: width
+            x: spot.x - width / 2
+            y: spot.y - height / 2
+            entry: root.entry
+            exit: root.exit
+            delay: 0.28 + 0.07 * index
+            shown: satellite.born && root.resting
+            fromX: (root.shape.x - spot.x) * 0.35
+            fromY: (root.shape.y - spot.y) * 0.35
+            shrink: 0.9
+            LockButton {
+                size: satellite.width
+                label: root.notificationCount === 1 ? Translation.tr("1 new notification")
+                    : Translation.tr("%1 new notifications").arg(root.notificationCount)
+                color: "transparent"
+                onClicked: if (root.live) root.wantsInbox = true
+                contentItem: Item {
+                    NotificationAppIcon {
                         anchors.centerIn: parent
-                        text: parent.count
-                        color: Appearance.colors.colOnTertiary
-                        font.pixelSize: 16 * root.s
-                        font.variableAxes: ({ "wght": 750, "ROND": 100 })
+                        implicitSize: 88 * root.s
+                        shape: [MaterialShape.Shape.Cookie4Sided, MaterialShape.Shape.Cookie9Sided, MaterialShape.Shape.Cookie6Sided][satellite.index]
+                        color: Appearance.colors.colTertiaryContainer
+                        appIcon: satellite.sender?.appIcon ?? ""
+                        summary: satellite.sender?.summary ?? satellite.sender?.appName ?? ""
+                    }
+                    Rectangle {
+                        readonly property int count: satellite.sender?.count ?? 1
+                        visible: count > 1
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: -2.4 * root.s
+                        height: 24.8 * root.s
+                        width: Math.max(height, badge.implicitWidth + 11 * root.s)
+                        radius: height / 2
+                        color: Appearance.colors.colTertiary
+                        AnimatedStyledText {
+                            id: badge
+                            anchors.centerIn: parent
+                            animateChange: !Appearance.reducedMotion
+                            text: parent.count
+                            color: Appearance.colors.colOnTertiary
+                            font.pixelSize: 16 * root.s
+                            font.variableAxes: ({ "wght": 750, "ROND": 100 })
+                        }
                     }
                 }
             }
@@ -177,99 +206,119 @@ LockStyle {
     }
 
     // The apps are not told, or none is allowed through by name: the count alone.
-    LockButton {
+    LockReveal {
         readonly property var spot: LockLayout.onRing(root.shape, 232, root.shape.radius)
         z: 1
-        size: 88 * root.s
         x: spot.x - width / 2
         y: spot.y - height / 2
-        opacity: root.reveal
-        visible: opacity > 0 && root.resting && root.senders.length === 0 && root.notificationCount > 0
-        label: Translation.tr("%1 new notifications").arg(root.notificationCount)
-        symbol: "notifications"
-        buttonText: root.notificationCount
-        symbolSize: 32 * root.s
-        textSize: 24 * root.s
-        color: Appearance.colors.colTertiaryContainer
-        ink: Appearance.colors.colOnTertiaryContainer
-        onClicked: if (root.live) root.wantsInbox = true
+        width: countButton.width
+        height: countButton.height
+        entry: root.entry
+        exit: root.exit
+        delay: 0.28
+        shown: root.resting && root.senders.length === 0 && root.notificationCount > 0
+        fromX: (root.shape.x - spot.x) * 0.35
+        fromY: (root.shape.y - spot.y) * 0.35
+        shrink: 0.9
+        LockButton {
+            id: countButton
+            size: 88 * root.s
+            label: root.lastCount === 1 ? Translation.tr("1 new notification")
+                : Translation.tr("%1 new notifications").arg(root.lastCount)
+            symbol: "notifications"
+            buttonText: root.lastCount
+            symbolSize: 32 * root.s
+            textSize: 24 * root.s
+            color: Appearance.colors.colTertiaryContainer
+            ink: Appearance.colors.colOnTertiaryContainer
+            onClicked: if (root.live) root.wantsInbox = true
+        }
     }
 
-    Loader {
-        id: media
+    LockReveal {
+        id: mediaIn
         readonly property var spot: LockLayout.onRing(root.shape, 132, root.shape.radius * 1.02)
         z: 1
-        active: root.hasMedia
         width: 236 * root.s
         height: width
         x: spot.x - width / 2
         y: spot.y - height / 2
-        scale: root.reveal
-        opacity: root.reveal
-        visible: opacity > 0
-        sourceComponent: Item {
-            id: disc
-            M3EWavyProgressRing {
-                anchors.fill: parent
-                strokeWidth: 9 * root.s
-                amplitude: MprisController.isPlaying ? 3.2 * root.s : 0
-                waves: 22
-                indicatorColor: Appearance.colors.colPrimary
-                trackColor: ColorUtils.applyAlpha(root.ink, 0.28)
-                // By the percent: a second of a song moves it less than a pixel.
-                value: {
-                    if (!root.player || MprisController.trackLengthOf(root.player) <= 0)
-                        return 0;
-                    if (MprisController.isPlaying)
-                        void DateTime.clock.date;
-                    return Math.floor(MprisController.trackProgressOf(root.player) * 100) / 100;
+        entry: root.entry
+        exit: root.exit
+        delay: 0.34
+        shown: root.hasMedia
+        fromX: (root.shape.x - spot.x) * 0.3
+        fromY: (root.shape.y - spot.y) * 0.3
+        shrink: 0.6
+        Loader {
+            id: media
+            anchors.fill: parent
+            active: root.hasMedia || mediaIn.presence > 0
+            sourceComponent: Item {
+                id: disc
+                M3EWavyProgressRing {
+                    anchors.fill: parent
+                    strokeWidth: 9 * root.s
+                    amplitude: MprisController.isPlaying ? 3.2 * root.s : 0
+                    Behavior on amplitude { enabled: root.moves; LockStyle.Spatial {} }
+                    waves: 22
+                    indicatorColor: Appearance.colors.colPrimary
+                    trackColor: ColorUtils.applyAlpha(root.ink, 0.28)
+                    // By the percent: a second of a song moves it less than a pixel.
+                    value: {
+                        if (!root.player || MprisController.trackLengthOf(root.player) <= 0)
+                            return 0;
+                        if (MprisController.isPlaying)
+                            void DateTime.clock.date;
+                        return Math.floor(MprisController.trackProgressOf(root.player) * 100) / 100;
+                    }
                 }
-            }
-            MaterialShape {
-                id: mask
-                anchors.centerIn: parent
-                implicitSize: parent.width * 0.814
-                shape: MaterialShape.Shape.Cookie9Sided
-                color: Appearance.colors.colTertiaryContainer
-            }
-            Image {
-                id: art
-                anchors.fill: mask
-                source: CoverArt.source(MprisController.artUrl)
-                sourceSize: Qt.size(Math.round(width), Math.round(height))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: status === Image.Ready
-                layer.enabled: visible
-                layer.effect: OpacityMask { maskSource: mask }
-            }
-            MaterialShape {
-                anchors.fill: mask
-                implicitSize: mask.implicitSize
-                visible: art.visible
-                shape: mask.shape
-                color: ColorUtils.applyAlpha("black", 0.3)
-            }
-            LockButton {
-                objectName: "togglePlayback"
-                anchors.centerIn: parent
-                size: mask.width
-                symbolSize: 54 * root.s
-                color: "transparent"
-                colBackgroundHover: "transparent"
-                colBackgroundActive: "transparent"
-                rippleEnabled: false
-                ink: art.visible ? "white" : Appearance.colors.colOnTertiaryContainer
-                label: MprisController.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
-                symbol: MprisController.isPlaying ? "pause" : "play_arrow"
-                enabled: MprisController.canTogglePlaying
-                onClicked: if (root.live) MprisController.togglePlaying()
+                MaterialShape {
+                    id: mask
+                    anchors.centerIn: parent
+                    implicitSize: parent.width * 0.814
+                    shape: MaterialShape.Shape.Cookie9Sided
+                    color: Appearance.colors.colTertiaryContainer
+                }
+                Image {
+                    id: art
+                    anchors.fill: mask
+                    source: CoverArt.source(MprisController.artUrl)
+                    sourceSize: Qt.size(Math.round(width), Math.round(height))
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    visible: status === Image.Ready
+                    layer.enabled: visible
+                    layer.effect: OpacityMask { maskSource: mask }
+                }
+                MaterialShape {
+                    anchors.fill: mask
+                    implicitSize: mask.implicitSize
+                    visible: art.visible
+                    shape: mask.shape
+                    color: ColorUtils.applyAlpha("black", 0.3)
+                }
+                LockButton {
+                    objectName: "togglePlayback"
+                    anchors.centerIn: parent
+                    size: mask.width
+                    symbolSize: 54 * root.s
+                    color: "transparent"
+                    colBackgroundHover: "transparent"
+                    colBackgroundActive: "transparent"
+                    rippleEnabled: false
+                    ink: art.visible ? "white" : Appearance.colors.colOnTertiaryContainer
+                    label: MprisController.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                    symbol: MprisController.isPlaying ? "pause" : "play_arrow"
+                    enabled: MprisController.canTogglePlaying
+                    onClicked: if (root.live) MprisController.togglePlaying()
+                }
             }
         }
     }
 
     // ── Password ────────────────────────────────────────────────────────────
-    readonly property var ring: LockLayout.ringSymbols(root.metrics, root.shape, root.typed || root.refused)
+    readonly property var ring: LockLayout.ringSymbols(root.metrics, root.shape, root.drawnSymbols || root.refused)
     component RingSymbol: LockSymbol {
         readonly property var spot: LockLayout.onRing(root.shape, root.ring.first + index * root.ring.step, root.ring.radius)
         z: 2
@@ -280,8 +329,8 @@ LockStyle {
         opacity: root.reveal
     }
     Repeater {
-        model: root.typed
-        delegate: RingSymbol {}
+        model: root.drawnSymbols
+        delegate: RingSymbol { gone: index >= root.typed }
     }
     // A wrong password falls off the rim. Its length is kept from the check, its text is gone.
     property int refused: 0
@@ -295,6 +344,8 @@ LockStyle {
     onFailedChanged: {
         if (!root.failed || Appearance.reducedMotion)
             return;
+        // These are the ones that fall.
+        root.drawnSymbols = 0;
         root.refused = root.checked;
         root.checked = 0;
         fall.restart();
@@ -321,21 +372,28 @@ LockStyle {
         }
     }
 
-    LockButton {
-        objectName: "lockSubmit"
+    LockReveal {
         z: 3
         x: root.shape.x - width / 2
         y: root.shape.y + root.shape.radius * (root.tall ? 1 : 0.985) - height / 2
-        size: 104 * root.s
-        symbolSize: 46 * root.s
-        label: root.forPower ? root.hint : Translation.tr("Unlock")
-        symbol: root.goSymbol
-        on: root.typing
-        color: root.failed ? Appearance.colors.colError : Appearance.colors.colPrimary
-        ink: root.failed ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
-        opacity: root.reveal
-        visible: opacity > 0
-        onClicked: root.submit()
+        width: 104 * root.s
+        height: width
+        entry: root.entry
+        exit: root.exit
+        delay: 0.24
+        fromY: -root.shape.radius * 0.3
+        shrink: 0.6
+        LockButton {
+            objectName: "lockSubmit"
+            size: 104 * root.s
+            symbolSize: 46 * root.s
+            label: root.forPower ? root.hint : Translation.tr("Unlock")
+            symbol: root.goSymbol
+            busy: root.checking
+            color: root.failed ? Appearance.colors.colError : Appearance.colors.colPrimary
+            ink: root.failed ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
+            onClicked: root.submit()
+        }
     }
     // The field lies over the picture: a right click there still opens its menu.
     fieldSlot {

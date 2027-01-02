@@ -28,6 +28,8 @@ Item {
     property color inkHours: Appearance.colors.colOnLayer0
     property color inkMinutes: root.inkHours
     property bool animated: true
+    // The entrance, 0 to 1: the digits grow into place one after the other.
+    property real entry: 1
     // Between Bloco's digits, in face units; 0 is the face's own.
     property real gap: 0
 
@@ -116,6 +118,10 @@ Item {
         y: sheet.margin + art.y * root.unit
         width: art.width * root.unit
         height: art.height * root.unit
+
+        readonly property real turn: Math.max(0, Math.min(1, (root.entry - 0.13 * digit.index) / 0.6)) - 1
+        opacity: Math.min(1, 1.8 * (digit.turn + 1))
+        scale: 0.55 + 0.45 * (1 + 1.6 * Math.pow(digit.turn, 3) + 0.6 * Math.pow(digit.turn, 2))
 
         onChChanged: if (root.animated && !Appearance.reducedMotion && root.visible) arrival.restart()
 
