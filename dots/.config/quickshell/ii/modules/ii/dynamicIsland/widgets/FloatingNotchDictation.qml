@@ -1,228 +1,87 @@
-pragma ComponentBehavior: Bound
-
 import QtQuick
-import QtQuick.Layouts
-import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import Quickshell
+import qs.modules.ii.dynamicIsland.activities.parts
 
 /**
- * The notch while speech is being dictated into another window.
- *
- * The bars are the real thing: `DictationService` reads voxtype's own audio
- * bridge, so what moves here is the audio the daemon is actually transcribing,
- * not a decorative animation. When that sidecar is missing the row falls back to
- * a slow breath rather than pretending to hear something.
- *
- * Nothing here grabs focus or keyboard — the whole point is that the keystrokes
- * voxtype synthesises land in the window the user was already typing in.
+ * Speech on its way into another window, in one line: the voice as voxtype hears it and
+ * for how long. The card that ends it is activities/dictation/DictationExpanded.qml.
  */
 Item {
     id: root
     anchors.fill: parent
 
-    property bool isExpanded: false
-    /** The header disc, handed over from the bubble's glance (see AuxiliaryBubble's hero). */
-    readonly property var heroItems: root.isExpanded ? [headerDisc] : []
-
-    readonly property bool recording: DictationService.recording
-    readonly property bool transcribing: DictationService.transcribing
-    readonly property int elapsedSeconds: Math.floor(DictationService.elapsedMs / 1000)
-    readonly property bool hasLevels: DictationService.bridgeInstalled && DictationService.waveform.length > 0
-
-    readonly property string timeText: {
-        const minutes = Math.floor(root.elapsedSeconds / 60);
-        return String(minutes).padStart(2, '0') + ":" + String(root.elapsedSeconds % 60).padStart(2, '0');
-    }
-    readonly property color accent: root.transcribing ? Appearance.colors.colSecondary : Appearance.colors.colPrimary
-
-    /** Bar height for slot `index` of `count`, newest sample on the right. */
-    function barHeight(index, count, maxHeight) {
-        const levels = DictationService.waveform;
-        const minHeight = 3;
-        if (!root.recording)
-            return minHeight;
-        if (!root.hasLevels)
-            return minHeight + (maxHeight - minHeight) * 0.25 * breath.value;
-        const sample = levels[levels.length - count + index];
-        if (sample === undefined)
-            return minHeight;
-        return minHeight + (maxHeight - minHeight) * Math.max(0, Math.min(1, sample));
+    /** Held while it fades, when the dictation is already over. */
+    property bool transcribing: false
+    property var levels: []
+    readonly property string state: DictationService.state
+    readonly property var liveLevels: DictationService.waveform
+    onStateChanged: root.settle()
+    onLiveLevelsChanged: root.settle()
+    Component.onCompleted: root.settle()
+    function settle() {
+        if (DictationService.busy)
+            root.transcribing = DictationService.transcribing;
+        if (DictationService.recording)
+            root.levels = DictationService.bridgeInstalled ? root.liveLevels : [];
     }
 
-    QtObject {
-        id: breath
-        property real value: 0.4
+    readonly property real inset: 6
+    readonly property real markerSize: root.height - 2 * root.inset
 
-        // Only animates when it is the thing being shown, so a missing audio
-        // bridge does not leave a timer running behind a hidden notch.
-        NumberAnimation on value {
-            running: root.recording && !root.hasLevels
-            loops: Animation.Infinite
-            from: 0.25
-            to: 1.0
-            duration: 900
-            easing.type: Easing.InOutSine
+    MaterialShapeWrappedMaterialSymbol {
+        id: marker
+        x: root.inset + 2
+        anchors.verticalCenter: parent.verticalCenter
+        implicitSize: root.markerSize
+        iconSize: Math.round(root.markerSize * 0.62)
+        padding: 2
+        shape: root.transcribing ? MaterialShape.Shape.Cookie4Sided : MaterialShape.Shape.Cookie9Sided
+        fill: 1
+        text: root.transcribing ? "text_fields" : "mic"
+        color: root.transcribing ? Appearance.colors.colSecondaryContainer : Appearance.colors.colPrimary
+        colSymbol: root.transcribing ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnPrimary
+        Behavior on color {
+            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(marker)
         }
     }
-
-    component LevelBars: Row {
-        id: bars
-        property int count: 12
-        property real maxHeight: 16
-        property real barWidth: 3
-        spacing: 3
-
-        Repeater {
-            model: bars.count
-            delegate: Rectangle {
-                required property int index
-                width: bars.barWidth
-                height: root.barHeight(index, bars.count, bars.maxHeight)
-                radius: width / 2
-                color: root.accent
-                anchors.verticalCenter: parent.verticalCenter
-                opacity: root.transcribing ? 0.45 : 1
-
-                Behavior on height {
-                    NumberAnimation { duration: 70; easing.type: Easing.OutQuad }
-                }
-            }
-        }
+    StyledText {
+        id: caption
+        anchors.verticalCenter: parent.verticalCenter
+        x: marker.x + root.markerSize + 9
+        width: Math.min(implicitWidth, root.width - x - 60)
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        text: root.transcribing ? Translation.tr("Transcribing…") : Translation.tr("Listening…")
+        font.pixelSize: Appearance.font.pixelSize.small
+        font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { wght: 660 })
+        color: Appearance.colors.colOnLayer0
     }
-
-    // ── Contracted ───────────────────────────────────────────────────────────
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
-        spacing: 10
-        visible: !root.isExpanded
-
-        MaterialSymbol {
-            Layout.alignment: Qt.AlignVCenter
-            text: root.transcribing ? "graphic_eq" : "mic"
-            iconSize: Appearance.font.pixelSize.large
-            color: root.accent
-
-            SequentialAnimation on opacity {
-                running: root.recording
-                loops: Animation.Infinite
-                NumberAnimation { from: 1.0; to: 0.45; duration: 700; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 0.45; to: 1.0; duration: 700; easing.type: Easing.InOutSine }
-            }
-            onTextChanged: if (!root.recording) opacity = 1.0
-        }
-
-        StyledText {
-            Layout.alignment: Qt.AlignVCenter
-            text: root.transcribing ? Translation.tr("Transcribing…") : Translation.tr("Listening…")
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            font.weight: Font.DemiBold
-            color: Appearance.colors.colOnSurface
-        }
-
-        LevelBars {
-            Layout.alignment: Qt.AlignVCenter
-            Layout.fillWidth: true
-            count: 12
-            maxHeight: 16
-        }
-
-        StyledText {
-            Layout.alignment: Qt.AlignVCenter
-            visible: root.recording
-            text: root.timeText
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            font.features: ({ "tnum": 1 })
-            font.weight: Font.Bold
-            color: Appearance.colors.colSubtext
-        }
+    VoiceWave {
+        anchors.verticalCenter: parent.verticalCenter
+        x: caption.x + caption.width + 12
+        width: (clock.visible ? clock.x - 12 : root.width - 18) - x
+        height: 20 + 2 * room
+        room: 4
+        blurBand: 22
+        blurRadius: 5
+        barWidth: 3
+        count: Math.max(6, Math.floor((width + 3) / 6))
+        levels: root.levels
+        live: !root.transcribing
+        reading: root.transcribing
     }
-
-    // ── Expanded ─────────────────────────────────────────────────────────────
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 16
+    StyledText {
+        id: clock
+        visible: !root.transcribing
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.right: parent.right
         anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 10
-        visible: root.isExpanded
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            Rectangle {
-                id: headerDisc
-                width: 36
-                height: 36
-                radius: 18
-                color: root.accent
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: root.transcribing ? "graphic_eq" : "mic"
-                    iconSize: Appearance.font.pixelSize.normal
-                    color: root.transcribing ? Appearance.colors.colOnSecondary : Appearance.colors.colOnPrimary
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.transcribing ? Translation.tr("Transcribing…") : Translation.tr("Dictation")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    font.weight: Font.Bold
-                    color: Appearance.colors.colOnSurface
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.transcribing
-                        ? DictationService.qualityLabel
-                        : Translation.tr("Types into the focused window")
-                    elide: Text.ElideRight
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                }
-            }
-
-            StyledText {
-                visible: root.recording
-                text: root.timeText
-                font.pixelSize: Appearance.font.pixelSize.large
-                font.family: Appearance.font.family.numbers
-                font.weight: Font.Bold
-                font.features: ({ "tnum": 1 })
-                color: Appearance.colors.colOnSurface
-            }
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 24
-
-            LevelBars {
-                anchors.centerIn: parent
-                count: 24
-                maxHeight: 22
-                barWidth: 3
-            }
-        }
-
-        RippleButtonWithIcon {
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.recording
-            materialIcon: "stop"
-            mainText: Translation.tr("Stop and type")
-            onClicked: DictationService.stop()
-        }
+        text: TimerService.formatCountdownDuration(Math.floor(DictationService.elapsedMs / 1000))
+        font.pixelSize: Appearance.font.pixelSize.small
+        font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { wght: 700 })
+        font.features: ({ "tnum": 1 })
+        color: Appearance.colors.colPrimary
     }
 }

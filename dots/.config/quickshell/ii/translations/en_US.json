@@ -21298,5 +21298,13 @@
     "Not sent": "Not sent",
     "The device did not answer": "The device did not answer",
     "1 file to send": "1 file to send",
-    "%1 files to send": "%1 files to send"
+    "%1 files to send": "%1 files to send",
+    "1 in call": "1 in call",
+    "%1 in call": "%1 in call",
+    "Voice channel": "Voice channel",
+    "Turn mic on": "Turn mic on",
+    "Deafen": "Deafen",
+    "Undeafen": "Undeafen",
+    "Effects bypassed": "Effects bypassed",
+    "No presets yet. Create one in the EasyEffects app.": "No presets yet. Create one in the EasyEffects app."
 }

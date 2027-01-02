@@ -219,11 +219,11 @@ Singleton {
         root._afterCommand();
     }
 
-    /// The next (or previous) preset for the output device, wrapping around.
-    function cyclePreset(step = 1): void {
+    /// The next (or previous) preset for the output device, wrapping around. `announce` as above.
+    function cyclePreset(step = 1, announce = true): void {
         const next = Logic.stepPreset(root.devicePresets, root.outputPreset, step);
         if (next.length > 0)
-            root.loadPreset(next, "output", true);
+            root.loadPreset(next, "output", announce);
     }
 
     function announce(name: string): void {

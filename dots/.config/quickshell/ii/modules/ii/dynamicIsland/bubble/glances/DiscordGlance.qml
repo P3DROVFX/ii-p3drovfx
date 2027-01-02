@@ -10,6 +10,7 @@ Item {
     required property var host
     id: discord
     readonly property real preferredWidth: host.diameter
+    readonly property var heroItems: [avatar]
 
     readonly property var participants: DiscordVoice.participants ?? []
     readonly property bool anyoneSpeaking: discord.participants.some(user => user?.speaking === true)
@@ -36,54 +37,55 @@ Item {
             : (discord.anyoneSpeaking ? Appearance.colors.colPrimary : "transparent")
     }
 
-    Rectangle {
+    Item {
+        id: avatar
         anchors.centerIn: parent
         width: discord.avatarSize
         height: discord.avatarSize
-        radius: width / 2
-        color: "#5865F2"
-        visible: speakerImage.status !== Image.Ready
 
-        MaterialSymbol {
-            anchors.centerIn: parent
-            text: discord.muted ? (DiscordVoice.deafened ? "headset_off" : "mic_off") : "headset_mic"
-            fill: 1
-            iconSize: Math.round(parent.width * 0.55)
-            color: "#FFFFFF"
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: Appearance.colors.colPrimaryContainer
+            visible: speakerImage.status !== Image.Ready
+
+            MaterialSymbol {
+                anchors.centerIn: parent
+                text: discord.muted ? (DiscordVoice.deafened ? "headset_off" : "mic_off") : "headset_mic"
+                fill: 1
+                iconSize: Math.round(parent.width * 0.55)
+                color: Appearance.colors.colOnPrimaryContainer
+            }
         }
-    }
 
-    Image {
-        id: speakerImage
-        anchors.centerIn: parent
-        width: discord.avatarSize
-        height: discord.avatarSize
-        source: DiscordVoice.avatarUrl(discord.speaker, 64)
-        sourceSize: Qt.size(64, 64)
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        visible: false
-    }
+        Image {
+            id: speakerImage
+            anchors.fill: parent
+            source: DiscordVoice.avatarUrl(discord.speaker, 64)
+            sourceSize: Qt.size(64, 64)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: false
+        }
 
-    Rectangle {
-        id: speakerMask
-        anchors.centerIn: parent
-        width: discord.avatarSize
-        height: discord.avatarSize
-        radius: width / 2
-        visible: false
-        // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
-        layer.enabled: speakerImage.status !== Image.Null
-    }
+        Rectangle {
+            id: speakerMask
+            anchors.fill: parent
+            radius: width / 2
+            visible: false
+            // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+            layer.enabled: speakerImage.status !== Image.Null
+        }
 
-    MultiEffect {
-        anchors.fill: speakerImage
-        source: speakerImage
-        visible: speakerImage.status === Image.Ready
-        maskEnabled: true
-        maskSource: speakerMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 1.0
+        MultiEffect {
+            anchors.fill: speakerImage
+            source: speakerImage
+            visible: speakerImage.status === Image.Ready
+            maskEnabled: true
+            maskSource: speakerMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
     }
 
     CountBadge {

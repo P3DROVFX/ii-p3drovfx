@@ -192,7 +192,9 @@ Singleton {
     property string state: "stopped"
     readonly property bool recording: root.state === "recording" || root.state === "streaming"
     readonly property bool transcribing: root.state === "transcribing"
-    readonly property bool busy: root.recording || root.transcribing
+    // From the state itself: through the two above it was false for an instant between them,
+    // long enough for the island to close the card on "stop".
+    readonly property bool busy: root.state === "recording" || root.state === "streaming" || root.state === "transcribing"
     readonly property bool daemonUp: root.state !== "stopped"
 
     property real recordingStartedAt: 0
