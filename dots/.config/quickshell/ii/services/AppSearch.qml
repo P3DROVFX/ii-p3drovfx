@@ -78,23 +78,66 @@ Singleton {
     // Deduped list to fix double icons, pre-sorted alphabetically to avoid sorting on every query.
     // Deduped through a Set rather than findIndex per entry: this rebuilds on every
     // desktop entry rescan, and the quadratic version made each rescan a visible hitch.
-    readonly property list<DesktopEntry> list: {
-        if (!PanelSchedule.afterFirstPaint && !root._loadRequested)
-            return [];
-        const seen = new Set();
-        const arr = [];
+    // Rebuilt synchronously on DesktopEntries.applicationsChanged (emitted once per completed
+    // scan after ObjectModel.diffUpdate() finishes per-item valuesChanged emissions) instead
+    // of binding directly to DesktopEntries.applications.values.
+    property bool _initialized: false
+    property list<DesktopEntry> _list: []
+    readonly property list<DesktopEntry> list: _list
+
+    QtObject {
+        id: listSync
+        readonly property bool canLoad: PanelSchedule.afterFirstPaint || root._loadRequested
+        onCanLoadChanged: {
+            if (!root._initialized)
+                return;
+            if (canLoad)
+                root._rebuildList(false);
+            else
+                root._list = [];
+        }
+    }
+
+    QtObject {
+        id: filterState
         // Keep the .desktop file available for xdg-mime and non-shell launchers,
         // but hide it from the shell's Search when the Shell App entry is active
         // so File Manager never appears twice.
-        const hideMusicDesktop = (Config.options.search?.modules?.shellActions ?? true)
-            || !(Config.options.musicApp?.enable ?? true);
-        const hideFileManagerDesktop = (Config.options.search?.modules?.shellActions ?? true)
-            && (Config.options.fileManagerApp?.enable ?? true);
-        const hideTextEditorDesktop = (Config.options.search?.modules?.shellActions ?? true)
-            && (Config.options.textEditorApp?.enable ?? true);
-        const hideIiToolsDesktop = (Config.options.search?.modules?.shellActions ?? true)
-            && (Config.options.iiToolsApp?.enable ?? true);
-        for (const app of DesktopEntries.applications.values) {
+        readonly property bool hideMusicDesktop: (Config.options?.search?.modules?.shellActions ?? true)
+            || !(Config.options?.musicApp?.enable ?? true)
+        readonly property bool hideFileManagerDesktop: (Config.options?.search?.modules?.shellActions ?? true)
+            && (Config.options?.fileManagerApp?.enable ?? true)
+        readonly property bool hideTextEditorDesktop: (Config.options?.search?.modules?.shellActions ?? true)
+            && (Config.options?.textEditorApp?.enable ?? true)
+        readonly property bool hideIiToolsDesktop: (Config.options?.search?.modules?.shellActions ?? true)
+            && (Config.options?.iiToolsApp?.enable ?? true)
+        onHideMusicDesktopChanged: if (root._initialized && listSync.canLoad) root._rebuildList(false)
+        onHideFileManagerDesktopChanged: if (root._initialized && listSync.canLoad) root._rebuildList(false)
+        onHideTextEditorDesktopChanged: if (root._initialized && listSync.canLoad) root._rebuildList(false)
+        onHideIiToolsDesktopChanged: if (root._initialized && listSync.canLoad) root._rebuildList(false)
+    }
+
+    function _rebuildList(clearIconCaches: bool): void {
+        if (!listSync.canLoad) {
+            root._list = [];
+            return;
+        }
+        if (clearIconCaches) {
+            root._iconExistsCache = ({});
+            root._iconCache = ({});
+        }
+        root._preppedIconsCache = null;
+
+        const seen = new Set();
+        const arr = [];
+        const hideMusicDesktop = filterState.hideMusicDesktop;
+        const hideFileManagerDesktop = filterState.hideFileManagerDesktop;
+        const hideTextEditorDesktop = filterState.hideTextEditorDesktop;
+        const hideIiToolsDesktop = filterState.hideIiToolsDesktop;
+        const entries = DesktopEntries.applications?.values ?? [];
+        for (const app of entries) {
+            if (!app)
+                continue;
             if (hideMusicDesktop && (app.id === "ii-music" || app.id === "ii-music.desktop"))
                 continue;
             if (hideFileManagerDesktop && (app.id === "ii-filemanager" || app.id === "ii-filemanager.desktop"))
@@ -109,7 +152,13 @@ Singleton {
             arr.push(app);
         }
         arr.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-        return arr;
+        root._list = arr;
+    }
+
+    Component.onCompleted: {
+        root._initialized = true;
+        if (listSync.canLoad)
+            root._rebuildList(false);
     }
 
     onListChanged: {
@@ -129,7 +178,7 @@ Singleton {
 
     /// What Quickshell's desktop entry scan saw, and where it looked.
     function _entriesState(): string {
-        const all = DesktopEntries.applications.values;
+        const all = DesktopEntries.applications?.values ?? [];
         let state = `desktopEntries=${all.length} XDG_DATA_HOME=${JSON.stringify(Quickshell.env("XDG_DATA_HOME") ?? "")}`
             + ` XDG_DATA_DIRS=${JSON.stringify(Quickshell.env("XDG_DATA_DIRS") ?? "")} HOME=${JSON.stringify(Quickshell.env("HOME") ?? "")}`;
         if (all.length <= 10)
@@ -378,13 +427,14 @@ Singleton {
         return result;
     }
 
-    // A rescan can bring in entries whose icons were not on disk when a name was last
-    // guessed, so both caches are dropped rather than left to answer from before.
+    // DesktopEntries emits applicationsChanged once per completed scan after
+    // ObjectModel.diffUpdate() finishes its per-item valuesChanged emissions.
+    // Rebuilding synchronously here avoids both per-item rebuild churn and any
+    // stale window holding deleted DesktopEntry pointers.
     Connections {
-        target: PanelSchedule.afterFirstPaint ? DesktopEntries : null
+        target: listSync.canLoad ? DesktopEntries : null
         function onApplicationsChanged() {
-            root._iconExistsCache = ({});
-            root._iconCache = ({});
+            root._rebuildList(true);
         }
     }
 
