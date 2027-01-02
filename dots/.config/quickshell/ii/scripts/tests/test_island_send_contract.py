@@ -41,6 +41,15 @@ class SendModes(unittest.TestCase):
         dropped = read(ISLAND + "styles/notch/NotchIsland.qml").split("onDropped: drop => {")[1].split("\n                }\n")[0]
         self.assertNotIn("LocalSend.", dropped)
 
+    def test_a_failure_does_not_outlive_a_send_from_another_surface(self):
+        src = read(ISLAND + "core/sources/LocalSendSource.qml")
+        cleared = src.split("function onDroppedFilesChanged() {")[1].split("\n        }\n")[0]
+        self.assertIn('source.choice !== "phone"', cleared)
+        started = src.split("function onSendingChanged() {")[1].split("\n        }\n")[0]
+        self.assertIn('source.outcome = "";', started)
+        # A phone send on the card is not LocalSend's to reset.
+        self.assertLess(started.index('source.choice === "phone"'), started.index('source.outcome = "";'))
+
 
 class Faces(unittest.TestCase):
     def test_every_type_of_the_folder_is_declared(self):

@@ -247,18 +247,25 @@ ContinuousSource {
         target: LocalSend
         // Its files are let go a moment before it says it is done, while it is still sending.
         function onDroppedFilesChanged() {
-            if (LocalSend.droppedFiles.length === 0 && source.choice === "localSend" && !LocalSend.sending && source.outcome !== "sent")
+            // A failed send started from another surface has no choice here, and ends with its files too.
+            if (LocalSend.droppedFiles.length === 0 && source.choice !== "phone" && !LocalSend.sending && source.outcome !== "sent")
                 source.finish();
         }
         function onSendingChanged() {
             if (!LocalSend.sending)
                 return;
             source._cancelling = false;
-            // Started from another surface: it is still shown here.
-            if (source.choice !== "localSend") {
+            if (source.choice === "phone")
+                return;
+            // Started from another surface: it is still shown here. send() lets go of the last
+            // outcome before it starts, so one still standing means this is not its doing.
+            if (source.choice !== "localSend" || source.outcome !== "") {
                 source.count = LocalSend.droppedFiles.length;
                 source.destination = "";
             }
+            ended.stop();
+            source.outcome = "";
+            source.trouble = "";
         }
         function onSendCompleted() {
             if (source.route === "localSend")
