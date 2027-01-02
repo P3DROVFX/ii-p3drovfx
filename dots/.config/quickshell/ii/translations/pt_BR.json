@@ -21359,5 +21359,14 @@
     "Deafen": "Desativar áudio",
     "Undeafen": "Reativar áudio",
     "Effects bypassed": "Efeitos ignorados",
-    "No presets yet. Create one in the EasyEffects app.": "Nenhum preset ainda. Crie um no app EasyEffects."
+    "No presets yet. Create one in the EasyEffects app.": "Nenhum preset ainda. Crie um no app EasyEffects.",
+    "Drag Assist": "Assistente de arraste",
+    "Send files or text": "Enviar arquivos ou texto",
+    "%1 waiting": "%1 aguardando",
+    "Keep it for later": "Guardar para depois",
+    "Sending file to %1": "Enviando arquivo para %1",
+    "Sent text to %1 clipboard": "Texto enviado para a área de transferência de %1",
+    "Let go to send": "Solte para enviar",
+    "Let go to keep": "Solte para guardar",
+    "Move to workspace": "Mover para o espaço de trabalho"
 }

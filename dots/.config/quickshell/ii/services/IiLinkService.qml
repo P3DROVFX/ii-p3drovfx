@@ -789,7 +789,7 @@ Singleton {
         .concat(root.touchpadEnabled ? ["touchpad"] : [])
         .concat(root.drawEnabled ? ["draw"] : [])
         .concat(root.presentEnabled ? ["present"] : [])
-        .concat(PhoneScreenService.enabled ? (PhoneScreenService.wirelessEnabled ? ["screen", "screenWifi", "screenTools", "screenWindows", "screenAudio", "screenUdp"] : ["screen", "screenTools", "screenWindows"]) : [])
+        .concat(PhoneScreenService.enabled ? (PhoneScreenService.wirelessEnabled ? ["screen", "screenWifi", "screenTools", "screenWindows", "screenAssist", "screenAudio", "screenUdp"] : ["screen", "screenTools", "screenWindows", "screenAssist"]) : [])
         .concat(root.cameraEnabled ? ["camera"] : [])
         .concat(root.micEnabled ? ["mic"] : [])
         .concat(root.usageEnabled ? ["usage"] : [])
@@ -6548,6 +6548,8 @@ Singleton {
         case "screenRate":
         case "screenAudio":
         case "screenLive":
+        case "screenDragStart":
+        case "screenDragEnd":
         case "screenEnd":
             PhoneScreenService.handleEvent(ev);
             break;

@@ -21306,5 +21306,13 @@
     "Deafen": "Deafen",
     "Undeafen": "Undeafen",
     "Effects bypassed": "Effects bypassed",
-    "No presets yet. Create one in the EasyEffects app.": "No presets yet. Create one in the EasyEffects app."
+    "No presets yet. Create one in the EasyEffects app.": "No presets yet. Create one in the EasyEffects app.",
+    "Drag Assist": "Drag Assist",
+    "Send files or text": "Send files or text",
+    "%1 waiting": "%1 waiting",
+    "Keep it for later": "Keep it for later",
+    "Sending file to %1": "Sending file to %1",
+    "Sent text to %1 clipboard": "Sent text to %1 clipboard",
+    "Let go to send": "Let go to send",
+    "Let go to keep": "Let go to keep"
 }
