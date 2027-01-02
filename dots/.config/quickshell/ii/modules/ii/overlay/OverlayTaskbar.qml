@@ -46,7 +46,6 @@ Rectangle {
         y: root.padding
         spacing: 6
 
-        FullGameModeButton {}
         GamingModeButton {}
         Separator {}
         GearButton {}
@@ -113,6 +112,10 @@ Rectangle {
         BatteryWidget {
             visible: Battery.available
         }
+
+        // Far from everything else: it closes the shell.
+        Separator {}
+        FullGameModeButton {}
     }
 
     Rectangle {

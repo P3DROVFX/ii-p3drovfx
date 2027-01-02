@@ -41,7 +41,7 @@ Everything can be reached with the keyboard alone and with a controller alone, a
 | `tabPrevious`, `tabNext`, home, library and programs | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
 | `previous`, `next`, a page of covers or a filter | Page Up and Down | LT and RT | L2 and R2 | ZL and ZR |
 | `undo` | Ctrl + Z | View | Create | − |
-| `home`, the menu over a game, and from the hub back to the game | Super + Alt + G | middle button | the same | the same |
+| `home`, the menu over a game, and from the hub back to the game | Super + G | middle button | the same | the same |
 
 Letters move and do things, so a search is opened first. Inside it every letter is written, and Enter goes to the results, where they move again. With a controller the letters are on the screen.
 

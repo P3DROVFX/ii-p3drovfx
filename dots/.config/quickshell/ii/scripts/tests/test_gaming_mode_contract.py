@@ -68,8 +68,10 @@ class GamingModeContract(unittest.TestCase):
 
     def test_the_key_of_the_menu_over_the_game(self):
         keys = (ROOT.parents[1] / "hypr/hyprland/keybinds.lua").read_text()
-        name = re.search(r'hl\.bind\("SUPER \+ ALT \+ G", hl\.dsp\.global\("quickshell:(\w+)"\)', keys).group(1)
-        self.assertIn(f'name: "{name}"', ENTRY.read_text())
+        name = re.search(r'hl\.bind\("SUPER \+ G", hl\.dsp\.global\("quickshell:(\w+)"\)', keys).group(1)
+        # The same key is the overlay in the full shell.
+        for file in (ENTRY, ROOT / "modules/ii/overlay/Overlay.qml"):
+            self.assertIn(f'name: "{name}"', file.read_text())
 
     def test_hyprland_options_of_the_gaming_mode_are_taken_back(self):
         """One that is only turned on would stay after the mode, in the person's own desktop."""

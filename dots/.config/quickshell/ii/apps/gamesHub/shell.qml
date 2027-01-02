@@ -167,7 +167,8 @@ ShellRoot {
         onRunningChanged: surface.locked = running
     }
 
-    // The same names as in modules/ii/overlay/Overlay.qml, where they enter.
+    // The same names as in modules/ii/overlay/Overlay.qml, so each key is one in both: the shell
+    // that is running answers it, and there is never more than one.
     GlobalShortcut {
         name: "gamesHubToggle"
         description: "Leaves gaming mode and brings the full shell back"
@@ -175,7 +176,7 @@ ShellRoot {
     }
 
     GlobalShortcut {
-        name: "gamesHubHome"
+        name: "overlayToggle"
         description: "The menu over the game, and from the hub back to the game"
         onPressed: {
             HubState.device = "keys";
