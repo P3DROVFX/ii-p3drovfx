@@ -51,13 +51,14 @@ ClippingRectangle {
         id: previewHover
     }
 
+    // The numeral layouts draw over a clean wallpaper.
     LockEffectLayer {
         anchors.fill: parent
         screenScale: root.scaleFactor
-        blurRadius: root.lookOverride ? root.lookOverride.blur : LockLook.valueOf(root.lock, "blur")
-        desaturation: root.lookOverride ? root.lookOverride.desaturate : LockLook.valueOf(root.lock, "desaturate")
-        colorWash: root.lookOverride ? root.lookOverride.colorWash : LockLook.valueOf(root.lock, "colorWash")
-        vignette: root.lookOverride ? root.lookOverride.vignette : LockLook.valueOf(root.lock, "vignette")
+        blurRadius: root.lookOverride ? root.lookOverride.blur : Config.numeralLockLayout ? 0 : LockLook.valueOf(root.lock, "blur")
+        desaturation: root.lookOverride ? root.lookOverride.desaturate : Config.numeralLockLayout ? 0 : LockLook.valueOf(root.lock, "desaturate")
+        colorWash: root.lookOverride ? root.lookOverride.colorWash : Config.numeralLockLayout ? 0 : LockLook.valueOf(root.lock, "colorWash")
+        vignette: root.lookOverride ? root.lookOverride.vignette : Config.numeralLockLayout ? 0 : LockLook.valueOf(root.lock, "vignette")
     }
 
     // Built at the monitor's size and scaled down as one piece, so the widgets and the

@@ -7,6 +7,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.configs.colors
 import qs.modules.settings.configs.lockscreen
+import "lockscreen/LockLook.js" as LockLook
 
 Item {
     id: lockScreenRoot
@@ -35,7 +36,11 @@ Item {
                     { displayName: Translation.tr("Classic"), icon: "view_agenda", value: "classic",
                         tooltip: Translation.tr("Arrange widgets and islands on the desktop") },
                     { displayName: Translation.tr("Neural Expressive"), icon: "grid_view", value: "neural",
-                        tooltip: Translation.tr("One centered card. Your classic layout stays saved.") }
+                        tooltip: Translation.tr("One centered card. Your classic layout stays saved.") },
+                    { displayName: Translation.tr("Clock"), icon: "schedule", value: "clock",
+                        tooltip: Translation.tr("Your wallpaper and one very large clock") },
+                    { displayName: Translation.tr("Cutout"), icon: "interests", value: "cutout",
+                        tooltip: Translation.tr("Your wallpaper inside a shape, over one flat color") }
                 ]
             }
         }
@@ -44,6 +49,42 @@ Item {
         LockHero {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
+        }
+
+        // ── The clock of the numeral layouts ────────────────────────────
+        ContentSection {
+            id: clockSection
+            Layout.topMargin: 12
+            visible: Config.numeralLockLayout && !Config.options.lock.useHyprlock
+            icon: "custom_typography"
+            title: Translation.tr("Clock font")
+
+            Loader {
+                Layout.fillWidth: true
+                active: clockSection.visible
+                visible: active
+                sourceComponent: LockFacePicker {}
+            }
+
+            LockDepthSwitch {
+                Layout.topMargin: 4
+                visible: Config.options.lock.layout === "clock"
+            }
+            LockSliderRow {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: Config.options.lock.layout === "clock"
+                symbol: "blur_on"
+                label: Translation.tr("Blur while typing")
+                activeShape: MaterialShape.Shape.Cookie12Sided
+                from: 0
+                to: 50
+                stepSize: 5
+                format: v => `${Math.round(v)} px`
+                value: LockLook.valueOf(Config.options.lock, "blur")
+                onMoved: value => LockLook.setValue(Config.options.lock, "blur", value)
+            }
         }
 
         // ── What the lock draws ─────────────────────────────────────────
@@ -84,6 +125,7 @@ Item {
 
                 ConfigRow {
                     uniform: true
+                    visible: !Config.numeralLockLayout
 
                     ConfigSwitch {
                         buttonIcon: "text_fields"
@@ -122,6 +164,7 @@ Item {
                     }
                     ConfigSwitch {
                         buttonIcon: "sports_soccer"
+                        visible: !Config.numeralLockLayout
                         text: Translation.tr("Show sports widget")
                         checked: Config.options.lock.sports ?? true
                         onCheckedChanged: Config.options.lock.sports = checked
@@ -170,6 +213,7 @@ Item {
                     }
                     ConfigSwitch {
                         buttonIcon: "waves"
+                        visible: Config.options.lock.layout !== "cutout"
                         text: Translation.tr("Ripple effect on unlock")
                         checked: Config.options.lock.rippleEffect ?? true
                         onCheckedChanged: Config.options.lock.rippleEffect = checked
@@ -368,6 +412,7 @@ Item {
                 }
 
                 ContentSubsection {
+                    visible: !Config.numeralLockLayout
                     title: Translation.tr("Lock animation")
                     icon: "animation"
                     Layout.fillWidth: true

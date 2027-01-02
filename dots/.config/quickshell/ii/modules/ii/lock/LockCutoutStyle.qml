@@ -32,19 +32,11 @@ LockStyle {
     // The edge clock again: the shape grows until the whole screen is the wallpaper in its own
     // place, and only then does the style fade, over the same picture.
     readonly property real framed: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.36) / 0.64))
-    readonly property real presence: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.24) / 0.12)) * (1 - root.surface.aodProgress)
+    readonly property real presence: Math.max(0, Math.min(1, (root.surface.edgeProgress - 0.24) / 0.12))
 
     readonly property var shape: LockLayout.cutoutShape(root.width, root.height, root.metrics)
     readonly property int hour: DateTime.clock.date.getHours()
 
-    Rectangle {
-        z: -4
-        anchors.fill: parent
-        color: root.ground
-        opacity: root.presence
-        visible: opacity > 0
-        Behavior on color { LockStyle.Tint { duration: 350 * Appearance.animMultiplier } }
-    }
     LockPicture {
         id: picture
         anchors.fill: parent
@@ -55,16 +47,23 @@ LockStyle {
     LockCutoutShape {
         objectName: "lockCutout"
         z: -3
+        property color tone: root.ground
+        Behavior on tone { LockStyle.Tint { duration: 350 * Appearance.animMultiplier } }
+        // Darkened, not faded, on the way to the Always On Display: the wallpaper behind it
+        // goes black on its own time and would show through.
+        ground: ColorUtils.mix("black", tone, root.surface.aodProgress)
+        dim: 1 - root.surface.aodProgress
         anchors.fill: parent
         picture: picture
         shape: root.shape
         size: 1 - 0.64 * root.surface.aodProgress
         outline: LockLayout.outline(root.hour, root.typed, root.failed)
         open: 1 - root.framed
-        settle: 1 - root.framed * root.framed
+        settle: 1 - Math.pow(root.framed, 3)
         opacity: root.presence
         visible: opacity > 0
         animated: root.live
+        corner: root.surface.cardRadius
     }
 
     // ── Clock ───────────────────────────────────────────────────────────────

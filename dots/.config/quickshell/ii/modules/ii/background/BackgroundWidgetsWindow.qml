@@ -771,6 +771,7 @@ PanelWindow {
             sourceComponent: LockSurface {
                 interactive: false
                 context: LockPreviewContext {}
+                cardRadius: widgetCanvas.gridCardRadius
             }
         }
 

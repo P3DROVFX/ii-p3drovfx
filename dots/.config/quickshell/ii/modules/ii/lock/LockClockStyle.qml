@@ -30,6 +30,7 @@ LockStyle {
     Rectangle {
         z: -2
         anchors.fill: parent
+        radius: root.surface.cardRadius
         readonly property real amount: root.failed ? 0.6 : !root.resting ? 0.5 : root.dark ? 0.2 : 0.34
         property real shown: amount
         color: root.failed ? Appearance.colors.colErrorContainer
@@ -45,17 +46,13 @@ LockStyle {
     // ── Clock ───────────────────────────────────────────────────────────────
     readonly property var art: LockFaces.art(root.face, root.time, {})
     readonly property bool wantsDepth: Config.options.lock.clockDepth && !LockFaces.isLine(root.face)
-    readonly property var posture: ({ "typing": root.typing, "list": root.inboxOpen, "deep": root.stand !== null, "edge": root.stand?.side ? root.stand : null })
+    readonly property var posture: ({ "typing": root.typing, "list": root.inboxOpen, "stand": root.stand })
     readonly property var place: LockLayout.clock(root.width, root.height, root.metrics, root.face, root.art, root.posture)
     // Where the clock can stand behind the subject, or null: then it stays whole, in front.
     readonly property var stand: {
         if (!root.wantsDepth || !picture.hasSubject)
             return null;
-        const middle = LockLayout.clock(root.width, root.height, root.metrics, root.face, root.art, { "deep": true, "edge": null });
-        const rect = { "x": middle.x, "y": root.tall ? middle.y : root.height * 0.165, "width": middle.width, "height": middle.height };
-        const profile = DepthEffect.profileFor(picture.cutout);
-        const found = Subject.stand(profile, picture.cutoutFromScreen, rect, root.width, 72 * root.s);
-        return root.tall && found?.side ? null : found;
+        return picture.standFor(root.face, root.art, root.metrics);
     }
 
     LockPicture {

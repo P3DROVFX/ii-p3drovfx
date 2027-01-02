@@ -20,7 +20,9 @@ StyledFlickable {
     readonly property bool aodOn: root.aod.enable ?? true
 
     readonly property var styles: [
-        { "displayName": Translation.tr("Widgets"), "value": "widgets", "icon": "widgets",
+        Config.numeralLockLayout ? { "displayName": Translation.tr("Lock clock"), "value": "widgets", "icon": "schedule",
+          "blurb": Translation.tr("The lock screen's own clock, in thin lines.") }
+        : { "displayName": Translation.tr("Widgets"), "value": "widgets", "icon": "widgets",
           "blurb": Translation.tr("The lock screen's widgets, in grey. Drag them on the card.") },
         { "displayName": Translation.tr("Flip"), "value": "flip", "icon": "view_agenda",
           "blurb": Translation.tr("Big split-flap cards that fall over each minute.") },

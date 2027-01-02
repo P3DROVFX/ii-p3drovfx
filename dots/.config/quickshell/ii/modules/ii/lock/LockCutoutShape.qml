@@ -1,14 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import qs.modules.common
+import qs.modules.common.functions
 import "../../common/functions/lock_layout.js" as LockLayout
 import "../../common/functions/lock_subject.js" as Subject
 
 /**
  * Recorte's picture: the wallpaper inside a Material outline, its subject leaving through the top.
  *
- * One pass over the screen. The outline is a formula in the shader, not a mask, so it changes
- * with the hour, with each key and until it covers the screen without a texture of its own.
+ * One pass over the screen, the flat colour around the shape included. The outline is a formula in
+ * the shader, not a mask, so it changes with the hour, with each key and until it covers the
+ * screen without a texture of its own.
  */
 ShaderEffect {
     id: root
@@ -46,11 +48,14 @@ ShaderEffect {
     readonly property real cover: 1.05 * Math.hypot(Math.max(root.shape.x, root.width - root.shape.x),
         Math.max(root.shape.y, root.height - root.shape.y))
     readonly property real popHeight: root.pops && root.picture.hasSubject && root.picture.headFree ? root.radius * 1.6 : 0
+    property color ground: "transparent"
     property real dim: 1
+    readonly property real still: root.picture.still ? 1 : 0
     readonly property real pixel: 1
-    // What a picture leaves uncovered. With none to copy this is a hole to the wallpaper itself.
-    readonly property color backdrop: !root.picture.still ? "transparent"
-        : root.picture.plane?.centeredBackdrop ?? "black"
+    property real corner: 0
+    // Only a centred wallpaper leaves a part of the screen bare.
+    readonly property color backdrop: ColorUtils.applyAlpha(root.picture.plane?.centeredBackdrop ?? "black",
+        root.picture.separate ? 0 : root.picture.plane?.framingCentering ?? 0)
     readonly property matrix4x4 pictureFromScreen: root.picture.matrix(
         Subject.invert(Subject.mul(root.placed, root.picture.screenFromPicture)))
     readonly property matrix4x4 subjectFromPicture: root.picture.matrix(root.picture.cutoutFromPicture)
@@ -59,7 +64,9 @@ ShaderEffect {
 
     fragmentShader: Qt.resolvedUrl("shaders/lockCutout.frag.qsb")
 
-    onOutlineChanged: {
+    // A refused password empties the field and then fails: one change on the screen.
+    onOutlineChanged: Qt.callLater(root.reshape)
+    function reshape() {
         const next = root.outline;
         if (next.every((v, i) => v === root.to[i]))
             return;

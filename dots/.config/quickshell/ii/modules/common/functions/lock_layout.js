@@ -4,11 +4,10 @@
 // Where the big-numeral lock styles put things, in the pixels of one screen. Pure numbers, so
 // the lock, its preview and the Always On face place the same clock without sharing an item.
 //
-//   state: { typing, list, deep, edge }
+//   state: { typing, list, stand }
 //     typing  a password is being typed, checked or was just refused
 //     list    the notification list is open
-//     deep    the wallpaper's subject stands in front of the clock
-//     edge    with `deep`, the x the clock's edge has to reach (lock_subject.js), or null
+//     stand   how the clock stands behind the wallpaper's subject (lock_subject.js), or null
 //
 // Every clock answers { unit, scale, stretch, x, y, width, height }: `unit` is the face's size
 // at rest and only follows the screen, so `scale` and the position are all that animate.
@@ -31,7 +30,8 @@ function clock(W, H, m, face, art, state) {
     const list = !!state.list;
     const typing = !list && !!state.typing;
     const line = Faces.isLine(face);
-    const deep = !!state.deep && !line && !list && !typing;
+    const stand = line ? null : state.stand ?? null;
+    const edge = stand?.side && !list && !typing && !tall ? stand : null;
     let unit, scale = 1, stretch = 0, height;
 
     if (line) {
@@ -42,7 +42,7 @@ function clock(W, H, m, face, art, state) {
         stretch = height / digit;
     } else {
         const fit = (room, wide) => Math.min(room / art.height, wide / art.width);
-        unit = tall ? fit(H * 0.36, W - 144 * s) : fit(H * (state.deep ? 0.655 : 0.7), W * 0.66);
+        unit = tall ? fit(H * 0.36, W - 144 * s) : fit(H * (stand ? 0.655 : 0.7), W * 0.66);
         if (list)
             scale = fit(H * (tall ? 0.36 : 0.7), tall ? W - 144 * s : W * 0.42) * (tall ? 0.56 : 0.86) / unit;
         else if (typing)
@@ -52,14 +52,21 @@ function clock(W, H, m, face, art, state) {
 
     const width = art.width * unit * scale;
     let centre = list && !tall ? W * 0.28 : W / 2;
-    if (deep && !tall && state.edge)
-        centre = state.edge.side === "left" ? state.edge.x - width / 2 : state.edge.x + width / 2;
+    if (edge)
+        centre = edge.side === "left" ? edge.x - width / 2 : edge.x + width / 2;
     const y = tall ? (list ? 300 * s : H * 0.165)
         : list ? (H - height) / 2 - 20 * s
         : typing ? H * 0.15
         : line ? H * 0.13
-        : deep && state.edge ? H * 0.165 : H * 0.105;
+        : edge ? H * 0.165 : H * 0.105;
     return { "unit": unit, "scale": scale, "stretch": stretch, "x": centre - width / 2, "y": y, "width": width, "height": height };
+}
+
+// The clock in the middle of the screen, as tall as it is behind a subject: where a stand is
+// looked for.
+function clockStand(W, H, m, face, art) {
+    const middle = clock(W, H, m, face, art, { "stand": { "side": "" } });
+    return { "x": middle.x, "y": m.tall ? middle.y : H * 0.165, "width": middle.width, "height": middle.height };
 }
 
 function clockList(W, H, m, place) {

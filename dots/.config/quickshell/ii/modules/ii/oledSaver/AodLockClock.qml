@@ -23,7 +23,21 @@ Item {
     readonly property var art: LockFaces.art(root.face, root.time, { "thin": true })
     readonly property var place: root.cutout
         ? LockLayout.cutoutClock(root.width, root.height, root.metrics, root.shape, root.face, root.art, false)
-        : LockLayout.clock(root.width, root.height, root.metrics, root.face, root.art, {})
+        : LockLayout.clock(root.width, root.height, root.metrics, root.face, root.art, { "stand": root.stand })
+
+    // It stays where the lock has it, also beside the wallpaper's subject.
+    readonly property var stand: depth.item ? depth.item.standFor(root.face, root.art, root.metrics) : null
+    Loader {
+        id: depth
+        anchors.fill: parent
+        active: !root.cutout && Config.options.lock.clockDepth
+        sourceComponent: LockPicture {
+            screenName: root.screenName
+            wantsSubject: true
+            mapsOnly: true
+        }
+    }
+    readonly property string screenName: root.Window.window?.screen?.name ?? root.Screen.name
 
     // Grey with a breath of the theme: few lit subpixels, none at full.
     readonly property real hue: Math.max(0, Appearance.colors.colPrimary.hslHue)
@@ -37,7 +51,7 @@ Item {
             LockPicture {
                 id: picture
                 anchors.fill: parent
-                screenName: root.Window.window?.screen?.name ?? root.Screen.name
+                screenName: root.screenName
                 wantsPicture: true
             }
             LockCutoutShape {
@@ -48,7 +62,8 @@ Item {
                 pops: false
                 animated: false
                 outline: LockLayout.outline(DateTime.clock.date.getHours(), 0, false)
-                opacity: picture.still ? 0.42 : 0
+                ground: "black"
+                dim: picture.still ? 0.42 : 0
             }
         }
     }

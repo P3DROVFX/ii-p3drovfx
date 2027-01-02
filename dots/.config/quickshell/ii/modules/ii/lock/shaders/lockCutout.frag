@@ -18,8 +18,16 @@ layout(std140, binding = 0) uniform buf {
     float cover;
     // How far above the centre the subject may leave the shape, 0 when there is none.
     float popHeight;
+    // The picture's strength over the ground, and whether there is one: without it the shape is
+    // a hole to the wallpaper's own window.
     float dim;
+    float still;
     float pixel;
+    // The screen's own corners, rounded only in a preview.
+    float corner;
+    // The flat colour around the shape, and what shows beside a picture that leaves a part of
+    // the screen bare. Without the second its edge is drawn out.
+    vec4 ground;
     vec4 backdrop;
     // Screen pixels to the wallpaper's texture coordinates, and those to the subject's.
     mat4 pictureFromScreen;
@@ -55,14 +63,18 @@ void main() {
 
     vec2 uv = (pictureFromScreen * vec4(at, 0.0, 1.0)).xy;
     vec2 on = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-    vec4 color = mix(backdrop, texture(source, uv), on.x * on.y) * inside;
+    vec4 picture = mix(backdrop, texture(source, clamp(uv, 0.0, 1.0)), max(on.x * on.y, 1.0 - backdrop.a)) * still;
+    vec4 color = mix(ground, mix(ground, picture, dim), inside);
 
     if (popHeight > 0.0 && d.y < 0.0) {
         float side = radiusAt(POP_ANGLE) * sin(POP_ANGLE);
         float above = clamp((side - abs(d.x)) / pixel + 0.5, 0.0, 1.0) * step(-popHeight, d.y);
         vec2 sub = (subjectFromPicture * vec4(uv, 0.0, 1.0)).xy;
         vec2 onSubject = step(vec2(0.0), sub) * step(sub, vec2(1.0));
-        color += texture(subject, sub) * onSubject.x * onSubject.y * above * (1.0 - inside) * (1.0 - open);
+        vec4 head = texture(subject, sub) * onSubject.x * onSubject.y * above * (1.0 - inside) * (1.0 - open) * dim;
+        color = head + color * (1.0 - head.a);
     }
-    fragColor = color * dim * qt_Opacity;
+    vec2 q = abs(at - extent * 0.5) - extent * 0.5 + corner;
+    float cut = corner > 0.0 ? clamp(corner - length(max(q, 0.0)) + 0.5, 0.0, 1.0) : 1.0;
+    fragColor = color * cut * qt_Opacity;
 }

@@ -3,6 +3,8 @@ import QtQuick
 import qs
 import qs.services
 import qs.modules.common
+import "../../common/functions/lock_faces.js" as LockFaces
+import "../../common/functions/lock_layout.js" as LockLayout
 import "../../common/functions/lock_subject.js" as Subject
 
 /**
@@ -20,6 +22,8 @@ Item {
     // Decode only what the style draws.
     property bool wantsPicture: false
     property bool wantsSubject: false
+    // Where the subject is, without its picture.
+    property bool mapsOnly: false
 
     readonly property var plane: DepthEffect.planes[root.screenName] ?? null
     readonly property var background: Config.options.background
@@ -28,7 +32,7 @@ Item {
         if (root.plane)
             return root.plane.useSeparateLockscreenWallpaper && root.plane.lockscreenWallpaperPath !== root.plane.wallpaperPath
                 ? String(root.plane.lockscreenWallpaperPath ?? "") : "";
-        return "";
+        return root.background.useSeparateLockscreenWallpaper ? String(root.background.lockscreenWallpaperPath || "") : "";
     }
     readonly property bool separate: root.lockPath !== ""
     // A picture is there to copy. A video is not: the style leaves a hole, and the wallpaper's
@@ -36,14 +40,12 @@ Item {
     readonly property bool still: root.source !== "" && picture.status === Image.Ready
     readonly property string source: {
         const plane = root.plane;
-        if (root.background.useWallpaperEngine)
-            return "";
-        if (!plane)
-            return String(root.background.thumbnailPath || root.background.wallpaperPath || "");
-        if (plane.wallpaperSafetyTriggered)
+        if (root.background.useWallpaperEngine || plane?.wallpaperSafetyTriggered)
             return "";
         if (root.separate)
             return Wallpapers.isVideoFile(root.lockPath.toLowerCase()) ? "" : root.lockPath;
+        if (!plane)
+            return String(root.background.thumbnailPath || root.background.wallpaperPath || "");
         return plane.wallpaperIsVideo || plane.shellVideoPath !== "" ? "" : String(plane.committedWallpaperSource);
     }
 
@@ -76,11 +78,15 @@ Item {
 
     // ── The subject ─────────────────────────────────────────────────────────
     readonly property var cutout: {
-        if (!root.wantsSubject || !root.plane || root.separate || root.plane.wallpaperIsVideo || root.plane.shellVideoPath !== "")
+        if (!root.wantsSubject || root.separate || root.source === "")
             return null;
-        const found = DepthEffect.cutoutFor(root.plane.committedWallpaperSource);
+        const found = DepthEffect.cutoutFor(root.source);
         return found && !found.empty && found.png ? found : null;
     }
+    // The wallpaper's own layer asks for its cutout. Without one, this copy has to.
+    readonly property string asked: root.wantsSubject && !root.plane && !root.separate ? root.source : ""
+    onAskedChanged: DepthEffect.want("lock preview", root.asked)
+    Component.onDestruction: if (root.asked !== "") DepthEffect.want("lock preview", "")
     readonly property bool hasSubject: root.cutout !== null && subject.status === Image.Ready
     readonly property var cutoutFromPicture: {
         const c = root.cutout;
@@ -94,6 +100,16 @@ Item {
     }
     // Its head is inside the picture, not cut by its edge.
     readonly property bool headFree: root.cutout !== null && root.cutout.y > root.cutout.sourceHeight * 0.01
+
+    // How a clock face can stand behind the subject (lock_subject.js), or null: then it stays
+    // whole, in front. A portrait screen has no room to step aside.
+    function standFor(face, art, metrics) {
+        if (!root.cutout || LockFaces.isLine(face))
+            return null;
+        const found = Subject.stand(DepthEffect.profileFor(root.cutout), root.cutoutFromScreen,
+            LockLayout.clockStand(root.width, root.height, metrics, face, art), root.width, 72 * metrics.s);
+        return metrics.tall && found?.side ? null : found;
+    }
 
     readonly property alias pictureItem: picture
     readonly property alias subjectItem: subject
@@ -130,7 +146,7 @@ Item {
             return root.cutout && decode > 0 ? Math.min(1, decode / root.cutout.sourceWidth) : 1;
         }
         visible: false
-        source: root.cutout ? "file://" + root.cutout.png : ""
+        source: root.cutout && !root.mapsOnly ? "file://" + root.cutout.png : ""
         sourceSize: root.cutout && subject.ratio < 1
             ? Qt.size(Math.round(root.cutout.width * subject.ratio), Math.round(root.cutout.height * subject.ratio))
             : Qt.size(-1, -1)

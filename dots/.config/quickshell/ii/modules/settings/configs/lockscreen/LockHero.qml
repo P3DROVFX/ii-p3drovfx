@@ -4,7 +4,8 @@ import qs.modules.common
 /**
  * The lock screen live on a row of its own, in the monitor's proportions, and
  * under it the effects beside the looks (stacked on a narrow page). Pointing at a
- * look tries it on the preview.
+ * look tries it on the preview. The numeral layouts keep the wallpaper as it is: for them
+ * there is only the preview.
  */
 Item {
     id: root
@@ -18,7 +19,9 @@ Item {
     readonly property int paneWidth: root.wide ? Math.round(Math.max(300, Math.min(520, (root.width - root.gap) * 0.55))) : root.width
     readonly property int belowY: root.previewHeight + root.gap
 
-    implicitHeight: root.wide
+    readonly property bool plain: Config.numeralLockLayout
+
+    implicitHeight: root.plain ? root.previewHeight : root.wide
         ? root.belowY + pane.implicitHeight
         : root.belowY + pane.implicitHeight + root.gap + looks.implicitHeight
 
@@ -37,6 +40,7 @@ Item {
         y: root.belowY
         width: root.paneWidth
         height: pane.implicitHeight
+        visible: !root.plain
         presetName: looks.chosenName
         tryingName: looks.hoveredPreset ? looks.names[looks.hoveredPreset.id] : ""
     }
@@ -44,6 +48,7 @@ Item {
     // The looks keep a margin for the selection ring; their pictures line up with the pane.
     LockPresetStrip {
         id: looks
+        visible: !root.plain
         aspect: root.aspect
         x: (root.wide ? root.paneWidth + root.gap : 0) - looks.inset
         y: (root.wide ? root.belowY : root.belowY + pane.implicitHeight + root.gap) - looks.inset

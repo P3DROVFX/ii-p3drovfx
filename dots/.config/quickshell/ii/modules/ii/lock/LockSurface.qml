@@ -25,6 +25,8 @@ MouseArea {
     // False for the preview: nothing here takes a click or a key, and the
     // password field never takes focus away from the desktop being edited.
     property bool interactive: true
+    // The corners of the card a preview is drawn on, in this surface's own pixels.
+    property real cardRadius: 0
     property bool active: false
     // Example notifications for a preview (see LockNotifications.sampleList); null = the real ones.
     property var sampleNotifications: null

@@ -24,7 +24,9 @@ Rectangle {
     readonly property string clockStyle: Config.options.oledSaver?.clockStyle ?? "widgets"
 
     readonly property var styleOptions: [
-        { "value": "widgets", "label": Translation.tr("Widgets"), "description": Translation.tr("The lock's widgets, in grey"), "icon": "widgets", "shape": MaterialShape.Shape.Cookie4Sided },
+        Config.numeralLockLayout
+            ? { "value": "widgets", "label": Translation.tr("Lock clock"), "description": Translation.tr("The lock's own clock, in thin lines"), "icon": "schedule", "shape": MaterialShape.Shape.Cookie4Sided }
+            : { "value": "widgets", "label": Translation.tr("Widgets"), "description": Translation.tr("The lock's widgets, in grey"), "icon": "widgets", "shape": MaterialShape.Shape.Cookie4Sided },
         { "value": "flip", "label": Translation.tr("Flip"), "description": Translation.tr("Big split-flap cards"), "icon": "view_agenda", "shape": MaterialShape.Shape.Cookie6Sided },
         { "value": "dial", "label": Translation.tr("Dial"), "description": Translation.tr("Turning dials on the left edge"), "icon": "timelapse", "shape": MaterialShape.Shape.Cookie12Sided },
         { "value": "expressive", "label": Translation.tr("Expressive"), "description": Translation.tr("One line, with now playing"), "icon": "music_note", "shape": MaterialShape.Shape.Flower },

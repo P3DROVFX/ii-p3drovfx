@@ -29,6 +29,8 @@ RippleButton {
 
     colBackground: root.color
     buttonRadius: Math.min(Appearance.rounding.full, root.on ? root.size * 0.31 : root.size / 2)
+    // The styles fade their buttons on the lock's own clock.
+    opacityBehaviorEnabled: false
     radiusBehaviorEnabled: !Appearance.reducedMotion
     scaleBehaviorEnabled: !Appearance.reducedMotion
     Behavior on colBackground {

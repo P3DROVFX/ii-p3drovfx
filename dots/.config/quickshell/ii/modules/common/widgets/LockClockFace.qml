@@ -28,6 +28,8 @@ Item {
     property color inkHours: Appearance.colors.colOnLayer0
     property color inkMinutes: root.inkHours
     property bool animated: true
+    // Between Bloco's digits, in face units; 0 is the face's own.
+    property real gap: 0
 
     // The wallpaper's subject, drawn in front by cutting the numerals with its alpha.
     property Item subject: null
@@ -35,13 +37,23 @@ Item {
     property matrix4x4 subjectFromClock
 
     readonly property bool inLine: LockFaces.isLine(root.face)
-    readonly property var art: LockFaces.art(root.face, root.time, { "thin": root.thin, "stretch": root.stretch })
+    readonly property var art: LockFaces.art(root.face, root.time, { "thin": root.thin, "stretch": root.stretch, "gap": root.gap })
     readonly property real restHeight: (root.inLine ? LockFaces.TALL_REST * 100 : root.art.height) * root.unit
 
     implicitWidth: root.art.width * root.unit
     implicitHeight: root.restHeight
     Accessible.role: Accessible.StaticText
     Accessible.name: root.time.slice(0, 2) + ":" + root.time.slice(2)
+
+    // Esticado can be asked for more than its resting height. The sheet takes the tallest it has
+    // been, in steps, so a height that moves does not cost a new texture on every frame.
+    property real crest: LockFaces.TALL_REST
+    onStretchChanged: root.reach()
+    Component.onCompleted: root.reach()
+    function reach() {
+        if (root.stretch > root.crest)
+            root.crest = Math.ceil(root.stretch * 2) / 2;
+    }
 
     Item {
         id: sheet
@@ -50,7 +62,7 @@ Item {
         x: -margin
         y: -margin
         width: Math.ceil(root.implicitWidth) + 2 * margin
-        height: Math.ceil(root.restHeight) + 2 * margin
+        height: Math.ceil(root.inLine ? root.crest * 100 * root.unit : root.restHeight) + 2 * margin
 
         layer.enabled: true
         layer.smooth: true
