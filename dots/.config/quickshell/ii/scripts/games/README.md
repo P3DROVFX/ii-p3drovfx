@@ -1,0 +1,49 @@
+# Games
+
+The library of games of the gaming mode (`gamesHub.qml`): finding them, opening them, and knowing when they end. It needs only Python, and works from a terminal without the shell.
+
+```
+python3 games.py doctor          what was looked for, what was found and what went wrong
+python3 games.py scan            reads every launcher and folder again
+python3 games.py list            the library
+python3 games.py explain ID      the command, folder and environment launch would use
+python3 games.py launch ID       opens the game and follows it
+python3 games.py --help          the rest
+```
+
+When a game does not open, `explain` shows what would run and `status` shows the error with the path of its log.
+
+## What is read
+
+| Source | From |
+| --- | --- |
+| Steam | `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`, `shortcuts.vdf`, native and Flatpak apart |
+| Heroic | Epic, GOG, Amazon and added games, installed or only in the account |
+| Lutris | `pga.db`, read only |
+| Bottles, itch, Prism Launcher, MultiMC, Omikuji | their own files |
+| Desktop entries | the ones in the Game category that are not a launcher |
+| Emulators | folders of ROMs, by the names ES-DE, RetroDECK, EmuDeck and Batocera use |
+| Added by hand | `games.py add` |
+
+A game that two sources have is one game, and the one that can open it wins. A drive that is not connected leaves its games in the library as `offline`.
+
+## How a game is opened
+
+Steam, Heroic, Lutris and the other launchers open their own games. One that is closed is opened together with the game, without its window where it allows that. Emulators and games added by hand are run directly, each emulator with its flags for full screen and for closing with the game.
+
+`ii_games/watch.py` follows the game in a process of its own, so that it goes on when the shell restarts. It sleeps until the kernel says something changed, and writes `sessions.json`, which `services/games/GameSession.qml` reads.
+
+## Files
+
+| Path | What |
+| --- | --- |
+| `~/.config/illogical-impulse/gaming-mode.json` | settings: `romFolders`, `emulators`, `sourcesOff`, `gamemode`, `mangohud` and the ones of the interface |
+| `~/.local/state/quickshell/user/games/` | favorites, hidden games, games added by hand and the hours played |
+| `~/.cache/quickshell/games/` | `index.json` for the lists, `library.json` with everything, covers and logs. Can be deleted |
+| `$XDG_RUNTIME_DIR/ii-games/sessions.json` | the games that are open |
+
+## Adding a source
+
+A source is a module in `ii_games/` with a function that returns `found`, `games` (made by `model.game()`) and `away` (folders of drives that are not connected), added to `readers` in `library.scan()`. How its games open goes in `launch.py`. Errors inside it are kept for `doctor` and do not stop the others. An emulator is one line in `EMULATORS`, and a system one in `SYSTEMS`, both in `emulators.py`.
+
+Tests: `python3 ../tests/test_games_library.py`.
