@@ -123,6 +123,19 @@ Item {
         event.accepted = true;
     }
 
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Space && MusicPlayer.hasTrack) {
+            MusicPlayer.togglePlay();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Left && MusicPlayer.durationMs > 0) {
+            MusicPlayer.seek(Math.max(0, MusicPlayer.positionMs - 5000));
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Right && MusicPlayer.durationMs > 0) {
+            MusicPlayer.seek(Math.min(MusicPlayer.durationMs, MusicPlayer.positionMs + 5000));
+            event.accepted = true;
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: MusicStyle.colPage
@@ -205,18 +218,20 @@ Item {
                                 sourceComponent: root.isNarrow ? narrowControlsComp : wideControlsComp
                             }
 
-                            // Footer
-                            Item {
+                            // Footer: live notice, transport seekbar with time pill, and Release everything.
+                            GridLayout {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 44
+                                columns: root.isNarrow ? 2 : 3
+                                columnSpacing: 14
+                                rowSpacing: 8
 
-                                Row {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
+                                RowLayout {
+                                    Layout.row: root.isNarrow ? 1 : 0
+                                    Layout.column: 0
+                                    Layout.alignment: Qt.AlignVCenter
                                     spacing: 6
 
                                     MusicIcon {
-                                        anchors.verticalCenter: parent.verticalCenter
                                         symbol: "sensors"
                                         size: 18
                                         filled: MusicStyle.mixIconFilled
@@ -224,7 +239,6 @@ Item {
                                     }
 
                                     MusicText {
-                                        anchors.verticalCenter: parent.verticalCenter
                                         text: Translation.tr("Live only. Nothing here is saved")
                                         font.pixelSize: 13
                                         font.weight: 600
@@ -232,10 +246,64 @@ Item {
                                     }
                                 }
 
+                                RowLayout {
+                                    Layout.row: 0
+                                    Layout.column: root.isNarrow ? 0 : 1
+                                    Layout.columnSpan: root.isNarrow ? 2 : 1
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 44
+                                    spacing: 10
+
+                                    MusicIconButton {
+                                        symbol: MusicPlayer.isPlaying ? "pause" : "play_arrow"
+                                        label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                                        kind: "filled"
+                                        size: 40
+                                        iconPx: 22
+                                        busy: MusicPlayer.isLoading
+                                        isEnabled: MusicPlayer.hasTrack
+                                        onClicked: MusicPlayer.togglePlay()
+                                    }
+
+                                    MusicSeekBar {
+                                        id: deskSeek
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 120
+                                        Layout.preferredHeight: MusicStyle.playerSeekHeight
+                                        positionMs: MusicPlayer.positionMs
+                                        durationMs: MusicPlayer.durationMs
+                                        mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+                                        mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
+                                        playing: MusicPlayer.isPlaying && root.open
+                                        showHandle: true
+                                        onSeeked: ms => MusicPlayer.seek(ms)
+                                    }
+
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        height: 30
+                                        radius: 15
+                                        implicitWidth: timePillText.implicitWidth + 20
+                                        color: MusicStyle.colSecondaryContainer
+
+                                        MusicText {
+                                            id: timePillText
+                                            anchors.centerIn: parent
+                                            text: MusicStyle.formatTime(deskSeek.displayMs) + " / "
+                                                + (MusicPlayer.durationMs > 0 ? MusicStyle.formatTime(MusicPlayer.durationMs) : "–:––")
+                                            font.pixelSize: 12
+                                            font.weight: 700
+                                            font.features: MusicStyle.tabular
+                                            color: MusicStyle.colOnSecondaryContainer
+                                        }
+                                    }
+                                }
+
                                 AbstractButton {
                                     id: resetBtn
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    Layout.row: root.isNarrow ? 1 : 0
+                                    Layout.column: root.isNarrow ? 1 : 2
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                                     height: 44
                                     implicitWidth: resetRow.implicitWidth + 32
                                     padding: 0
