@@ -164,6 +164,7 @@ Singleton {
                      /opt/Upscayl/resources/bin/upscayl-bin /opt/upscayl/resources/bin/upscayl-bin \\
                      /opt/upscayl/bin/upscayl-bin /usr/lib/upscayl/resources/bin/upscayl-bin \\
                      /usr/lib/upscayl/bin/upscayl-bin /usr/share/upscayl/resources/bin/upscayl-bin \\
+                     /usr/share/upscayl/bin/upscayl-bin \\
                      "$(dirname "$(readlink -f "$(command -v upscayl 2>/dev/null)" 2>/dev/null)" 2>/dev/null)/resources/bin/upscayl-bin"; do
                 [ -n "$b" ] && [ -x "$b" ] || continue
                 d="$(dirname "$b")"
