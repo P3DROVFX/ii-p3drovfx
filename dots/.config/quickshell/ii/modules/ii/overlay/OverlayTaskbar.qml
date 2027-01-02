@@ -46,6 +46,8 @@ Rectangle {
         y: root.padding
         spacing: 6
 
+        GamingModeButton {}
+        Separator {}
         GearButton {}
         Separator {}
         ListView {
@@ -110,6 +112,8 @@ Rectangle {
         BatteryWidget {
             visible: Battery.available
         }
+
+        // Far from everything else: it closes the shell.
         Separator {}
         FullGameModeButton {}
     }
@@ -248,6 +252,58 @@ Rectangle {
         }
     }
 
+    // Restarts the shell into the gaming mode (apps/gamesHub). Armed first, as the one beside it.
+    component GamingModeButton: NeuralButton {
+        id: gamingModeButton
+
+        property bool armed: false
+
+        Layout.alignment: Qt.AlignVCenter
+        Layout.rightMargin: 4
+        implicitHeight: 40
+        minimumWidth: 0
+        buttonRadius: Appearance.rounding.small
+        buttonRadiusPressed: Appearance.rounding.verysmall
+        textWidth: 120
+        textSize: Appearance.font.pixelSize.normal
+        tone: NeuralButton.Tone.Primary
+        emphasized: armed
+        materialIcon: "stadia_controller"
+        mainText: armed ? Translation.tr("Restart into gaming mode?") : Translation.tr("Gaming mode")
+        busy: armed && FullGameMode.switching
+        enabled: !FullGameMode.switching
+
+        Behavior on implicitWidth { FastAnimation {} }
+
+        onClicked: {
+            if (armed) {
+                gamingArmTimeout.stop();
+                FullGameMode.enterGamingMode();
+            } else {
+                armed = true;
+                gamingArmTimeout.restart();
+                glow();
+            }
+        }
+
+        Timer {
+            id: gamingArmTimeout
+            interval: 4000
+            onTriggered: gamingModeButton.armed = false
+        }
+        Connections {
+            target: GlobalStates
+            function onOverlayOpenChanged() {
+                if (!GlobalStates.overlayOpen)
+                    gamingModeButton.armed = false;
+            }
+        }
+
+        StyledToolTip {
+            text: Translation.tr("Gaming mode: your library of games in place of the desktop")
+        }
+    }
+
     // Swaps the whole shell for the game mode shell (services/FullGameMode.qml). Entering
     // kills every other module, so the first click only arms it; leaving is one click.
     component FullGameModeButton: RippleButton {
@@ -306,7 +362,7 @@ Rectangle {
                 MaterialSymbol {
                     anchors.verticalCenter: parent.verticalCenter
                     iconSize: 24
-                    text: FullGameMode.running ? "logout" : "sports_esports"
+                    text: FullGameMode.running ? "logout" : "close"
                     fill: gameModeButton.toggled ? 1 : 0
                     color: gameModeButton.armed ? Appearance.colors.colOnErrorContainer
                         : gameModeButton.toggled ? Appearance.colors.colOnSecondaryContainer

@@ -12,7 +12,7 @@ import re
 import sys
 
 II = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-ROOTS = {".": ("apps", "tests", "scripts"), "apps": ("settingsApp",), "apps/settingsApp": ()}
+ROOTS = {".": ("apps", "tests", "scripts"), "apps": ("settingsApp", "gamesHub"), "apps/settingsApp": (), "apps/gamesHub": ()}
 
 IMPORT_RE = re.compile(r'^[ \t]*import\s+(qs(?:\.\w+)*|"[^"]+")\s*(?:\d+\.\d+\s*)?(as\s+\w+)?', re.M)
 QMLDIR_SINGLETON_RE = re.compile(r"^\s*singleton\s+(\w+)\s", re.M)

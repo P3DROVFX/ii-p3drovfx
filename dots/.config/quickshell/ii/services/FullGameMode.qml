@@ -21,6 +21,9 @@ import "modes/ModeSchema.js" as ModeSchema
  * wallpaper processes. Undoing both happens when the full shell boots and finds the
  * session marker (recover()), so leaving through the overlay and a plain shell restart
  * end up the same way.
+ *
+ * The gaming mode (apps/gamesHub, a library of games as the whole desktop) is entered the
+ * same way and restored by the same marker. It can also be entered from game mode.
  */
 Singleton {
     id: root
@@ -42,13 +45,23 @@ Singleton {
     property bool recovering: false
 
     function enter() {
-        if (root.running || root.switching)
+        if (!root.running)
+            root.enterShell("gameMode");
+    }
+
+    function enterGamingMode() {
+        root.enterShell("gamesHub");
+    }
+
+    function enterShell(name) {
+        if (root.switching)
             return;
         root.switching = true;
-        const restore = !root.hyprlandGameModeOn;
+        // Already in game mode: the overrides are on, and the marker knows whose they are.
+        const restore = !root.running && !root.hyprlandGameModeOn;
         if (restore)
-            HyprlandConfig.setMany(ModeSchema.GAME_MODE_OPTIONS, { addLines: [ModeSchema.GAME_MODE_RULE] });
-        root.swapWhenWritten(["enter", restore ? "1" : "0"]);
+            HyprlandConfig.setMany(name === "gamesHub" ? ModeSchema.GAMING_MODE_OPTIONS : ModeSchema.GAME_MODE_OPTIONS, { addLines: [ModeSchema.GAME_MODE_RULE] });
+        root.swapWhenWritten(["enter", root.running ? "keep" : restore ? "1" : "0", name]);
     }
 
     function exit() {
@@ -92,7 +105,7 @@ Singleton {
         printErrors: false
         onLoaded: {
             if (sessionFile.text().trim() === "1")
-                HyprlandConfig.resetMany(Object.keys(ModeSchema.GAME_MODE_OPTIONS), {
+                HyprlandConfig.resetMany(Object.keys(ModeSchema.GAMING_MODE_OPTIONS), {
                     removeMatching: [ModeSchema.GAME_MODE_RULE_MARKER]
                 });
             Quickshell.execDetached(["bash", root.swapScript, "recover"]);

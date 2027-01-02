@@ -100,7 +100,7 @@ def project_apps(source, target, inherited, relocatable):
             text = entry.read_text(encoding="utf-8")
             # The standalone apps have their own qs module and GlobalStates.
             dest.write_text(f"//@ pragma Env QML2_IMPORT_PATH={inherited}\n{text}", encoding="utf-8")
-        elif entry.name == "settingsApp" and entry.is_dir():
+        elif entry.name in ("settingsApp", "gamesHub") and entry.is_dir():
             project_apps(entry, dest, inherited, relocatable)
         else:
             link_entry(dest, entry, relocatable)

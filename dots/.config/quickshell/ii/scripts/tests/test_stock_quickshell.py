@@ -20,7 +20,7 @@ from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parents[2]
 # Folders of the files given to `qs -p`: each is the root of its own `qs` module.
-ROOTS = ("", "apps", "apps/settingsApp")
+ROOTS = ("", "apps", "apps/settingsApp", "apps/gamesHub")
 # Lists of addresses that many files read and only these entry points open.
 OPENED_BY = {
     "SettingsPageRegistry": {"shell.qml", "memoryShell.qml", "settings.qml"},
