@@ -111,6 +111,7 @@ Rectangle {
             visible: Battery.available
         }
         Separator {}
+        GamingModeButton {}
         FullGameModeButton {}
     }
 
@@ -245,6 +246,79 @@ Rectangle {
                 value: brandIcon.parent.parent.toggled
                 when: brandIcon.item !== null
             }
+        }
+    }
+
+    // Restarts the shell into the gaming mode (gamesHub.qml). Armed first, as the one below.
+    component GamingModeButton: RippleButton {
+        id: gamingModeButton
+
+        property bool armed: false
+
+        Layout.alignment: Qt.AlignVCenter
+        implicitHeight: 40
+        implicitWidth: gamingModeRow.implicitWidth + 16
+        buttonRadius: Appearance.rounding.small
+        toggled: armed
+        enabled: !FullGameMode.switching
+
+        colBackgroundToggled: Appearance.colors.colSecondaryContainer
+        colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
+        colRippleToggled: Appearance.colors.colSecondaryContainerActive
+
+        Behavior on implicitWidth { FastAnimation {} }
+
+        onClicked: {
+            if (armed) {
+                gamingArmTimeout.stop();
+                FullGameMode.enterGamingMode();
+            } else {
+                armed = true;
+                gamingArmTimeout.restart();
+            }
+        }
+
+        Timer {
+            id: gamingArmTimeout
+            interval: 4000
+            onTriggered: gamingModeButton.armed = false
+        }
+        Connections {
+            target: GlobalStates
+            function onOverlayOpenChanged() {
+                if (!GlobalStates.overlayOpen)
+                    gamingModeButton.armed = false;
+            }
+        }
+
+        contentItem: Item {
+            implicitWidth: gamingModeRow.implicitWidth
+            implicitHeight: 32
+
+            Row {
+                id: gamingModeRow
+                anchors.centerIn: parent
+                spacing: 6
+
+                MaterialSymbol {
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconSize: 24
+                    text: "stadia_controller"
+                    fill: gamingModeButton.armed ? 1 : 0
+                    color: gamingModeButton.armed ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                }
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: gamingModeButton.armed
+                    text: Translation.tr("Restart into gaming mode?")
+                    color: Appearance.colors.colOnSecondaryContainer
+                    font.pixelSize: Appearance.font.pixelSize.small
+                }
+            }
+        }
+
+        StyledToolTip {
+            text: Translation.tr("Gaming mode: your library of games in place of the desktop")
         }
     }
 

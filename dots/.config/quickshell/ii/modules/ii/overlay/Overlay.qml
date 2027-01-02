@@ -1,4 +1,5 @@
 import qs
+import qs.services
 import qs.modules.common
 import QtQuick
 import Quickshell
@@ -28,6 +29,22 @@ Scope {
         onPressed: {
             GlobalStates.overlayOpen = !GlobalStates.overlayOpen;
         }
+    }
+
+    // Gaming mode. gamesHub.qml registers the same names, so the same key and command close it.
+    IpcHandler {
+        target: "gamesHub"
+
+        function toggle(): void {
+            FullGameMode.enterGamingMode();
+        }
+    }
+
+    GlobalShortcut {
+        name: "gamesHubToggle"
+        description: "Restarts the shell into gaming mode, and back"
+
+        onPressed: FullGameMode.enterGamingMode()
     }
 
     // Performance HUD: `qs -c ii ipc call perfMonitor toggle`

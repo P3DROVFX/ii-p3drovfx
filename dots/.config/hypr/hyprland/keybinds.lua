@@ -58,6 +58,7 @@ hl.bind("SUPER + SHIFT + E", hl.dsp.global("quickshell:editModeToggle"), { descr
 hl.bind("SUPER + M", hl.dsp.global("quickshell:mediaControlsToggle"), { description = "Shell: Toggle media controls" })
 --##! Bar & panels
 hl.bind("SUPER + G", hl.dsp.global("quickshell:overlayToggle"), { description = "Shell: Toggle widget overlay" })
+hl.bind("SUPER + SHIFT + G", hl.dsp.global("quickshell:gamesHubToggle"), { description = "Shell: Toggle gaming mode" })
 --##! Session
 hl.bind("CTRL + ALT + Delete", hl.dsp.global("quickshell:sessionToggle"), { description = "Shell: Toggle session menu" })
 --##! Bar & panels
