@@ -105,4 +105,9 @@ for (const [name, source] of Object.entries(sources)) {
     }
 }
 
+// ── A number as a Repeater's model rebuilds every item when it changes ──────
+// Each key made all the characters of the password again, and they flickered.
+for (const name of ['LockClockStyle', 'LockCutoutStyle', 'LockInbox'])
+    assert.doesNotMatch(sources[name], /^\s*model: root\./m, name);
+
 console.log('lock numerals: ok');

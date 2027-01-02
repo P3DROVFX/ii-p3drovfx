@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import Qt5Compat.GraphicalEffects
 import qs
 import qs.services
@@ -157,7 +158,7 @@ LockStyle {
     // ── On the rim ──────────────────────────────────────────────────────────
     Repeater {
         // By position, so only a new app pops in.
-        model: root.senders.length
+        model: ScriptModel { values: Array.from({ length: root.senders.length }, (_, i) => i) }
         delegate: LockReveal {
             id: satellite
             required property int index
@@ -342,7 +343,7 @@ LockStyle {
         opacity: root.reveal
     }
     Repeater {
-        model: root.drawnSymbols
+        model: ScriptModel { values: Array.from({ length: root.drawnSymbols }, (_, i) => i) }
         delegate: RingSymbol { gone: index >= root.typed }
     }
     // A wrong password falls off the rim. Its length is kept from the check, its text is gone.
@@ -378,7 +379,7 @@ LockStyle {
         onFinished: root.refused = 0
     }
     Repeater {
-        model: root.refused
+        model: ScriptModel { values: Array.from({ length: root.refused }, (_, i) => i) }
         delegate: RingSymbol {
             springs: false
             opacity: root.reveal * (1 - root.fallen)

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Services.Notifications
 import qs.services
 import qs.modules.common
@@ -44,7 +45,7 @@ Flickable {
 
         Repeater {
             // By position: a new notification rewrites the cards instead of building them all again.
-            model: root.items.length
+            model: ScriptModel { values: Array.from({ length: root.items.length }, (_, i) => i) }
             delegate: Rectangle {
                 id: card
                 required property int index

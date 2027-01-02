@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import qs
 import qs.services
 import qs.modules.common
@@ -192,7 +193,7 @@ LockStyle {
                     spacing: 11 * root.s
                     Repeater {
                         // By position, so only a new app's icon pops in.
-                        model: root.senders.length
+                        model: ScriptModel { values: Array.from({ length: root.senders.length }, (_, i) => i) }
                         delegate: NotificationAppIcon {
                             id: sender
                             required property int index
@@ -291,7 +292,7 @@ LockStyle {
                 }
                 Behavior on opacity { LockStyle.Effect {} }
                 Repeater {
-                    model: root.drawnSymbols
+                    model: ScriptModel { values: Array.from({ length: root.drawnSymbols }, (_, i) => i) }
                     delegate: LockSymbol {
                         gone: index >= root.typed
                         size: symbols.row.size
