@@ -624,8 +624,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 180 },   // the bubble's card: who is in the call, Mute, Deafen
-            content: {}
+            expanded: { width: 400, height: 264 },   // the bubble's card: who is in the call, Mute, Deafen
+            content: {
+                expanded: "activities/discord/DiscordVoiceExpanded.qml"
+            }
         },
         {
             // Phone screen mirroring via scrcpy.
@@ -844,10 +846,12 @@ Singleton {
             preferredSide: "left",
             canDetach: true,
             settleMs: 1500,
-            compact: { width: 260, height: 44 },
+            compact: { width: 290, height: 44 },
             orb: { size: -1 },
-            expanded: { width: 360, height: 170 },
-            content: {}
+            expanded: { width: 400, height: 260 },
+            content: {
+                expanded: "activities/dictation/DictationExpanded.qml"
+            }
         },
         {
             id: "mode",
@@ -922,7 +926,7 @@ Singleton {
             settleMs: 0,
             compact: { width: -1, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 320, height: 176 },
+            expanded: { width: 400, height: 256 },
             content: {
                 expanded: "activities/easyEffects/EasyEffectsExpanded.qml"
             }

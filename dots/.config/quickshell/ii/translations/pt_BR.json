@@ -21351,5 +21351,13 @@
     "The device did not answer": "O dispositivo não respondeu",
     "1 file to send": "1 arquivo para enviar",
     "%1 files to send": "%1 arquivos para enviar",
-    "Drop shelf": "Prateleira"
+    "Drop shelf": "Prateleira",
+    "1 in call": "1 na chamada",
+    "%1 in call": "%1 na chamada",
+    "Voice channel": "Canal de voz",
+    "Turn mic on": "Ligar microfone",
+    "Deafen": "Desativar áudio",
+    "Undeafen": "Reativar áudio",
+    "Effects bypassed": "Efeitos ignorados",
+    "No presets yet. Create one in the EasyEffects app.": "Nenhum preset ainda. Crie um no app EasyEffects."
 }

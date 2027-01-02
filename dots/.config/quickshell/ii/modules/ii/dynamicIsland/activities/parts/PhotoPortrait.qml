@@ -62,7 +62,7 @@ Item {
         Image {
             id: photo
             anchors.fill: parent
-            source: portrait.picture === "" ? "" : portrait.picture.startsWith("file:") ? portrait.picture : "file://" + portrait.picture
+            source: portrait.picture === "" ? "" : /^(file|https?):/.test(portrait.picture) ? portrait.picture : "file://" + portrait.picture
             sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
