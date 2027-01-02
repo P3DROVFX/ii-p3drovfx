@@ -124,7 +124,9 @@ function cutoutClock(W, H, m, shape, face, art, list) {
     const margin = 104 * s;
     const column = tall ? W - 2 * margin : shape.x - shape.radius - 100 * s - margin;
     const listWidth = Math.min(640 * s, tall ? W - 2 * margin : shape.x - shape.radius - margin - 24 * s);
-    const room = tall ? Math.min(430 * s, H - (shape.y + shape.radius + 190 * s) - 210 * s) : H * 0.72;
+    const room = tall ? Math.min(430 * s, H - (shape.y + shape.radius + 190 * s) - 210 * s)
+        // Over a touch keyboard the date below the clock needs its room too.
+        : Math.min(H * 0.72, H - 262 * s);
     let unit, scale = 1, stretch = 0, height;
     if (Faces.isLine(face)) {
         const digit = Math.min(column, H * 0.8) / 5.12;

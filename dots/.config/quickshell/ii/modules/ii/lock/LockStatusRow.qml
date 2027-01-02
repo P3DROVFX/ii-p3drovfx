@@ -3,6 +3,7 @@ import QtQuick
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.panels.lock
 import qs.modules.common.widgets
 import qs.modules.ii.modes

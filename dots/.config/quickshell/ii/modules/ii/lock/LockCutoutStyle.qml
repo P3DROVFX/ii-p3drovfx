@@ -53,7 +53,9 @@ LockStyle {
         // goes black on its own time and would show through.
         ground: ColorUtils.mix("black", tone, root.surface.aodProgress)
         dim: 1 - root.surface.aodProgress
-        anchors.fill: parent
+        // The whole screen's, also under a touch keyboard.
+        width: root.width
+        height: root.surface.height
         picture: picture
         shape: root.shape
         size: 1 - 0.64 * root.surface.aodProgress

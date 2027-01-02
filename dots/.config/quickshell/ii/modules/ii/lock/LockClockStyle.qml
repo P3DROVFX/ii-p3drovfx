@@ -29,7 +29,8 @@ LockStyle {
     // ── Veil ────────────────────────────────────────────────────────────────
     Rectangle {
         z: -2
-        anchors.fill: parent
+        width: root.width
+        height: root.surface.height
         radius: root.surface.cardRadius
         readonly property real amount: root.failed ? 0.6 : !root.resting ? 0.5 : root.dark ? 0.2 : 0.34
         property real shown: amount
