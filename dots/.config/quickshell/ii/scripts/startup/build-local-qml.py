@@ -17,7 +17,7 @@ INTERNAL = re.compile(r"^\s*//@\s+pragma\s+Internal\s*$", re.M)
 MODULE = re.compile(r"^\s*module\s+(\S+)", re.M)
 MODULE_TREES = {"modules", "panelFamilies", "services"}
 RUNTIME_DOTFILES = {".env", ".active-remote", ".active-branch", ".active-fork", ".active-commit", ".active-local"}
-LOCAL_ENTRIES = {"shell.qml", "gameMode.qml", "killDialog.qml", "memoryShell.qml"}
+LOCAL_ENTRIES = {"shell.qml", "gameMode.qml", "gamesHub.qml", "killDialog.qml", "memoryShell.qml"}
 
 
 def qml_descriptor(source, uri):

@@ -1,0 +1,59 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+/**
+ * The gaming mode's own settings, in gaming-mode.json beside config.json.
+ *
+ * Nothing in services/games imports qs.modules.common or qs.services: one reference to
+ * Config or Appearance brings the whole shell's settings and the services behind them, and
+ * the gaming mode exists to not have them in memory. scripts/tests/test_gaming_mode_contract.py
+ * checks it. scripts/games reads the same file.
+ */
+Singleton {
+    id: root
+
+    readonly property alias options: adapter
+    property bool ready: false
+
+    readonly property string home: Quickshell.env("HOME")
+    readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") || `${root.home}/.config`
+    readonly property string cacheDir: `${Quickshell.env("XDG_CACHE_HOME") || `${root.home}/.cache`}/quickshell/games`
+    readonly property string runtimeDir: `${Quickshell.env("XDG_RUNTIME_DIR")}/ii-games`
+    readonly property string script: Quickshell.shellPath("scripts/games/games.py")
+
+    FileView {
+        path: `${root.configDir}/illogical-impulse/gaming-mode.json`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onAdapterUpdated: if (root.ready) writeAdapter()
+        onLoaded: root.ready = true
+        onLoadFailed: root.ready = true
+
+        JsonAdapter {
+            id: adapter
+
+            /// "banner" (the game and two lists), "lists" or "hero".
+            property string layout: "banner"
+            /// The lists of the home, in order: see GameLibrary.list().
+            property list<string> lists: ["continue", "favorites", "new", "steam", "stores", "emulators", "available"]
+
+            /// Folders of ROMs besides the ones that are found by themselves.
+            property list<string> romFolders: []
+            /// { system: emulator }, as `games.py emulators` names them. "retroarch:core" chooses a core too.
+            property var emulators: ({})
+            /// Launchers that are not read, by the name `games.py doctor` gives them.
+            property list<string> sourcesOff: []
+
+            /// For games this shell runs itself. Steam, Heroic and Lutris have their own switches.
+            property bool gamemode: true
+            property bool mangohud: false
+            /// Downloads the covers and banners that no launcher has on this machine.
+            property bool downloadArt: true
+        }
+    }
+}
