@@ -48,7 +48,20 @@ LAST_STATE=""
 
 while true; do
 
-    apps=$(pw-dump 2>/dev/null | jq -r '.[] | select((.info.props."media.class" == "Stream/Input/Video" or .info.props."media.role" == "Screen") and .info.state == "running") | (.info.props["application.name"] // .info.props["node.description"] // .info.props["node.name"]) | select(. != null and . != "")' | sort -u | paste -sd ", " -)
+    # A video input fed by a camera source is the webcam, not a screen share:
+    # follow each stream to its driver (or named target) and drop those.
+    apps=$(pw-dump 2>/dev/null | jq -r '
+        [.[] | select(.info.props."media.class" == "Video/Source"
+            and (.info.props."device.api" == "v4l2" or .info.props."device.api" == "libcamera"
+                 or .info.props."media.role" == "Camera"))] as $cams
+        | ($cams | map(.id // empty)) as $camIds
+        | ($cams | map(.info.props."node.name" // empty)) as $camNames
+        | .[] | select((.info.props."media.class" == "Stream/Input/Video" or .info.props."media.role" == "Screen") and .info.state == "running")
+        | .info.props as $p
+        | select($p."media.role" != "Camera")
+        | select(($camIds | index($p."node.driver-id")) == null)
+        | select(($camNames | index($p."node.target" // $p."target.object")) == null)
+        | ($p["application.name"] // $p["node.description"] // $p["node.name"]) | select(. != null and . != "")' | sort -u | paste -sd ", " -)
 
     CURRENT_STATE="${apps:-NONE}"
     if [ -z "$CURRENT_STATE" ]; then
