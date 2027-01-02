@@ -12,8 +12,13 @@ Writes a line for each thing that happens:
 
 Reads a line to know who the controller is for:
     hub     the gaming mode is in front
-    game    something else is. Only the middle button is read, and the kernel does not
-            even wake this process for the rest: a stick sends up to a thousand events a second
+    alone   the same with a game open, which would hear every button too: games read the
+            controller with or without the focus. Nobody else gets it until the next line
+    game    the game is. Only the middle button is read, and the kernel does not even wake
+            this process for the rest: a stick sends up to a thousand events a second
+
+Steam makes a second controller out of each one, for its games. It repeats the first, so it
+is not read, and is only kept from the game with the others.
 """
 
 import array
@@ -32,7 +37,7 @@ SYN_DROPPED = 3
 SOUTH, EAST, NORTH, WEST = 0x130, 0x131, 0x133, 0x134
 TL, TR, TL2, TR2, SELECT, START, MODE = 0x136, 0x137, 0x138, 0x139, 0x13A, 0x13B, 0x13C
 DPAD = {0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
-STICK_X, STICK_Y, ABS_Z, ABS_RZ, ABS_GAS, ABS_BRAKE, HAT_X, HAT_Y = 0, 1, 2, 5, 9, 10, 0x10, 0x11
+STICK_X, STICK_Y, ABS_Z, RIGHT_X, RIGHT_Y, ABS_RZ, ABS_GAS, ABS_BRAKE, HAT_X, HAT_Y = 0, 1, 2, 3, 4, 5, 9, 10, 0x10, 0x11
 
 EVIOCGID = 0x80084502
 EVIOCGKEY = 0x80604518
@@ -40,6 +45,7 @@ EVIOCGBIT_KEY = 0x80604521
 EVIOCGBIT_ABS = 0x80084523
 EVIOCGABS = 0x80184540
 EVIOCSMASK = 0x40104593
+EVIOCGRAB = 0x40044590
 EVENT = struct.Struct("llHHi")
 KEY_BYTES, ABS_BYTES = 96, 8
 
@@ -48,6 +54,9 @@ PUSHED, RELEASED = 0.55, 0.35  # of a stick's way
 PULLED, LET_GO = 0.5, 0.3      # of a trigger's
 DIRECTIONS = ("up", "down", "left", "right")
 SONY, NINTENDO = 0x054C, 0x057E
+STEAM_COPY = (0x28DE, 0x11FF)
+AT_REST = 0.12        # of an axis' way
+TAKE_ANYWAY = 1.5     # seconds: a stick that never rests
 
 
 def bit(bits: bytes, number: int) -> bool:
@@ -146,9 +155,11 @@ class Device:
             keys = fcntl.ioctl(self.fd, EVIOCGBIT_KEY, bytes(KEY_BYTES))
             if not bit(keys, SOUTH):
                 raise OSError(errno.ENODEV, "not a controller")
-            _, vendor, _, _ = struct.unpack("4H", fcntl.ioctl(self.fd, EVIOCGID, bytes(8)))
+            _, vendor, product, _ = struct.unpack("4H", fcntl.ioctl(self.fd, EVIOCGID, bytes(8)))
+            self.copy = (vendor, product) == STEAM_COPY
+            self.heard, self.taken = not self.copy, False
             there = fcntl.ioctl(self.fd, EVIOCGBIT_ABS, bytes(ABS_BYTES))
-            self.codes = [c for c in (STICK_X, STICK_Y, ABS_Z, ABS_RZ, ABS_GAS, ABS_BRAKE, HAT_X, HAT_Y) if bit(there, c)]
+            self.codes = [c for c in (STICK_X, STICK_Y, ABS_Z, RIGHT_X, RIGHT_Y, ABS_RZ, ABS_GAS, ABS_BRAKE, HAT_X, HAT_Y) if bit(there, c)]
             self.pad = Pad(vendor, {c: self._axis(c)[1:3] for c in self.codes})
         except BaseException:
             os.close(self.fd)
@@ -158,10 +169,11 @@ class Device:
         return struct.unpack("6i", fcntl.ioctl(self.fd, EVIOCGABS + code, bytes(24)))
 
     def listen(self, everything: bool) -> None:
+        everything = everything and self.heard
         keys = bytearray(KEY_BYTES)
         if everything:
             keys[:] = b"\xff" * KEY_BYTES
-        else:
+        elif self.heard:
             keys[MODE >> 3] |= 1 << (MODE & 7)
         for kind, codes in ((EV_KEY, keys), (EV_ABS, bytearray((b"\xff" if everything else b"\0") * ABS_BYTES))):
             held = array.array("B", codes)
@@ -179,6 +191,26 @@ class Device:
             pass
         keys = fcntl.ioctl(self.fd, EVIOCGKEY, bytes(KEY_BYTES))
         self.pad.start_over([c for c in self.pad.buttons if bit(keys, c)], {c: self._axis(c)[0] for c in self.codes})
+
+    def at_rest(self) -> bool:
+        """Taken from the game with a button down, that button would stay down for it."""
+        keys = fcntl.ioctl(self.fd, EVIOCGKEY, bytes(KEY_BYTES))
+        if any(bit(keys, c) for c in (*range(0x120, 0x140), *DPAD)):
+            return False
+        for code in self.codes:
+            value, least, most = self._axis(code)[:3]
+            way = (value - least) / max(1, most - least)
+            if (way if code in self.pad.triggers else abs(way - 0.5)) > AT_REST:
+                return False
+        return True
+
+    def take(self, on: bool) -> None:
+        if on != self.taken:
+            self.taken = on
+            try:
+                fcntl.ioctl(self.fd, EVIOCGRAB, int(on))
+            except OSError:
+                pass  # somebody else has it: the game does not hear it either
 
     def read(self) -> list[str]:
         out, data = [], os.read(self.fd, EVENT.size * 64)
@@ -226,7 +258,8 @@ def look(folder: str, devices: dict[str, Device]) -> bool:
 
 def main(folder: str = "/dev/input") -> None:
     devices: dict[str, Device] = {}
-    everything, commands = True, b""
+    everything, alone, commands = True, False, b""
+    take_by = 0.0  # while there is a controller to take from the game
     sock = news()
     poll = select.poll()
     poll.register(0, select.POLLIN)
@@ -245,23 +278,30 @@ def main(folder: str = "/dev/input") -> None:
                     poll.unregister(fd)
                 except KeyError:
                     pass
+            # The copy is all there is where Steam hides the real one.
+            real = any(not d.copy for d in devices.values())
             for device in devices.values():
-                if device.fd not in before:
+                heard = not (device.copy and real)
+                if device.fd not in before or heard != device.heard:
+                    device.heard = heard
                     device.listen(everything)
                 # Registering again is harmless, and a number can have gone to another device.
                 poll.register(device.fd, select.POLLIN)
-            say("pads", *(d.pad.kind for d in devices.values()))
+            count()
+
+    def count() -> None:
+        say("pads", *(d.pad.kind for d in devices.values() if d.heard))
 
     def drop(device: Device) -> None:
         poll.unregister(device.fd)
         devices.pop(device.path).close()
-        say("pads", *(d.pad.kind for d in devices.values()))
+        count()
 
     find(True)
     held, when = "", 0.0
     look_again = 0.0 if sock else time.monotonic() + 3
     while True:
-        limits = [t for t in (when if held else 0.0, look_again) if t]
+        limits = [t for t in (when if held else 0.0, look_again, take_by and min(take_by, time.monotonic() + 0.05)) if t]
         wait = max(0, int((min(limits) - time.monotonic()) * 1000) + 1) if limits else None
         ready = dict(poll.poll(wait))
         now = time.monotonic()
@@ -273,9 +313,16 @@ def main(folder: str = "/dev/input") -> None:
             commands += read
             while b"\n" in commands:
                 line, _, commands = commands.partition(b"\n")
-                wanted = line.strip() == b"hub"
-                if line.strip() in (b"hub", b"game") and wanted != everything:
-                    everything = wanted
+                word = line.strip()
+                if word not in (b"hub", b"alone", b"game"):
+                    continue
+                if alone != (word == b"alone"):
+                    alone = not alone
+                    take_by = now + TAKE_ANYWAY if alone else 0.0
+                    for device in devices.values() if not alone else ():
+                        device.take(False)
+                if everything != (word != b"game"):
+                    everything = not everything
                     for device in devices.values():
                         device.listen(everything)
         if sock and sock.fileno() in ready:
@@ -289,17 +336,29 @@ def main(folder: str = "/dev/input") -> None:
         if look_again and now >= look_again:
             look_again = 0.0 if sock else now + 3
             find()
+            if alone and not take_by and not all(d.taken for d in devices.values()):
+                take_by = now + TAKE_ANYWAY
 
         for device in [d for d in devices.values() if d.fd in ready]:
             try:
                 for name in device.read():
-                    if everything or name == "home":
+                    if device.heard and (everything or name == "home"):
                         say("press", name)
             except OSError:
                 drop(device)
 
+        if take_by:
+            for device in [d for d in devices.values() if not d.taken]:
+                try:
+                    if now >= take_by or device.at_rest():
+                        device.take(True)
+                except OSError:
+                    drop(device)
+            if all(d.taken for d in devices.values()):
+                take_by = 0.0
+
         # The direction that is held, of whichever controller holds one.
-        direction = next((d.pad.direction() for d in devices.values() if d.pad.direction()), "") if everything else ""
+        direction = next((d.pad.direction() for d in devices.values() if d.heard and d.pad.direction()), "") if everything else ""
         if direction != held:
             held, when = direction, now + REPEAT_AFTER
         elif held and now >= when:

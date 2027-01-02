@@ -73,7 +73,8 @@ class ProcessTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = tmp.name
-        self.masks, self.keys_down = [], set()
+        self.masks, self.keys_down, self.grabs = [], set(), []
+        self.copies = set()
         (self.said_r, said_w), (ask_r, self.ask_w) = os.pipe(), os.pipe()
         real_read, real_write, real_poll = os.read, os.write, g.select.poll
 
@@ -115,7 +116,10 @@ class ProcessTests(unittest.TestCase):
             self.masks.append(struct.unpack("IIQ", data)[:2])
             return data
         if request == g.EVIOCGID:
-            return struct.pack("4H", 3, 0x045E, 1, 1)
+            return struct.pack("4H", 3, *(g.STEAM_COPY if os.fstat(fd).st_ino in self.copies else (0x045E, 1)), 1)
+        if request == g.EVIOCGRAB:
+            self.grabs.append((os.fstat(fd).st_ino, data))
+            return 0
         if request == g.EVIOCGBIT_ABS:
             bits = bytearray(8)
             for code in AXES:
@@ -128,7 +132,7 @@ class ProcessTests(unittest.TestCase):
                     bits[code >> 3] |= 1 << (code & 7)
             return bytes(bits)
         least, most = AXES[request - g.EVIOCGABS]
-        return struct.pack("6i", 0, least, most, 0, 0, 0)
+        return struct.pack("6i", 0 if least else least, least, most, 0, 0, 0)
 
     def send(self, fd, kind, code, value):
         os.write(fd, g.EVENT.pack(0, 0, kind, code, value) + g.EVENT.pack(0, 0, 0, 0, 0))
@@ -164,6 +168,58 @@ class ProcessTests(unittest.TestCase):
         self.send(pad, g.EV_KEY, g.MODE, 1)
         self.assertEqual(self.heard(2, 0.4), ["press home"])
         self.assertEqual(self.masks, [(g.EV_KEY, 96), (g.EV_ABS, 8)] * 2)
+
+    def until(self, what, seconds=3):
+        limit = time.monotonic() + seconds
+        while not what() and time.monotonic() < limit:
+            time.sleep(0.01)
+        return what()
+
+    def test_the_game_does_not_hear_what_is_pressed_in_the_menu(self):
+        real, copy = self.plug("event1"), self.plug("event2")
+        one, two = (os.fstat(fd).st_ino for fd in (real, copy))
+        self.copies.add(two)
+        self.thread.start()
+        # Steam's copy is not one more, and what it repeats is not said twice.
+        self.assertEqual(self.heard(1), ["pads xbox"])
+        os.write(self.ask_w, b"game\n")
+        time.sleep(0.05)
+        self.assertEqual(self.grabs, [])
+        # With a button still down it waits: for the game it would stay down.
+        self.keys_down = {g.MODE}
+        os.write(self.ask_w, b"alone\n")
+        time.sleep(0.2)
+        self.assertEqual(self.grabs, [])
+        self.keys_down = set()
+        self.assertTrue(self.until(lambda: len(self.grabs) == 2))
+        self.assertEqual(sorted(self.grabs), sorted([(one, 1), (two, 1)]))
+        for pad in (real, copy):
+            self.send(pad, g.EV_KEY, g.SOUTH, 1)
+            self.send(pad, g.EV_KEY, g.SOUTH, 0)
+        self.assertEqual(self.heard(2, 0.4), ["press accept"])
+        # One that comes now is taken too, and all are given back.
+        late = os.fstat(self.plug("event3")).st_ino
+        self.assertTrue(self.until(lambda: (late, 1) in self.grabs, 5))
+        os.write(self.ask_w, b"game\n")
+        self.assertTrue(self.until(lambda: len(self.grabs) == 6))
+        self.assertEqual({who for who, on in self.grabs if not on}, {one, two, late})
+
+    def test_one_that_never_rests_is_taken_anyway(self):
+        self.plug("event1")
+        self.keys_down = {g.SOUTH}
+        with mock.patch.object(g, "TAKE_ANYWAY", 0.3):
+            self.thread.start()
+            self.heard(1)
+            os.write(self.ask_w, b"alone\n")
+            self.assertTrue(self.until(lambda: self.grabs, 2))
+
+    def test_steams_copy_is_read_when_it_is_all_there_is(self):
+        pad = self.plug("event1")
+        self.copies.add(os.fstat(pad).st_ino)
+        self.thread.start()
+        self.assertEqual(self.heard(1), ["pads xbox"])
+        self.send(pad, g.EV_KEY, g.EAST, 1)
+        self.assertEqual(self.heard(1), ["press back"])
 
     def test_one_that_is_taken_off_is_forgotten(self):
         pad = self.plug("event1")
