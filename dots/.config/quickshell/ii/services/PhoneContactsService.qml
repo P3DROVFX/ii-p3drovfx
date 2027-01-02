@@ -108,6 +108,14 @@ Singleton {
         return null
     }
 
+    function _normalizeName(name: string): string {
+        return String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    }
+
+    function _foldName(name: string): string {
+        return root._normalizeName(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+
     /**
      * The contact a phone number belongs to, or null.
      *
@@ -119,14 +127,69 @@ Singleton {
         if (digits.length < 6)
             return null;
         const tail = digits.slice(-9);
+        let fallback = null;
         for (const contact of (root.contacts ?? [])) {
             for (const phone of (contact.phones ?? [])) {
                 const other = String(phone.value ?? phone ?? "").replace(/\D/g, "");
-                if (other.length >= 6 && other.slice(-9) === tail)
-                    return contact;
+                if (other.length >= 6 && other.slice(-9) === tail) {
+                    if (contact.avatarPath)
+                        return contact;
+                    if (!fallback)
+                        fallback = contact;
+                    break;
+                }
             }
         }
-        return null;
+        return fallback;
+    }
+
+    /**
+     * The contact matching a display name, or null.
+     *
+     * Used when the call source (such as ii link) reports the caller's resolved name
+     * without a separate phone number. Prefers exact case-insensitive matches over
+     * accent-folded ones, and contacts with a photo when duplicates share a name.
+     */
+    function contactByName(name: string): var {
+        const wanted = root._normalizeName(name);
+        if (wanted === "")
+            return null;
+        const wantedFolded = root._foldName(name);
+        let exactMatch = null;
+        let foldedMatch = null;
+        for (const contact of (root.contacts ?? [])) {
+            if (!contact)
+                continue;
+            const candidates = [contact.displayName];
+            const full = `${String(contact.givenName ?? "").trim()} ${String(contact.familyName ?? "").trim()}`.trim();
+            if (full !== "")
+                candidates.push(full);
+            let isExact = false;
+            let isFolded = false;
+            for (const cand of candidates) {
+                const norm = root._normalizeName(cand);
+                if (norm === "")
+                    continue;
+                if (norm === wanted) {
+                    isExact = true;
+                    break;
+                }
+                if (root._foldName(cand) === wantedFolded)
+                    isFolded = true;
+            }
+            if (isExact) {
+                if (contact.avatarPath)
+                    return contact;
+                if (!exactMatch)
+                    exactMatch = contact;
+            } else if (isFolded) {
+                if (contact.avatarPath && !foldedMatch?.avatarPath)
+                    foldedMatch = contact;
+                else if (!foldedMatch)
+                    foldedMatch = contact;
+            }
+        }
+        return exactMatch ?? foldedMatch;
     }
 
     function copyPhone(number: string): void {

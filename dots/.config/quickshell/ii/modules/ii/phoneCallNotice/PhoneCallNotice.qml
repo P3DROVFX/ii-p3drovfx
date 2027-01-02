@@ -37,6 +37,7 @@ Scope {
             summary: PhoneCallService.displayName,
             body: !root.ringing ? Translation.tr("On a call")
                 : root.canAct ? Translation.tr("Incoming call") : Translation.tr("Incoming call · answer on the phone"),
+            image: PhoneCallService.avatarPath,
             category: "call",
             urgency: "critical",
             expireTimeout: root.ringing ? 90000 : 8000,
@@ -54,6 +55,14 @@ Scope {
         }
         // ADB may only answer a moment after the first ring.
         function onControllableChanged() {
+            if (PhoneCallService.active)
+                root.publish();
+        }
+        function onDisplayNameChanged() {
+            if (PhoneCallService.active)
+                root.publish();
+        }
+        function onAvatarPathChanged() {
             if (PhoneCallService.active)
                 root.publish();
         }

@@ -53,10 +53,34 @@ Singleton {
     property bool _simulated: false
 
     /** The contact record for the caller, for the photo; null when unknown. */
-    readonly property var contact: root.number !== "" ? PhoneContactsService.contactByNumber(root.number) : null
-    readonly property string displayName: root.contactName !== "" ? root.contactName
-        : (root.contact && root.contact.displayName ? root.contact.displayName
-            : (root.number !== "" ? root.number : Translation.tr("Unknown caller")))
+    readonly property var contact: {
+        // Subscribe to contacts so late loads / photo syncs update an active call immediately.
+        const _ = PhoneContactsService.contacts;
+        if (root.number !== "") {
+            const byNum = PhoneContactsService.contactByNumber(root.number);
+            if (byNum)
+                return byNum;
+        }
+        if (root.contactName !== "") {
+            const byNameAsNum = PhoneContactsService.contactByNumber(root.contactName);
+            if (byNameAsNum)
+                return byNameAsNum;
+            const byName = PhoneContactsService.contactByName(root.contactName);
+            if (byName)
+                return byName;
+        }
+        return null;
+    }
+    readonly property bool _contactNameLooksLikeNumber: root.contactName !== "" && /^[\d+\s().#-]+$/.test(root.contactName.trim())
+    readonly property string displayName: {
+        if (root.contactName !== "" && !root._contactNameLooksLikeNumber)
+            return root.contactName;
+        if (root.contact && root.contact.displayName)
+            return root.contact.displayName;
+        if (root.contactName !== "")
+            return root.contactName;
+        return root.number !== "" ? root.number : Translation.tr("Unknown caller");
+    }
     readonly property string avatarPath: root.contact ? String(root.contact.avatarPath ?? "") : ""
 
     signal missed(string displayName, string number)
@@ -245,8 +269,9 @@ Singleton {
         function onCallReported(state, name) {
             if (root._simulated)
                 return;
-            if (name !== "" && root.contactName === "")
-                root.contactName = name;
+            const trimmed = String(name ?? "").trim();
+            if (trimmed !== "" && (root.contactName === "" || root._contactNameLooksLikeNumber))
+                root.contactName = trimmed;
             if (state === "ringing" || state === "talking" || state === "idle")
                 root._setState(state);
         }
@@ -295,6 +320,7 @@ Singleton {
             root._answerAfterConnect = false;
             root._keptOnPhone = false;
             root.adbLive = false;
+            root.number = "";
             root.contactName = "";
             root._simulated = false;
             root._failedPolls = 0;
@@ -385,7 +411,7 @@ Singleton {
             KdeConnectService.callEvent("", state, number, contact);
         }
         function status(): string {
-            return JSON.stringify({ state: root.callState, name: root.displayName, linkLive: root.linkLive, adbLive: root.adbLive, simulated: root._simulated,
+            return JSON.stringify({ state: root.callState, name: root.displayName, avatar: root.avatarPath, linkLive: root.linkLive, adbLive: root.adbLive, simulated: root._simulated,
                 canUsePc: root.canUsePc, pcAudio: root.pcAudio, phoneBluetooth: root.phoneBluetooth?.address ?? "" });
         }
         function answer(): void { root.answer(); }
