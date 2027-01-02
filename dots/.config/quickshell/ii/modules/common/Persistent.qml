@@ -738,6 +738,22 @@ Singleton {
                     property real width: 0
                     property real height: 0
                 }
+                property JsonObject notifications: JsonObject {
+                    property bool pinned: false
+                    property bool clickthrough: false
+                    property real x: 1400
+                    property real y: 120
+                    property real width: 420
+                    property real height: 480
+                }
+                property JsonObject quickToggles: JsonObject {
+                    property bool pinned: false
+                    property bool clickthrough: false
+                    property real x: 960
+                    property real y: 120
+                    property real width: 420
+                    property real height: 320
+                }
             }
 
             property JsonObject phoneCamera: JsonObject {

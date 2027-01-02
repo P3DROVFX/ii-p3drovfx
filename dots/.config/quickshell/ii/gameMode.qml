@@ -39,9 +39,22 @@ import Quickshell.Io
 ShellRoot {
     id: root
 
+    // Only register NotificationServer in full game mode when the user has enabled
+    // the notifications overlay widget; disabled by default to preserve game mode RAM.
+    readonly property bool notificationsOverlayEnabled: Config.ready
+        && (Config.options.overlay.buttons ?? []).includes("notifications")
+
+    function syncNotificationsService() {
+        if (root.notificationsOverlayEnabled)
+            Notifications.list;
+    }
+
+    onNotificationsOverlayEnabledChanged: root.syncNotificationsService()
+
     Component.onCompleted: {
         FullGameMode.running = true;
         MaterialThemeLoader.reapplyTheme();
+        root.syncNotificationsService();
     }
 
     LazyLoader {

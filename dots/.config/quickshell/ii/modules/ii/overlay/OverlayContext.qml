@@ -23,7 +23,9 @@ Singleton {
         "notes": "note_stack",
         "volumeMixer": "volume_up",
         "discordVoice": "voice_chat",
-        "perfMonitor": "speed"
+        "perfMonitor": "speed",
+        "notifications": "notifications",
+        "quickToggles": "tune"
     }
 
     readonly property list<var> availableWidgets: {
