@@ -4,17 +4,23 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import qs.modules.common
 import qs.services
 
 /**
- * The hub in place of the desktop. What it draws is only in memory while somebody can see it:
- * it goes as soon as a game covers it, and half a minute after any other window does.
+ * The hub in place of the desktop, on the workspaces with nothing in them. Behind windows there
+ * is only the wallpaper: some are transparent, and others float and leave the rest in sight.
+ *
+ * What it draws is only in memory while somebody can see it: it goes as soon as a game covers
+ * it, and half a minute after any other window does.
  */
 PanelWindow {
     id: root
 
     readonly property var monitor: Hyprland.monitorFor(root.screen)
     readonly property bool covered: (root.monitor?.activeWorkspace?.toplevels?.values?.length ?? 0) > 0
+    /// A game over the whole screen, and not even the wallpaper is needed.
+    readonly property bool buried: GameSession.current !== null && (root.monitor?.activeWorkspace?.hasFullscreen ?? false)
     property bool needed: true
     /// Exclusive takes the keyboard without a click, and is given back right after because it
     /// also holds the pointer: see modules/ii/background/BackgroundWidgetsWindow.qml.
@@ -100,10 +106,42 @@ PanelWindow {
         id: hub
         anchors.fill: parent
         active: root.needed
+        // Until the wallpaper is there, and not before: nothing would be a flash of one colour.
+        visible: wall.shown < 1
         focus: true
         onLoaded: item.forceActiveFocus()
         sourceComponent: Hub {
             reserved: GamesConfig.options.showBar ? Math.round(44 * HubTheme.u) : 0
+        }
+    }
+
+    Loader {
+        id: wall
+        readonly property bool wanted: root.covered && !root.buried
+        property real shown: wall.wanted && (wall.item?.ready ?? false) ? 1 : 0
+        // To the hub there is nothing to wait for: it is what was asked for.
+        Behavior on shown {
+            enabled: wall.wanted
+            HubMove {}
+        }
+        anchors.fill: parent
+        active: wall.wanted
+        opacity: wall.shown
+
+        sourceComponent: Rectangle {
+            readonly property bool ready: picture.status !== Image.Loading
+            color: HubTheme.m3background
+
+            Image {
+                id: picture
+                readonly property string path: HubWallpaper.of(root.screen)
+                anchors.fill: parent
+                source: path ? `file://${path}` : ""
+                sourceSize: Qt.size(root.width, root.height)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: false
+            }
         }
     }
 }

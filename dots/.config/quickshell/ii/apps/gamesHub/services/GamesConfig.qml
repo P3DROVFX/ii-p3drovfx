@@ -24,18 +24,39 @@ Singleton {
     readonly property string runtimeDir: `${Quickshell.env("XDG_RUNTIME_DIR")}/ii-games`
     readonly property string script: Quickshell.shellPath("scripts/games/games.py")
 
+    /// Every list of the home, in the order they have until somebody changes it.
+    readonly property var everyList: ["continue", "favorites", "launchers", "emulators", "new", "steam", "stores", "available"]
+    /// Goes up when the lists above change, for who has the ones of before written in the file.
+    readonly property int version: 2
+
+    function bringUpToDate(): void {
+        if (adapter.version >= root.version)
+            return;
+        const before = Array.from(adapter.lists);
+        adapter.lists = root.everyList.filter(name => name === "launchers" || before.includes(name));
+        adapter.version = root.version;
+    }
+
     FileView {
         path: `${root.configDir}/illogical-impulse/gaming-mode.json`
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
         onAdapterUpdated: if (root.ready) writeAdapter()
-        onLoaded: root.ready = true
-        onLoadFailed: root.ready = true
+        onLoaded: {
+            root.ready = true;
+            root.bringUpToDate();
+        }
+        onLoadFailed: {
+            // Nothing is written before there is something to write.
+            adapter.version = root.version;
+            root.ready = true;
+        }
 
         JsonAdapter {
             id: adapter
 
+            property int version: 0
             /// The screen the hub is on. Empty is the one with the focus when it starts.
             property string monitor: ""
             /// As pt_BR. Empty is the system's.
@@ -54,7 +75,7 @@ Singleton {
             /// "banner" (the game and two lists), "lists" or "hero".
             property string layout: "banner"
             /// The lists of the home, in order: see GameLibrary.list().
-            property list<string> lists: ["continue", "favorites", "new", "steam", "stores", "emulators", "available"]
+            property list<string> lists: ["continue", "favorites", "launchers", "emulators", "new", "steam", "stores", "available"]
 
             /// Folders of ROMs besides the ones that are found by themselves.
             property list<string> romFolders: []

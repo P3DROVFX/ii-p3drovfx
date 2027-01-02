@@ -6,7 +6,7 @@ HubSheet {
 
     readonly property var options: GamesConfig.options
     readonly property var layouts: ["banner", "lists", "hero"]
-    readonly property var everyList: ["continue", "favorites", "new", "steam", "stores", "emulators", "available"]
+    readonly property var everyList: GamesConfig.everyList
 
     title: HubText.tr("Settings")
     subtitle: HubText.fill("%1 games", GameLibrary.games.length)
