@@ -53,11 +53,11 @@ Item {
         }
 
         ContentSection {
-            title: Config.neuralLockLayout ? Translation.tr("Notifications") : Translation.tr("Display & Position")
+            title: Config.hostedLockLayout ? Translation.tr("Notifications") : Translation.tr("Display & Position")
             icon: "notifications"
 
             ContentSubsection {
-                visible: !Config.neuralLockLayout
+                visible: !Config.hostedLockLayout
                 title: Translation.tr("Position")
                 icon: "picture_in_picture"
                 Layout.fillWidth: true

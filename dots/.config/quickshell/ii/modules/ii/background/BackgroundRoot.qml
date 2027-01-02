@@ -134,7 +134,8 @@ PanelWindow {
     // effects cannot run on an animated plane.
     readonly property string lockEffectStyle: {
         const style = Config.options.lock.zoomAnimation?.style ?? "default";
-        if (style !== "gnome" && style !== "material-shape")
+        // The numeral styles draw over the plane or copy its geometry: one zoom fits both.
+        if (Config.numeralLockLayout || (style !== "gnome" && style !== "material-shape"))
             return "default";
         return bgRoot.videoEffectsDisabled ? "default" : style;
     }

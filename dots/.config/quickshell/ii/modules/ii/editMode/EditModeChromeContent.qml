@@ -446,8 +446,8 @@ Item {
                 }
                 // A fixed lock leaves free widget placement to the widget AOD.
                 SectionChip {
-                    shown: GlobalStates.editAodPreview ? Config.neuralLockLayout && !GlobalStates.aodUsesClockFace
-                        : !(GlobalStates.editLockPreview && Config.neuralLockLayout)
+                    shown: GlobalStates.editAodPreview ? Config.hostedLockLayout && !GlobalStates.aodUsesClockFace
+                        : !(GlobalStates.editLockPreview && Config.hostedLockLayout)
                     section: "widgets"
                     iconText: "widgets"
                     text: Translation.tr("Widgets")
@@ -517,7 +517,7 @@ Item {
         // spend the words.
             IconToolbarButton {
             id: snapButton
-            visible: !(GlobalStates.editLockPreview && Config.neuralLockLayout)
+            visible: !(GlobalStates.editLockPreview && Config.hostedLockLayout)
             opacity: root.slotReveal(3)
             scale: (snapButton.down ? 0.92 : 1) * root.slotScale(3)
             Layout.alignment: Qt.AlignVCenter

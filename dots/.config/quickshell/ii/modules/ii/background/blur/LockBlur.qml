@@ -23,6 +23,8 @@ Item {
     // Set while the overview-style lock animation owns the look: the effects then
     // belong to the backing wallpaper, and the zooming plane stays clean.
     property bool suppressed: false
+    // The blur comes and goes while the lock is up, instead of with it: no wave, no wait.
+    property bool onDemand: false
 
     property bool wallpaperIsVideo: false
     // True while the source subtree is actively animating or changing pixels
@@ -77,7 +79,7 @@ Item {
         // Latch the geometry only at an endpoint. If the session changes
         // direction mid-wave, reverse the current fade without a cut.
         if (blurProgress === 0) {
-            waveMode = lockLook && configuredBlurRadius > 0 && Config.options.lock.blur.enable
+            waveMode = lockLook && !onDemand && configuredBlurRadius > 0 && Config.options.lock.blur.enable
                 && (Config.options.lock.blur.animateFromCorners ?? true);
             fromBottom = false;
         } else if (blurProgress === 1) {
@@ -107,7 +109,7 @@ Item {
 
     SequentialAnimation {
         id: fade
-        PauseAnimation { duration: lockBlurRoot.blurWanted ? Math.round(150 * Appearance.animMultiplier) : 0 }
+        PauseAnimation { duration: lockBlurRoot.blurWanted && !lockBlurRoot.onDemand ? Math.round(150 * Appearance.animMultiplier) : 0 }
         NumberAnimation {
             id: fadeStep
             target: lockBlurRoot

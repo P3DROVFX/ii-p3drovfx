@@ -34,7 +34,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: !Config.neuralLockLayout
+        active: !Config.hostedLockLayout
         sourceComponent: LockWidgetLayer {
             monitorName: root.monitorName
         }

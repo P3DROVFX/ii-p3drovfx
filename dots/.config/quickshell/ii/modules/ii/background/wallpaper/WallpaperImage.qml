@@ -70,6 +70,11 @@ Item {
     // The lock's look on THIS screen: the real lock everywhere, Edit Mode's
     // preview only on the screen being edited (GlobalStates.lockLookFor).
     readonly property bool lockLook: GlobalStates.lockLookFor(wallpaperImageRoot.screenName)
+    // The numeral lock styles keep the wallpaper as it is (Recorte paints over it, Relógio has its
+    // own veil). Relógio borrows the blur alone, while a password is typed or was just refused.
+    readonly property bool lockBlurLook: !Config.numeralLockLayout ? wallpaperImageRoot.lockLook
+        : GlobalStates.screenLocked && (GlobalStates.screenLockContainsCharacters || GlobalStates.lockFailureShown)
+            && !GlobalStates.oledSaverMonitors.includes(wallpaperImageRoot.screenName)
     // Follows the picture actually on the plane, not the config: a new
     // wallpaper's framing lands with the new picture instead of re-cropping
     // the old one for the moment before the crossfade starts.
@@ -1362,11 +1367,12 @@ Item {
                 }
 
                 LockBlur {
-                    lockLook: wallpaperImageRoot.lockLook
+                    lockLook: wallpaperImageRoot.lockBlurLook
+                    onDemand: Config.numeralLockLayout
                     id: lockBlur
                     waveViewport: wallpaperImageRoot
                     anchors.fill: parent
-                    suppressed: wallpaperImageRoot.overviewController.lockDriven
+                    suppressed: wallpaperImageRoot.overviewController.lockDriven || Config.options.lock.layout === "cutout"
                     sourceItem: wallpaperVisualContainer
                     sourceReady: wallpaperImageRoot.wallpaperSourceReady
                     baseScale: wallpaperImageRoot.baseWallpaperScale
@@ -1402,7 +1408,7 @@ Item {
                 LockDesaturate {
                     lockLook: wallpaperImageRoot.lockLook
                     anchors.fill: parent
-                    suppressed: wallpaperImageRoot.overviewController.lockDriven
+                    suppressed: wallpaperImageRoot.overviewController.lockDriven || Config.numeralLockLayout
                     waveActive: lockBlur.waveActive
                     sourceItem: Config.options.lock.blur.enable ? lockBlur : wallpaperVisualContainer
                     sourceReady: wallpaperImageRoot.wallpaperSourceReady
@@ -1413,7 +1419,7 @@ Item {
                 LockColorWash {
                     lockLook: wallpaperImageRoot.lockLook
                     anchors.fill: parent
-                    suppressed: wallpaperImageRoot.overviewController.lockDriven
+                    suppressed: wallpaperImageRoot.overviewController.lockDriven || Config.numeralLockLayout
                     sourceItem: wallpaperVisualContainer
                     baseScale: wallpaperImageRoot.baseWallpaperScale
                     lockAnimationActive: wallpaperImageRoot.lockAnimationActive
@@ -1422,7 +1428,7 @@ Item {
                 LockVignette {
                     lockLook: wallpaperImageRoot.lockLook
                     anchors.fill: parent
-                    suppressed: wallpaperImageRoot.overviewController.lockDriven
+                    suppressed: wallpaperImageRoot.overviewController.lockDriven || Config.numeralLockLayout
                     sourceItem: wallpaperVisualContainer
                     baseScale: wallpaperImageRoot.baseWallpaperScale
                     lockAnimationActive: wallpaperImageRoot.lockAnimationActive
