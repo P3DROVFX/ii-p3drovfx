@@ -1,0 +1,5 @@
+module qs.modules.ii.dynamicIsland.activities.send
+
+SendExpanded 1.0 SendExpanded.qml
+SendTarget 1.0 SendTarget.qml
+SendTargets 1.0 SendTargets.qml

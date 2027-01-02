@@ -460,13 +460,10 @@ Scope {
      * Expanding the island usually opens the dashboard, and the activities that keep a
      * card of their own are the ones the registry gives one to: a face file for the
      * expanded presentation (`content.expanded`), drawn in the island's body while the
-     * pointer holds it expanded. LocalSend is the other exception because its
-     * "expanded" face is not a hover view but the drop-to-send flow (the files and the
-     * device picker), with nowhere else to go - and it draws it from the legacy
-     * widget's own `isExpanded`, so it is not in the registry's `content` map.
+     * pointer holds it expanded. File sending opens its own without waiting for a
+     * pointer (`localSendOpen`).
      */
-    readonly property bool hasExpanded: root.pagedId === "localSend"
-        || IslandRegistry.hasPresentation(root.pagedId, "expanded")
+    readonly property bool hasExpanded: IslandRegistry.hasPresentation(root.pagedId, "expanded")
         || IslandRegistry.expandsInPlace(root.pagedId)
 
     /**
@@ -477,43 +474,58 @@ Scope {
      * dashboard is only kept away while the expanded face is actually up, so a hover
      * that expands the island and then leaves the activity without one still opens it.
      */
-    readonly property bool inBodyExpanded: root.expanded
+    readonly property bool inBodyExpanded: root.expanded && !root.localSendDragging
         && (IslandRegistry.hasPresentation(root.pagedId, "expanded")
             || IslandRegistry.expandsInPlace(root.pagedId))
 
-    // ── LocalSend ────────────────────────────────────────────────────────────
-    readonly property bool kdeDropReady: IslandPolicy.kdeConnectColumnEnabled
-        && typeof KdeConnectService !== "undefined"
-        && KdeConnectService.available
-        && KdeConnectService.activeReachable
-        && !!KdeConnectService.activeDevice
-
-    /** A file drag is over the island: it grows into the two-column drop target. */
+    // ── File sending ─────────────────────────────────────────────────────────
+    /** A drag is over the island: it grows into the targets that can take it. */
     readonly property bool localSendDragging: root.pagedId === "localSend"
         && controller.sources.localSend.dragHovering
 
     /**
-     * LocalSend opens by itself when there is something to do: files were just dropped
-     * (the device picker, or KDE Connect's send button), a transfer is coming in (accept
-     * or decline), or one is being sent. It does not wait for a hover - a hover opens
-     * the dashboard now - and a fresh drop stays open for a few seconds, or for as long
-     * as the pointer rests on it.
+     * The card opens by itself when there is something to do or to say: files were just
+     * dropped, a transfer is coming in, one is being sent, or it ended. It does not wait
+     * for a hover - a hover opens the dashboard now - and it stays for a few seconds, or
+     * for as long as the pointer rests on it.
      */
     property bool localSendHold: false
     readonly property bool localSendOpen: root.pagedId === "localSend" && !root.localSendDragging
         && (root.localSendHold || LocalSend.currentTransfer !== null || LocalSend.sending
             || (root.expanded && root.hasExpanded))
+    // Deferred: this changes while the list of activities is being worked out, and letting go
+    // of one right there left the island on an activity that was already over.
+    onLocalSendOpenChanged: Qt.callLater(root.settleLocalSend)
+    function settleLocalSend() {
+        if (!root.localSendOpen && !root.localSendDragging)
+            controller.sources.localSend.folded();
+    }
     Connections {
         target: controller.sources.localSend
-        function onServiceChoiceChanged() {
-            root.localSendHold = controller.sources.localSend.serviceChoice !== 0;
+        function onPhaseChanged() {
+            hold();
+        }
+        function onChoiceChanged() {
+            hold();
+        }
+        function hold() {
+            const source = controller.sources.localSend;
+            // Files staged from another surface are only shown on the strip.
+            root.localSendHold = source.phase !== "" && (source.phase !== "ready" || source.choice !== "");
             if (root.localSendHold)
                 localSendHoldTimer.restart();
+            // Over, or called off from its own button, under the pointer: it folds, as any card
+            // that closes itself does (see onFaceCollapseRequested).
+            if (source.phase === "" && !source.dragHovering && root.pagedId === "localSend" && root.expanded) {
+                root.faceClosedUnderPointer = hoverIntent.hovered;
+                root.clickedExpanded = false;
+            }
         }
     }
     property Timer localSendHoldTimer: Timer {
         id: localSendHoldTimer
-        interval: 3000
+        // A failure has something to read and a button to reach.
+        interval: controller.sources.localSend.phase === "failed" ? 8000 : 3000
         onTriggered: {
             if (hoverIntent.hovered)
                 localSendHoldTimer.restart();
@@ -827,8 +839,7 @@ Scope {
     /**
      * Which presentation of the activity on screen the body draws.
      *
-     * "expanded" is LocalSend's drop flow, or the card of an activity whose face has
-     * one - and this is what sizes the island: `targetWidth`/`targetHeight` read the
+     * "expanded" is the card of an activity whose face has one - and this is what sizes the island: `targetWidth`/`targetHeight` read the
      * registry's box for the presentation, so growing into the card and drawing it are
      * the same decision.
      */
@@ -874,9 +885,9 @@ Scope {
         // The indicator declares its own size; see NotchContent.osdTargetWidth.
         if (root.pagedId === "osd" && notchContent.osdTargetWidth > 0)
             return Math.min(root.widthCap, notchContent.osdTargetWidth);
-        // The drop target is columns wide enough to aim at without shrinking.
+        // The drop targets are wide enough to aim at, and as many as can take the drag.
         if (root.localSendDragging)
-            return IslandPolicy.kdeConnectColumnEnabled ? 540 : 360;
+            return Math.min(root.widthCap, controller.sources.localSend.dropBox.width);
         return root.widgetBoxWidth(root.presentation);
     }
 
@@ -1011,7 +1022,7 @@ Scope {
         if (root.pagedId === "osd" && notchContent.osdTargetHeight > 0)
             return Math.min(root.heightCap, notchContent.osdTargetHeight);
         if (root.localSendDragging)
-            return 140;
+            return controller.sources.localSend.dropBox.height;
         return root.widgetBoxHeight(root.presentation);
     }
 
@@ -2873,7 +2884,8 @@ Scope {
             }
 
             /**
-             * Dropping files on the island hands them to LocalSend or KDE Connect.
+             * Files dropped on the island go to whatever target they land on: a way to send
+             * them or the shelf (see LocalSendSource.targets). Text goes to the teleprompter.
              *
              * The source is told a drag is hovering so the activity stays up for the
              * whole gesture: a drop target that disappears as the pointer arrives is
@@ -2887,76 +2899,49 @@ Scope {
                 anchors.bottom: parent.bottom
                 width: Math.max(parent.width, root.targetWidth + 60)
                 keys: ["text/uri-list", "text/plain"]
-                enabled: (IslandPolicy.widgetEnabled("localSend") && LocalSend.available)
-                    || Teleprompter.available
+                enabled: IslandPolicy.widgetEnabled("localSend") || Teleprompter.available
                     || IslandPolicy.widgetEnabled("shelf")
 
-                onEntered: drag => drag.accept(Qt.CopyAction)
-                // Which column the drag is over, so the widget can light that column.
-                onPositionChanged: drag => {
-                    const bodyX = (fileDrop.width - parent.width) / 2;
-                    const relX = drag.x - bodyX;
-                    const kdeEnabled = IslandPolicy.kdeConnectColumnEnabled;
-                    let col = 0;
-                    if (kdeEnabled) {
-                        if (relX >= (2 * parent.width) / 3) col = 2;
-                        else if (relX >= parent.width / 3) col = 1;
-                        else col = 0;
-                    } else {
-                        col = relX >= parent.width / 2 ? 1 : 0;
-                    }
-                    controller.sources.localSend.dragColumn = col;
-                    controller.sources.localSend.dragOnRight = (col === 2);
+                function aim(x, y) {
+                    const at = fileDrop.mapToItem(notchContent, x, y);
+                    controller.sources.localSend.dragOffset = Qt.point(at.x - notchContent.width / 2, at.y);
                 }
+
+                onEntered: drag => {
+                    const source = controller.sources.localSend;
+                    const text = !drag.hasUrls;
+                    if (text ? !(drag.hasText && Teleprompter.available) : source.targets.length === 0) {
+                        drag.accepted = false;
+                        return;
+                    }
+                    source.dragText = text;
+                    fileDrop.aim(drag.x, drag.y);
+                    drag.accept(Qt.CopyAction);
+                }
+                onPositionChanged: drag => fileDrop.aim(drag.x, drag.y)
 
                 onDropped: drop => {
                     // Plain text dropped on the island starts a prompter session —
                     // the clipboard panel's entry rows drag their decoded content
                     // here, and so can any other window.
-                    if (!drop.hasUrls && drop.hasText) {
+                    if (!drop.hasUrls) {
                         const script = (drop.text ?? "").trim();
                         if (script.length > 0 && Teleprompter.available && Teleprompter.start(script))
                             drop.accept(Qt.CopyAction);
                         return;
                     }
-                    if (!drop.hasUrls)
-                        return;
-
-                    const bodyX = (fileDrop.width - parent.width) / 2;
-                    const relX = drop.x - bodyX;
-                    const kdeEnabled = IslandPolicy.kdeConnectColumnEnabled;
-                    let targetCol = 0;
-                    if (kdeEnabled) {
-                        if (relX >= (2 * parent.width) / 3) targetCol = 2;
-                        else if (relX >= parent.width / 3) targetCol = 1;
-                        else targetCol = 0;
-                    } else {
-                        targetCol = relX >= parent.width / 2 ? 1 : 0;
-                    }
-
                     const source = controller.sources.localSend;
-                    source.dragColumn = 0;
-                    source.dragOnRight = false;
-
-                    if (targetCol === 1) {
-                        FileShelf.add(drop.urls.map(url => url.toString()));
-                        source.dragHovering = false;
-                        source.serviceChoice = 0;
+                    fileDrop.aim(drop.x, drop.y);
+                    // Nothing else stands in for a target that went away under the pointer.
+                    if (source.take(source.targetAt(source.dragPoint.x), drop.urls.map(url => url.toString())))
                         drop.accept(Qt.CopyAction);
-                        return;
-                    }
-
-                    // Which half of the island the files landed on picks the service.
-                    const useKde = targetCol === 2 && root.kdeDropReady;
-                    source.queueFiles = drop.urls.map(url => url.toString().replace(/^file:\/\//, ""));
-                    source.serviceChoice = useKde ? 2 : 1;
-                    if (!useKde) {
-                        for (let i = 0; i < drop.urls.length; i++)
-                            LocalSend.addDroppedFile(drop.urls[i]);
-                        LocalSend.startScanning();
-                    }
-                    drop.accept(Qt.CopyAction);
                 }
+            }
+
+            Binding {
+                target: controller.sources.localSend
+                property: "bodyWidth"
+                value: notchContent.width
             }
 
             Binding {
