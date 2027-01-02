@@ -140,6 +140,7 @@ DockButton {
         property point pressPoint: Qt.point(0, 0)
         property int pressButton: Qt.NoButton
         property bool dragActive: false
+        property bool longPressTriggered: false
 
         onWheel: wheel => {
             if (GlobalStates.editMode || !(Config.options?.dock?.scrollCyclesWindows ?? true)
@@ -161,13 +162,21 @@ DockButton {
         }
         onPressed: event => {
             pressButton = event.button;
+            longPressTriggered = false;
             root._pressed = event.button === Qt.LeftButton;
             // Local coordinates move under a stationary pointer as the
             // icon magnifies. Only scene movement can start a real drag.
             pressPoint = interactionArea.mapToItem(null, event.x, event.y);
         }
+        onPressAndHold: event => {
+            if (dragActive || GlobalStates.editMode || pressButton !== Qt.LeftButton)
+                return;
+            longPressTriggered = true;
+            root._pressed = false;
+            dockContent?.openAppContextMenu(root, root.appToplevel, root.desktopEntry);
+        }
         onPositionChanged: event => {
-            if (!pressed || pressButton !== Qt.LeftButton)
+            if (!pressed || pressButton !== Qt.LeftButton || longPressTriggered)
                 return;
             const point = interactionArea.mapToItem(null, event.x, event.y);
             const dist = Math.max(Math.abs(point.x - pressPoint.x), Math.abs(point.y - pressPoint.y));
@@ -177,6 +186,7 @@ DockButton {
                 root._pressed = false;
                 if (dockContent) {
                     dockContent.buttonHovered = false;
+                    dockContent.lastHoveredButton = null;
                     dockContent.startItemDrag(root.delegateIndex, interactionArea, event.x, event.y);
                 }
             }
@@ -187,6 +197,10 @@ DockButton {
         }
         onReleased: event => {
             root._pressed = false;
+            if (longPressTriggered) {
+                longPressTriggered = false;
+                return;
+            }
             if (dragActive) {
                 dragActive = false;
                 if (dockContent)
@@ -219,12 +233,65 @@ DockButton {
         }
         onCanceled: {
             root._pressed = false;
+            longPressTriggered = false;
             if (dragActive) {
                 dragActive = false;
                 if (dockContent)
                     dockContent.cancelDrag();
             }
         }
+    }
+
+    // Spring-loaded dock hover: hovering a file/text drag over a running app focuses its
+    // window (and switches to its workspace) after 500 ms without dropping the drag.
+    // Files stay with the dock's own DropArea, which opens them with the app or pins them;
+    // it says when they rest on this icon. Only text is taken here.
+    readonly property bool fileSpringTarget: root.delegateIndex >= 0 && root.appIsRunning && !GlobalStates.editMode
+        && (root.dockContent?.fileDropAppIndex ?? -1) === root.delegateIndex
+    onFileSpringTargetChanged: {
+        if (root.fileSpringTarget)
+            springLoadTimer.restart();
+        else
+            springLoadTimer.stop();
+    }
+    Timer {
+        id: springLoadTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (root.appToplevel && root.appToplevel.toplevels && root.appToplevel.toplevels.length > 0) {
+                const idx = Math.min(Math.max(0, root.lastFocused), root.appToplevel.toplevels.length - 1);
+                root.appToplevel.toplevels[idx].activate();
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.centerIn: parent
+        width: root.buttonSize + 4
+        height: root.buttonSize + 4
+        radius: Appearance.rounding.normal + 2
+        z: 12
+        color: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.26)
+        visible: springLoadDrop.containsDrag || root.fileSpringTarget
+    }
+
+    DropArea {
+        id: springLoadDrop
+        anchors.fill: parent
+        z: 11
+        keys: ["text/plain"]
+        enabled: !GlobalStates.editMode && root.appIsRunning
+        onEntered: drag => {
+            if (drag.hasUrls) {
+                drag.accepted = false;
+                return;
+            }
+            drag.accept(Qt.CopyAction);
+            springLoadTimer.restart();
+        }
+        onExited: springLoadTimer.stop()
+        onDropped: springLoadTimer.stop()
     }
 
     // ── Edit Mode: pinned, or merely here ────────────────────────────────────

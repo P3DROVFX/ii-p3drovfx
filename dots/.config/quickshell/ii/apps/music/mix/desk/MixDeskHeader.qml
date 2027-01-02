@@ -25,8 +25,13 @@ Item {
     readonly property real baseBpmA: Number(root.metaA?.bpm || 0)
     readonly property int liveBpmA: root.baseBpmA > 0 ? Math.round(root.baseBpmA * MusicMix.playback.liveTempoScale) : 0
     readonly property int bpmB: Math.round(Number(root.metaB?.bpm || 0))
+    property bool showMusicalKey: false
     readonly property string keyA: String(root.metaA?.camelot || "")
     readonly property string keyB: String(root.metaB?.camelot || "")
+    readonly property string musicalKeyA: String(root.metaA?.musicalKey || "")
+    readonly property string musicalKeyB: String(root.metaB?.musicalKey || "")
+    readonly property string keyLabelA: root.showMusicalKey && root.musicalKeyA.length > 0 ? root.musicalKeyA : root.keyA
+    readonly property string keyLabelB: root.showMusicalKey && root.musicalKeyB.length > 0 ? root.musicalKeyB : root.keyB
     readonly property string titleA: String(root.curTrack?.title || Translation.tr("Nothing playing"))
     readonly property string titleB: String(root.nextTrack?.title || Translation.tr("No next song"))
     readonly property string artistA: String(root.curTrack?.artistsText || "")
@@ -210,20 +215,52 @@ Item {
                         }
                     }
 
-                    Rectangle {
+                    AbstractButton {
+                        id: keyAPill
                         visible: root.width >= 540 && root.keyA.length > 0
                         height: 40
-                        radius: 20
                         width: keyALbl.implicitWidth + 32
-                        color: root.pillBgA
-                        MusicText {
-                            id: keyALbl
-                            anchors.centerIn: parent
-                            text: root.keyA
-                            font.pixelSize: 15
-                            font.weight: 700
-                            font.features: MusicStyle.tabular
-                            color: MusicStyle.colOnPrimaryContainer
+                        padding: 0
+                        hoverEnabled: true
+                        enabled: root.musicalKeyA.length > 0
+                        focusPolicy: Qt.TabFocus
+                        activeFocusOnTab: enabled
+                        Accessible.name: root.musicalKeyA.length > 0
+                            ? (root.keyA + " (" + root.musicalKeyA + ")")
+                            : root.keyA
+                        onClicked: root.showMusicalKey = !root.showMusicalKey
+
+                        HoverHandler { cursorShape: keyAPill.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+
+                        background: Rectangle {
+                            radius: 20
+                            color: keyAPill.hovered && keyAPill.enabled
+                                ? Qt.alpha(MusicStyle.colOnPrimaryContainer, 0.28)
+                                : root.pillBgA
+                            Behavior on color { enabled: MusicStyle.animate; ColorAnimation { duration: MusicStyle.motionFast.duration } }
+                        }
+
+                        contentItem: Item {
+                            MusicText {
+                                id: keyALbl
+                                anchors.centerIn: parent
+                                text: root.keyLabelA
+                                font.pixelSize: 15
+                                font.weight: 700
+                                font.features: MusicStyle.tabular
+                                color: MusicStyle.colOnPrimaryContainer
+                            }
+                        }
+
+                        Loader {
+                            anchors.fill: parent
+                            active: keyAPill.hovered && root.musicalKeyA.length > 0
+                            sourceComponent: MusicToolTip {
+                                requireOverlay: false
+                                text: root.showMusicalKey
+                                    ? (root.keyA + " · " + Translation.tr("Click to switch"))
+                                    : (root.musicalKeyA + " · " + Translation.tr("Click to switch"))
+                            }
                         }
                     }
                 }
@@ -281,20 +318,52 @@ Item {
                         }
                     }
 
-                    Rectangle {
+                    AbstractButton {
+                        id: keyBPill
                         visible: root.width >= 540 && root.keyB.length > 0
                         height: 40
-                        radius: 20
                         width: keyBLbl.implicitWidth + 32
-                        color: root.pillBgB
-                        MusicText {
-                            id: keyBLbl
-                            anchors.centerIn: parent
-                            text: root.keyB
-                            font.pixelSize: 15
-                            font.weight: 700
-                            font.features: MusicStyle.tabular
-                            color: MusicStyle.colOnTertiaryContainer
+                        padding: 0
+                        hoverEnabled: true
+                        enabled: root.musicalKeyB.length > 0
+                        focusPolicy: Qt.TabFocus
+                        activeFocusOnTab: enabled
+                        Accessible.name: root.musicalKeyB.length > 0
+                            ? (root.keyB + " (" + root.musicalKeyB + ")")
+                            : root.keyB
+                        onClicked: root.showMusicalKey = !root.showMusicalKey
+
+                        HoverHandler { cursorShape: keyBPill.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+
+                        background: Rectangle {
+                            radius: 20
+                            color: keyBPill.hovered && keyBPill.enabled
+                                ? Qt.alpha(MusicStyle.colOnTertiaryContainer, 0.24)
+                                : root.pillBgB
+                            Behavior on color { enabled: MusicStyle.animate; ColorAnimation { duration: MusicStyle.motionFast.duration } }
+                        }
+
+                        contentItem: Item {
+                            MusicText {
+                                id: keyBLbl
+                                anchors.centerIn: parent
+                                text: root.keyLabelB
+                                font.pixelSize: 15
+                                font.weight: 700
+                                font.features: MusicStyle.tabular
+                                color: MusicStyle.colOnTertiaryContainer
+                            }
+                        }
+
+                        Loader {
+                            anchors.fill: parent
+                            active: keyBPill.hovered && root.musicalKeyB.length > 0
+                            sourceComponent: MusicToolTip {
+                                requireOverlay: false
+                                text: root.showMusicalKey
+                                    ? (root.keyB + " · " + Translation.tr("Click to switch"))
+                                    : (root.musicalKeyB + " · " + Translation.tr("Click to switch"))
+                            }
                         }
                     }
                 }

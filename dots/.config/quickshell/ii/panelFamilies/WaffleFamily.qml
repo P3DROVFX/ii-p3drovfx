@@ -81,4 +81,13 @@ Scope {
         extraCondition: RemindersService.ringingId.length > 0
         component: ReminderAlertPopup {}
     }
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/MirrorTouchAssist.qml")
+    }
+    // The title strip and resize corner of a floating window, for the phone's finger.
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/tablet/windows/TabletFloatingWindowControls.qml")
+    }
 }

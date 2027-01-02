@@ -203,6 +203,25 @@ pub fn op(state: &State, op: &Value) {
         }
         return;
     }
+    if op["a"] == "rightClick" {
+        if s.screen.is_some() {
+            let _ = s.input_tx.send(Cmd::ScreenRightClick);
+        }
+        return;
+    }
+    if op["a"] == "dragWatch" || op["a"] == "dragFollow" {
+        if s.screen.is_some() {
+            let _ = s.input_tx.send(if op["a"] == "dragFollow" {
+                Cmd::ScreenDragFollow
+            } else {
+                Cmd::ScreenDragWatch {
+                    output: op["output"].as_str().unwrap_or("").to_string(),
+                    eager: op["eager"].as_bool() == Some(true),
+                }
+            });
+        }
+        return;
+    }
     if let Some(old) = s.screen.take() {
         old.task.abort();
         old.end.emit("stopped");

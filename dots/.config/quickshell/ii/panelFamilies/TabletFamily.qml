@@ -434,4 +434,8 @@ Scope {
         extraCondition: Config.ready && GlobalStates.localSendPopupOpen
         component: LocalSendPopup {}
     }
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/MirrorTouchAssist.qml")
+    }
 }

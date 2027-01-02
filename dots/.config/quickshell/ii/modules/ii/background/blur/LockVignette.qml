@@ -19,21 +19,22 @@ Item {
 
     Loader {
         id: vignetteLoader
-        active: !lockVignetteRoot.suppressed && Config.options.lock.vignette.enable && (lockVignetteRoot.lockLook || (typeof vignetteAnim !== "undefined" && vignetteAnim ? vignetteAnim.running : false))
+        active: !lockVignetteRoot.suppressed && Config.options.lock.vignette.enable
+            && (lockVignetteRoot.lockLook || vignetteAnim.running || opacity > 0.001)
         anchors.fill: parent
+        opacity: lockVignetteRoot.lockLook ? Config.options.lock.vignette.amount : 0.0
+        Behavior on opacity {
+            NumberAnimation {
+                id: vignetteAnim
+                duration: Math.round(700 * Appearance.animMultiplier)
+                easing.type: Easing.OutCubic
+            }
+        }
         sourceComponent: Item {
             anchors.fill: parent
             Canvas {
                 id: vignetteCanvas
                 anchors.fill: parent
-                opacity: lockVignetteRoot.lockLook ? Config.options.lock.vignette.amount : 0.0
-                Behavior on opacity {
-                    NumberAnimation {
-                        id: vignetteAnim
-                        duration: Math.round(700 * Appearance.animMultiplier)
-                        easing.type: Easing.OutCubic
-                    }
-                }
                 onPaint: {
                     var ctx = getContext("2d");
                     var w = width;

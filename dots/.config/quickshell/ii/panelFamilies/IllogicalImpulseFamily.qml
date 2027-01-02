@@ -405,4 +405,13 @@ Scope {
         extraCondition: PhoneScrcpyService.mirrorRunning || PhoneScrcpyService.mirrorLaunching || KdeConnectService.scrcpyRunning
         panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/PhoneFloatingWindowControls.qml")
     }
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/MirrorTouchAssist.qml")
+    }
+    // The title strip and resize corner of a floating window, for the phone's finger.
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/tablet/windows/TabletFloatingWindowControls.qml")
+    }
 }

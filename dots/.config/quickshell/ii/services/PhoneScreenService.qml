@@ -80,8 +80,11 @@ Singleton {
     property string _floatOutput: ""
     property var _floatedWindows: ({})
     property int _floatCascadeIndex: 0
-    // Active 4-finger floating-window drag state.
+    // Active 4-finger window drag state (floating pixel move or tiled directional swap).
     property string _dragAddr: ""
+    property bool _dragTiled: false
+    property real _dragTiledBaseDx: 0
+    property real _dragTiledBaseDy: 0
     property real _dragOriginX: 0
     property real _dragOriginY: 0
     property real _dragAreaMinX: 0
@@ -91,6 +94,41 @@ Singleton {
     property real _dragMonW: 1920
     property real _dragMonH: 1080
     property int _dragLastSeq: -1
+
+    /// Phone's active input mode during screen sessions ("touch" or "pad").
+    property string inputMode: "touch"
+    /// Whether the mirror Drag Assist overlay is currently expanded.
+    property bool dragAssistOpen: false
+    /// True while a live mirror session is actively using direct touchscreen input.
+    readonly property bool mirrorTouchActive: root.state === "live" && root.mode === "mirror" && root.inputMode === "touch"
+    // Hyprland keeps a touch drag's focus on the window it began in: the helper carries it
+    // with a pointer, once the overlay's left strip has heard that a drag is on.
+    readonly property string _dragWatchKey: root.mirrorTouchActive ? `${root.output}|${root.dragAssistOpen}` : ""
+    on_DragWatchKeyChanged: root._sendDragWatch()
+    /// A finger is carrying something across the mirrored screen.
+    property bool touchDragActive: false
+    onMirrorTouchActiveChanged: if (!root.mirrorTouchActive) root.touchDragActive = false
+    function _sendDragWatch(): void {
+        if (root.state !== "live")
+            return;
+        IiLinkService.send({ op: "screen", a: "dragWatch", output: root.mirrorTouchActive ? root.output : "", eager: root.dragAssistOpen });
+    }
+    /// The overlay's strip heard a drag.
+    function dragHeard(): void {
+        if (root.mirrorTouchActive)
+            IiLinkService.send({ op: "screen", a: "dragFollow" });
+    }
+    // The drop lands after the lift.
+    Timer {
+        id: dragEndTimer
+        interval: 400
+        onTriggered: root.dragAssistOpen = false
+    }
+    /// Friendly name of the connected phone for mirror overlays.
+    readonly property string deviceDisplayName: {
+        const c = IiLinkService.connections[root.dev];
+        return String(c?.name ?? c?.model ?? "Phone");
+    }
 
     onEnabledChanged: {
         if (!root.enabled)
@@ -329,8 +367,32 @@ Singleton {
             if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked) {
                 const addr = root._normAddr(m.addr);
                 if (addr !== "")
-                    Hyprland.dispatch(`focuswindow address:${addr}`);
+                    root.focusWindow(addr);
             }
+            return;
+        case "inputMode":
+            if (dev === root.dev && root.state !== "idle") {
+                const nextMode = String(m.mode ?? "") === "pad" ? "pad" : "touch";
+                root.inputMode = nextMode;
+                if (nextMode === "pad")
+                    root.dragAssistOpen = false;
+            }
+            return;
+        case "rightClick":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked)
+                root._rightClickAt(Number(m.x ?? 0.5), Number(m.y ?? 0.5));
+            return;
+        case "dragAssist":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked) {
+                if (m.toggle === true)
+                    root.dragAssistOpen = !root.dragAssistOpen;
+                else
+                    root.dragAssistOpen = m.on === true;
+            }
+            return;
+        case "winAction":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked)
+                root.runWindowAction(String(m.op ?? ""), m);
             return;
         case "audio":
             if (dev === root.dev)
@@ -341,6 +403,143 @@ Singleton {
                 root.stop("phone");
             return;
         }
+    }
+
+    Timer {
+        id: rightClickTimer
+        interval: 18
+        repeat: false
+        onTriggered: {
+            if (root.state === "live" && root.output !== "" && !GlobalStates.screenLocked)
+                IiLinkService.send({ op: "screen", a: "rightClick" });
+        }
+    }
+
+    function _rightClickAt(u, v): void {
+        const mon = Hyprland.monitors.values.find(m => m.name === root.output);
+        const info = mon?.lastIpcObject ?? HyprlandData.monitors?.find(m => m.name === root.output) ?? null;
+        if (!mon && !info)
+            return;
+        const x = Number(info?.x ?? mon?.x ?? 0);
+        const y = Number(info?.y ?? mon?.y ?? 0);
+        const pw = Number(info?.width ?? mon?.width ?? root.w);
+        const ph = Number(info?.height ?? mon?.height ?? root.h);
+        const rawScale = Number(info?.scale ?? mon?.scale ?? (root.mode === "extend" ? root.scale : 1));
+        const s = rawScale > 0 ? rawScale : 1;
+        const turned = Number(info?.transform ?? 0) % 2 === 1;
+        const lw = (turned ? ph : pw) / s;
+        const lh = (turned ? pw : ph) / s;
+        const cu = Math.max(0, Math.min(1, isNaN(u) ? 0.5 : u));
+        const cv = Math.max(0, Math.min(1, isNaN(v) ? 0.5 : v));
+        const cx = Math.round(x + cu * lw);
+        const cy = Math.round(y + cv * lh);
+        Hyprland.dispatch(`hl.dsp.cursor.move({ x = ${cx}, y = ${cy} })`);
+        rightClickTimer.restart();
+    }
+
+    /// The classic `focuswindow address:` is a syntax error where the config is Lua.
+    function focusWindow(address): void {
+        const addr = root._normAddr(address);
+        if (addr !== "")
+            Hyprland.dispatch(`hl.dsp.focus({ window = "address:${addr}" })`);
+    }
+
+    /// `dir`: "l", "r", "u" or "d".
+    function _moveInLayout(addr, dir): void {
+        const name = ({ l: "left", r: "right", u: "up", d: "down" })[dir];
+        if (!name)
+            return;
+        root.focusWindow(addr);
+        Hyprland.dispatch(`hl.dsp.window.move({ direction = "${name}", window = "address:${addr}" })`);
+    }
+
+    function focusedMirrorWindow(): var {
+        const info = root._monitorInfo(root.output);
+        if (!info)
+            return null;
+        const monId = Number(info.id ?? -1);
+        // An open scratchpad covers the workspace: its windows are the ones in front, and
+        // "close" must not reach one hidden under it.
+        const specialId = Number(info.specialWorkspace?.id ?? 0);
+        const activeWsId = Number(info.activeWorkspace?.id ?? -1);
+        const wsId = specialId !== 0 ? specialId : activeWsId;
+        let best = null;
+        let bestHistory = 999999;
+        for (const c of (HyprlandData.windowList ?? [])) {
+            if (!c || c.hidden || Number(c.monitor ?? -2) !== monId)
+                continue;
+            if ((specialId !== 0 || activeWsId > 0) && Number(c.workspace?.id ?? -2) !== wsId)
+                continue;
+            const hist = Number(c.focusHistoryID ?? 999999);
+            if (hist < bestHistory) {
+                bestHistory = hist;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /// Floating keeps the tile's size, nearly the whole screen, with no corner left to resize
+    /// it by: it gets the size the floating windows of a mirror have.
+    function _setFloat(addr, on): void {
+        Hyprland.dispatch(`hl.dsp.window.float({ action = "${on ? "set" : "disable"}", window = "address:${addr}" })`);
+        const area = on ? root._usableArea(root._monitorInfo(root.output)) : null;
+        if (!area)
+            return;
+        const p = root._centeredPlacement(area, 0);
+        floatGeoTimer.queued = floatGeoTimer.queued.concat([{ addr: addr, x: p.x, y: p.y, w: p.w, h: p.h }]);
+        floatGeoTimer.restart();
+    }
+
+    /// Runs a window-management action on [opts.addr] or the focused window of the mirrored output.
+    function runWindowAction(op, opts): void {
+        const o = opts ?? ({});
+        if (op === "toggleScratchpad") {
+            Hyprland.dispatch(`hl.dsp.focus({ monitor = ${JSON.stringify(root.output)} })`);
+            Hyprland.dispatch(`hl.dsp.workspace.toggle_special("special")`);
+            return;
+        }
+        const explicitAddr = root._normAddr(o.addr);
+        const target = explicitAddr !== ""
+            ? (HyprlandData.windowList ?? []).find(c => root._normAddr(c?.address) === explicitAddr) ?? null
+            : root.focusedMirrorWindow();
+        const addr = explicitAddr !== "" ? explicitAddr : root._normAddr(target?.address);
+        if (addr === "")
+            return;
+        switch (op) {
+        case "close":
+            Hyprland.dispatch(`hl.dsp.window.close({ window = "address:${addr}" })`);
+            break;
+        case "toggleFloat":
+            root._setFloat(addr, !target?.floating);
+            break;
+        case "fullscreen":
+            Hyprland.dispatch(`hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle", window = "address:${addr}" })`);
+            break;
+        case "scratchpad":
+            Hyprland.dispatch(`hl.dsp.window.move({ workspace = "special:special", follow = false, window = "address:${addr}" })`);
+            break;
+        case "moveToWs": {
+            const ws = Number(o.ws ?? 0);
+            if (Number.isInteger(ws) && ws >= 1 && ws <= 100)
+                Hyprland.dispatch(`hl.dsp.window.move({ workspace = "${ws}", follow = false, window = "address:${addr}" })`);
+            break;
+        }
+        case "swap": {
+            const dir = String(o.dir ?? "");
+            if (dir === "l" || dir === "r" || dir === "u" || dir === "d") {
+                root._moveInLayout(addr, dir);
+            }
+            break;
+        }
+        case "swapWith": {
+            const other = root._normAddr(o.target);
+            if (other !== "" && other !== addr)
+                Hyprland.dispatch(`hl.dsp.window.swap({ target = "address:${other}", window = "address:${addr}" })`);
+            break;
+        }
+        }
+        HyprlandData.updateWindowList();
     }
 
     function _warpPointer(): void {
@@ -366,7 +565,11 @@ Singleton {
         const target = String(to ?? "");
         if (target === "next" || target === "prev") {
             Hyprland.dispatch(`hl.dsp.focus({ monitor = ${JSON.stringify(root.output)} })`);
-            Hyprland.dispatch(`hl.dsp.focus({ workspace = '${target === "next" ? "m+1" : "m-1"}' })`);
+            const list = root.outputWorkspaces();
+            const at = list.findIndex(w => w.active);
+            const step = at < 0 ? null : list[at + (target === "next" ? 1 : -1)];
+            if (step)
+                Hyprland.dispatch(`hl.dsp.focus({ workspace = ${step.id} })`);
             return;
         }
         const n = Number(to);
@@ -613,7 +816,7 @@ Singleton {
                 Hyprland.dispatch(`hl.dsp.window.move({ x = ${it.x}, y = ${it.y}, window = "address:${it.addr}" })`);
             }
             if (refocus !== "")
-                Hyprland.dispatch(`focuswindow address:${refocus}`);
+                root.focusWindow(refocus);
             HyprlandData.updateWindowList();
         }
     }
@@ -703,36 +906,27 @@ Singleton {
             const area = root._usableArea(info);
             if (!info || !area) {
                 root._dragAddr = "";
+                root._dragTiled = false;
                 return;
             }
-            const monId = Number(info.id ?? -1);
-            const activeWsId = Number(info.activeWorkspace?.id ?? -1);
-            let target = null;
-            let bestHistory = 999999;
-            for (const c of (HyprlandData.windowList ?? [])) {
-                if (!c || Number(c.monitor ?? -2) !== monId)
-                    continue;
-                if (activeWsId > 0 && Number(c.workspace?.id ?? -2) !== activeWsId)
-                    continue;
-                const hist = Number(c.focusHistoryID ?? 999999);
-                if (hist < bestHistory) {
-                    bestHistory = hist;
-                    target = c;
-                }
-            }
-            if (!target) {
+            const target = root.focusedMirrorWindow();
+            if (!target || target.fullscreen) {
                 root._dragAddr = "";
-                return;
-            }
-            if (!target.floating || target.fullscreen) {
-                root._dragAddr = "";
-                root._reply({ winDragErr: "tiled" });
+                root._dragTiled = false;
                 return;
             }
             const addr = root._normAddr(target.address);
+            root._dragAddr = addr;
+            root._dragLastSeq = seq;
+            if (!target.floating) {
+                root._dragTiled = true;
+                root._dragTiledBaseDx = 0;
+                root._dragTiledBaseDy = 0;
+                return;
+            }
+            root._dragTiled = false;
             const w = Number(target.size?.[0] ?? 240);
             const h = Number(target.size?.[1] ?? 160);
-            root._dragAddr = addr;
             root._dragOriginX = Number(target.at?.[0] ?? area.x);
             root._dragOriginY = Number(target.at?.[1] ?? area.y);
             root._dragAreaMinX = area.x - Math.round(w * 0.6);
@@ -741,7 +935,6 @@ Singleton {
             root._dragAreaMaxY = area.y + area.height - 48;
             root._dragMonW = area.monW;
             root._dragMonH = area.monH;
-            root._dragLastSeq = seq;
             return;
         }
         if (phase === "move") {
@@ -750,6 +943,23 @@ Singleton {
             root._dragLastSeq = seq;
             const dx = Number(m.dx ?? 0);
             const dy = Number(m.dy ?? 0);
+            if (root._dragTiled) {
+                const relX = dx - root._dragTiledBaseDx;
+                const relY = dy - root._dragTiledBaseDy;
+                const step = 0.12;
+                let dir = "";
+                if (Math.abs(relX) >= step && Math.abs(relX) >= Math.abs(relY) * 1.25)
+                    dir = relX > 0 ? "r" : "l";
+                else if (Math.abs(relY) >= step && Math.abs(relY) >= Math.abs(relX) * 1.25)
+                    dir = relY > 0 ? "d" : "u";
+                if (dir !== "") {
+                    root._dragTiledBaseDx = dx;
+                    root._dragTiledBaseDy = dy;
+                    root._moveInLayout(root._dragAddr, dir);
+                    HyprlandData.updateWindowList();
+                }
+                return;
+            }
             const nx = Math.max(root._dragAreaMinX, Math.min(root._dragAreaMaxX, root._dragOriginX + dx * root._dragMonW));
             const ny = Math.max(root._dragAreaMinY, Math.min(root._dragAreaMaxY, root._dragOriginY + dy * root._dragMonH));
             Hyprland.dispatch(`hl.dsp.window.move({ x = ${Math.round(nx)}, y = ${Math.round(ny)}, window = "address:${root._dragAddr}" })`);
@@ -758,25 +968,45 @@ Singleton {
         if (phase === "end") {
             const hadDrag = root._dragAddr !== "";
             root._dragAddr = "";
+            root._dragTiled = false;
+            root._dragTiledBaseDx = 0;
+            root._dragTiledBaseDy = 0;
             root._dragLastSeq = -1;
             if (hadDrag)
                 HyprlandData.updateWindowList();
         }
     }
 
-    function _toolsMsg(): var {
+    /// The workspaces of the mirrored screen, the empty ones too: the page Super+1..0 reaches,
+    /// and any other that exists there.
+    function outputWorkspaces(): var {
         const mon = Hyprland.monitors.values.find(m => m.name === root.output);
         const activeId = Number(mon?.activeWorkspace?.id ?? -1);
         const byId = HyprlandData.workspaceById ?? {};
-        const workspaces = (Hyprland.workspaces?.values ?? [])
-            .filter(w => w && Number(w.id) > 0 && !String(w.name ?? "").startsWith("special:") && (w.monitor?.name ?? "") === root.output)
-            .map(w => ({
+        const all = (Hyprland.workspaces?.values ?? [])
+            .filter(w => w && Number(w.id) > 0 && !String(w.name ?? "").startsWith("special:"));
+        const found = {};
+        for (const w of all.filter(w => (w.monitor?.name ?? "") === root.output))
+            found[w.id] = {
                 id: Number(w.id),
                 name: String(w.name ?? w.id),
                 active: activeId > 0 ? Number(w.id) === activeId : Boolean(w.active),
                 windows: Number(byId[w.id]?.windows ?? w.lastIpcObject?.windows ?? w.toplevels?.values?.length ?? 0)
-            }))
-            .sort((a, b) => a.id - b.id);
+            };
+        const size = HyprlandData.effectiveWorkspaceGroupSize();
+        const first = HyprlandData.workspaceMapActive
+            ? Number(Config.options.bar.workspaces.workspaceMap[HyprlandData.workspaceMapIndex(root.output)] ?? 0)
+            : Math.floor((Math.max(1, activeId) - 1) / size) * size;
+        for (let id = first + 1; id <= first + size; id++) {
+            // One that another screen shows is not this one's.
+            if (!found[id] && !all.some(w => Number(w.id) === id))
+                found[id] = { id: id, name: String(id), active: id === activeId, windows: 0 };
+        }
+        return Object.values(found).sort((a, b) => a.id - b.id);
+    }
+
+    function _toolsMsg(): var {
+        const workspaces = root.outputWorkspaces();
         const activeOverride = root._savedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily;
         const monId = Number(root._monitorInfo(root.output)?.id ?? -1);
         const windows = (HyprlandData.windowList ?? [])
@@ -1221,6 +1451,16 @@ Singleton {
     }
 
     function handleEvent(ev): void {
+        if (ev.ev === "screenDragStart") {
+            root.touchDragActive = root.mirrorTouchActive;
+            return;
+        }
+        if (ev.ev === "screenDragEnd") {
+            root.touchDragActive = false;
+            if (root.dragAssistOpen)
+                dragEndTimer.restart();
+            return;
+        }
         if (Number(ev.sid ?? -1) !== root.sid || root.state === "idle")
             return;
         switch (ev.ev) {
@@ -1275,13 +1515,19 @@ Singleton {
 
     function _cleanup(reason): void {
         toolsPushTimer.stop();
+        rightClickTimer.stop();
         if (root._audioWanted || root.audioOn)
             root._audioDown();
         root._sentToolsKey = "";
         if (root._floatWindowsActive)
             root._restoreFloatedWindows();
         root._dragAddr = "";
+        root._dragTiled = false;
+        root._dragTiledBaseDx = 0;
+        root._dragTiledBaseDy = 0;
         root._dragLastSeq = -1;
+        root.inputMode = "touch";
+        root.dragAssistOpen = false;
         if (root._switchedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily)
             PanelFamily.clearSessionOverride();
         else if (root._savedFamily !== "" && PanelFamily.current === root._switchedFamily)

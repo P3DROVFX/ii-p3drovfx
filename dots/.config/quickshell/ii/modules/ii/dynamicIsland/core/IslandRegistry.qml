@@ -7,6 +7,7 @@ import qs.modules.common
 // Loaded by URL, the faces below are not followed by the scanner: what they share from a
 // folder of its own has to be imported by a file that is.
 import qs.modules.ii.dynamicIsland.activities.parts
+import qs.modules.ii.dynamicIsland.activities.send
 
 /**
  * The single description of every activity the island can show.
@@ -623,8 +624,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 180 },   // the bubble's card: who is in the call, Mute, Deafen
-            content: {}
+            expanded: { width: 400, height: 400 },   // the cap: the card measures itself, two rows of faces at most
+            content: {
+                expanded: "activities/discord/DiscordVoiceExpanded.qml"
+            }
         },
         {
             // Phone screen mirroring via scrcpy.
@@ -780,8 +783,11 @@ Singleton {
             content: {}
         },
         {
+            // Files being sent or asking to come in. Its third face, the targets a drag can land
+            // on, is a surface of its own: see NotchContent's drop targets.
             id: "localSend",
             hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
+            bodyClickOpensDashboard: false, // a click beside a button must not put the files away
             legacyContent: "FloatingNotchLocalSend.qml",
             tier: "live",
             icon: "send_to_mobile",
@@ -791,8 +797,10 @@ Singleton {
             settleMs: 2000,
             compact: { width: 240, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 360, height: 200 },
-            content: {}
+            expanded: { width: 400, height: 460 }, // the cap: the card measures itself
+            content: {
+                expanded: "activities/send/SendExpanded.qml"
+            }
         },
         {
             id: "shelf",
@@ -838,10 +846,12 @@ Singleton {
             preferredSide: "left",
             canDetach: true,
             settleMs: 1500,
-            compact: { width: 260, height: 44 },
+            compact: { width: 290, height: 44 },
             orb: { size: -1 },
-            expanded: { width: 360, height: 170 },
-            content: {}
+            expanded: { width: 400, height: 260 },
+            content: {
+                expanded: "activities/dictation/DictationExpanded.qml"
+            }
         },
         {
             id: "mode",
@@ -916,7 +926,7 @@ Singleton {
             settleMs: 0,
             compact: { width: -1, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 320, height: 176 },
+            expanded: { width: 400, height: 256 },
             content: {
                 expanded: "activities/easyEffects/EasyEffectsExpanded.qml"
             }
@@ -1008,7 +1018,7 @@ Singleton {
     /**
      * Whether an activity has an expanded face at all. Most do not any more: expanding
      * the island opens the dashboard, and only the activities with an auxiliary bubble
-     * (and LocalSend's drop flow) keep one, shown in the bubble's card.
+     * keep one, shown in the bubble's card - and file sending, shown in the island itself.
      */
     function hasExpanded(id) {
         const descriptor = root.byId(id);

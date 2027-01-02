@@ -12,6 +12,7 @@
 //! Both live on one thread of their own, fed by a channel, and exist only while a phone
 //! has its touchpad open (the keyboard alone while it is a slide clicker).
 
+mod drag;
 mod typing;
 
 use std::collections::{HashMap, VecDeque};
@@ -21,7 +22,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evdev::uinput::VirtualDevice;
-use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, PropType, UinputAbsSetup};
+use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, PropType, RelativeAxisCode, UinputAbsSetup};
 use serde_json::Value;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_keyboard::KeyState, wl_registry, wl_seat::WlSeat};
@@ -58,6 +59,13 @@ pub enum Cmd {
     ScreenStart { w: i32, h: i32 },
     /// Every finger on the phone's screen, x and y in 0–1 of the picture.
     ScreenFrame { fingers: Vec<(i64, f64, f64)> },
+    /// Synthesized right-click at the current cursor position during a screen session.
+    ScreenRightClick,
+    /// Whether a touch may turn out to be a drag worth following on `output` (drag.rs), and
+    /// whether the shell's Drag Assist is open.
+    ScreenDragWatch { output: String, eager: bool },
+    /// The shell heard a drag where the pointer went to ask.
+    ScreenDragFollow,
     /// Typed on the phone's keyboard over its screen: text as is, or one named key.
     ScreenText { text: String },
     ScreenKey { key: String, mods: Vec<String> },
@@ -79,6 +87,10 @@ struct InputState {
     kbd: Option<typing::Worker>,
     // Apart from the touchpad: one phone can be a screen while another is a touchpad.
     screen: Option<Pad>,
+    // Lightweight pointer device used for synthesized right-clicks in mirror/extend touch mode.
+    screen_mouse: Option<VirtualDevice>,
+    drag: drag::Follow,
+    drag_ptr: Option<drag::Pointer>,
     // Its own keyboard, made on the first key: most screens never type.
     screen_kbd: Option<typing::Worker>,
     pacer: Pacer,
@@ -90,6 +102,9 @@ fn run(rx: mpsc::Receiver<Cmd>) {
         pad: None,
         kbd: None,
         screen: None,
+        screen_mouse: None,
+        drag: drag::Follow::default(),
+        drag_ptr: None,
         screen_kbd: None,
         pacer: Pacer::new(),
     };
@@ -126,15 +141,68 @@ fn run(rx: mpsc::Receiver<Cmd>) {
     }
 }
 
+fn make_screen_mouse() -> std::io::Result<VirtualDevice> {
+    let mut keys = AttributeSet::<KeyCode>::new();
+    keys.insert(KeyCode::BTN_LEFT);
+    keys.insert(KeyCode::BTN_RIGHT);
+    keys.insert(KeyCode::BTN_MIDDLE);
+    let mut rel = AttributeSet::<RelativeAxisCode>::new();
+    rel.insert(RelativeAxisCode::REL_X);
+    rel.insert(RelativeAxisCode::REL_Y);
+    VirtualDevice::builder()?
+        .name("ii tools screen pointer")
+        .with_keys(&keys)?
+        .with_relative_axes(&rel)?
+        .build()
+}
+
 fn handle_cmd(cmd: Cmd, st: &mut InputState) {
     match cmd {
         Cmd::ScreenStart { w, h } => {
             st.screen_kbd = None;
             st.screen = Pad::screen(w, h).ok();
+            st.screen_mouse = make_screen_mouse().ok();
         }
         Cmd::ScreenFrame { fingers } => {
             if let Some(p) = st.screen.as_mut() {
                 let _ = p.frame(&fingers);
+            }
+            if let Some(ptr) = st.drag_ptr.as_ref() {
+                match st.drag.frame(&fingers, Instant::now(), || drag::focused_window(&ptr.output)) {
+                    drag::Act::To(x, y) => ptr.to(x, y),
+                    drag::Act::Done => crate::emit(serde_json::json!({"ev": "screenDragEnd"})),
+                    drag::Act::None => {}
+                }
+            }
+        }
+        Cmd::ScreenDragWatch { output, eager } => {
+            if st.drag_ptr.as_ref().map_or("", |p| p.output.as_str()) != output {
+                st.drag_ptr = None;
+                if !output.is_empty() {
+                    st.drag_ptr = drag::Pointer::new(&output)
+                        .map_err(|e| eprintln!("ii_link: no pointer for touch drags: {e}"))
+                        .ok();
+                }
+            }
+            let act = st.drag.set(st.drag_ptr.is_some(), eager, Instant::now());
+            if let (drag::Act::To(x, y), Some(ptr)) = (act, st.drag_ptr.as_ref()) {
+                ptr.to(x, y);
+            }
+        }
+        Cmd::ScreenDragFollow => {
+            if let (drag::Act::To(x, y), Some(ptr)) = (st.drag.confirm(), st.drag_ptr.as_ref()) {
+                ptr.to(x, y);
+                crate::emit(serde_json::json!({"ev": "screenDragStart"}));
+            }
+        }
+        Cmd::ScreenRightClick => {
+            if st.screen_mouse.is_none() {
+                st.screen_mouse = make_screen_mouse().ok();
+            }
+            if let Some(m) = st.screen_mouse.as_mut() {
+                let _ = m.emit(&[InputEvent::new(EventType::KEY.0, KeyCode::BTN_RIGHT.0, 1)]);
+                std::thread::sleep(Duration::from_millis(16));
+                let _ = m.emit(&[InputEvent::new(EventType::KEY.0, KeyCode::BTN_RIGHT.0, 0)]);
             }
         }
         Cmd::ScreenText { text } if st.screen.is_some() => {
@@ -155,6 +223,9 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
         }
         Cmd::ScreenStop => {
             st.screen = None;
+            st.screen_mouse = None;
+            st.drag = drag::Follow::default();
+            st.drag_ptr = None;
             st.screen_kbd = None;
         }
         Cmd::Start { dev, w, h, reply } => {

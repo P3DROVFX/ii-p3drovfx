@@ -763,6 +763,11 @@ Item {
         baseScale: wallpaperImageRoot.baseWallpaperScale
         lockAnimationActive: wallpaperImageRoot.lockAnimationActive
         wallpaperIsVideo: wallpaperImageRoot.wallpaperIsVideo || Config.options.background.useWallpaperEngine
+        sourceDynamic: overviewBackingImage.transitioning || wallpaperImageRoot.wallpaperSettling
+        sourceRevision: String(overviewBackingImage.imageSource)
+            + "|" + overviewBackingImage.status
+            + "|" + (wallpaperImageRoot.wallpaperSafetyTriggered ? "1" : "0")
+            + "|" + (Appearance.m3colors.darkmode ? "1" : "0")
     }
     LockDesaturate {
         lockLook: wallpaperImageRoot.lockLook
@@ -1367,6 +1372,31 @@ Item {
                     baseScale: wallpaperImageRoot.baseWallpaperScale
                     lockAnimationActive: wallpaperImageRoot.lockAnimationActive
                     wallpaperIsVideo: wallpaperImageRoot.wallpaperIsVideo || Config.options.background.useWallpaperEngine
+                    sourceDynamic: wallpaper.transitioning
+                        || wallpaperImageRoot.wallpaperSettling
+                        || shellVideoLoader.active
+                        || lockscreenVideo.active
+                        || lockscreenWallpaper.transitioning
+                        || (lockscreenWallpaper.isActive && lockscreenWallpaper.opacity > 0.001 && lockscreenWallpaper.opacity < 0.999)
+                        || wallpaperImageRoot.overviewController.useColorAdjustments
+                    sourceRevision: String(wallpaperImageRoot.committedWallpaperSource)
+                        + "|" + String(wallpaperImageRoot.committedFramingKey)
+                        + "|" + (wallpaperImageRoot.framed
+                            ? (framedContent.x + "," + framedContent.y + "," + framedContent.width + "," + framedContent.height
+                                + "," + framedContent.rotation + "," + framedScaleTransform.xScale + "," + framedScaleTransform.yScale
+                                + "," + wallpaperImageRoot.framingCentering)
+                            : "0")
+                        + "|" + String(wallpaperImageRoot.centeredBackdrop)
+                        + "|" + (wallpaperImageRoot.overviewController.useColorAdjustments
+                            ? ("1:" + wallpaperImageRoot.overviewController.saturation + ":" + wallpaperImageRoot.overviewController.brightness)
+                            : "0")
+                        + "|" + (Appearance.m3colors.darkmode ? "1" : "0")
+                        + "|" + (wallpaperImageRoot.wallpaperSafetyTriggered ? "1" : "0")
+                        + "|" + wallpaper.status
+                        + "|" + (lockscreenWallpaper.isActive
+                            ? (String(lockscreenWallpaper.imageSource) + "|" + lockscreenWallpaper.status
+                                + "|" + (lockscreenWallpaper.opacity >= 0.999 ? "1" : "0"))
+                            : "")
                 }
 
                 LockDesaturate {

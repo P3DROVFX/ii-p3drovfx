@@ -24,6 +24,9 @@ import "TabletWindowGeometry.js" as WindowGeometry
  * the strip follows the window one client-list refresh behind, so a fast drag shows it
  * catching up. Dragging *by* the strip does not have that problem, because there the strip's
  * own position is what leads and the window follows.
+ *
+ * The other families load it too while a phone mirrors a screen by touch: there it belongs to
+ * that screen alone, and is measured in the phone's fingertips.
  */
 Scope {
     id: root
@@ -35,8 +38,15 @@ Scope {
             id: screenScope
             required property ShellScreen modelData
 
+            readonly property bool mirrored: PhoneScreenService.mirrorTouchActive
+                && String(screenScope.modelData?.name ?? "") === PhoneScreenService.output
+            /// The phone shows the whole screen: a ninth of its height is a fingertip.
+            readonly property real finger: screenScope.mirrored
+                ? Math.min(screenScope.modelData.height / 9, screenScope.modelData.width / 14) : 0
+
             Loader {
                 active: Config.ready && (Config.options?.tablet?.windows?.touchControls ?? true)
+                    && (PanelFamily.isTablet || screenScope.mirrored)
                 sourceComponent: PanelWindow {
                     id: controlsWindow
                     screen: screenScope.modelData
@@ -63,7 +73,9 @@ Scope {
                      * which window the controls are for.
                      */
                     readonly property var target: {
-                        const client = TabletWindowActions.focusedClient();
+                        // The mirrored screen's own front window, wherever the PC's focus is.
+                        const client = screenScope.mirrored ? PhoneScreenService.focusedMirrorWindow()
+                            : TabletWindowActions.focusedClient();
                         if (!client || !client.floating || client.fullscreen)
                             return null;
                         const clientMonitor = TabletWindowActions.monitorForClient(client);
@@ -81,6 +93,7 @@ Scope {
                         || GlobalStates.dashboardPanelOpen
                         || GlobalStates.sessionOpen
                         || GlobalStates.screenLocked
+                        || (screenScope.mirrored && PhoneScreenService.dragAssistOpen)
 
                     readonly property bool shown: controlsWindow.target !== null && !controlsWindow.shellSurfaceOpen
 
@@ -95,8 +108,10 @@ Scope {
                     readonly property real windowHeight: Number(controlsWindow.target?.size?.[1] ?? 0)
 
                     readonly property real stripHeight: Math.max(Appearance.sizes.minimumTouchTarget,
-                                                                 controlsWindow.settings?.touchControlsHeight ?? 40)
-                    readonly property real handleSize: Math.max(Appearance.sizes.minimumTouchTarget, 44)
+                                                                 controlsWindow.settings?.touchControlsHeight ?? 40,
+                                                                 Math.round(screenScope.finger * 0.6))
+                    readonly property real handleSize: Math.max(Appearance.sizes.minimumTouchTarget, 44,
+                                                                Math.round(screenScope.finger * 0.8))
                     readonly property real gap: 6
 
                     /// Above the window when there is room, otherwise tucked against its top
@@ -314,7 +329,8 @@ Scope {
                         y: controlsWindow.stripAbove
                             ? controlsWindow.effectiveY - controlsWindow.stripHeight - controlsWindow.gap
                             : controlsWindow.effectiveY + controlsWindow.gap
-                        width: Math.max(controlsWindow.stripHeight * 3, controlsWindow.effectiveWidth)
+                        // The four buttons and something to hold it by.
+                        width: Math.max(controlsWindow.stripHeight * 5.5, controlsWindow.effectiveWidth)
                         height: controlsWindow.stripHeight
                         radius: Appearance.rounding.full
 
@@ -404,7 +420,7 @@ Scope {
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             text: String(controlsWindow.target?.title ?? controlsWindow.target?.class ?? "")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.max(Appearance.font.pixelSize.smaller, Math.round(screenScope.finger * 0.19))
                             color: Appearance.colors.colOnLayer1
                             elide: Text.ElideRight
                         }
@@ -447,8 +463,11 @@ Scope {
                     // ── The corner handle ───────────────────────────────────
                     Rectangle {
                         id: resizeHandle
-                        x: controlsWindow.effectiveX + controlsWindow.effectiveWidth - controlsWindow.handleSize * 0.6
-                        y: controlsWindow.effectiveY + controlsWindow.effectiveHeight - controlsWindow.handleSize * 0.6
+                        // Never off the screen: a window that reaches past it still has a corner.
+                        x: Math.min(controlsWindow.width - controlsWindow.handleSize - 4,
+                                    controlsWindow.effectiveX + controlsWindow.effectiveWidth - controlsWindow.handleSize * 0.6)
+                        y: Math.min(controlsWindow.height - controlsWindow.handleSize - 4,
+                                    controlsWindow.effectiveY + controlsWindow.effectiveHeight - controlsWindow.handleSize * 0.6)
                         width: controlsWindow.handleSize
                         height: controlsWindow.handleSize
                         radius: Appearance.rounding.full

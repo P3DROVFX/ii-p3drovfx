@@ -660,6 +660,9 @@ Singleton {
         // quickshell.* rule above would blur the screen behind it (with xray: down
         // to the bare wallpaper) instead of just darkening it.
         script += "hl.layer_rule({ name = 'ii:appearance:idle-dim', match = { namespace = '^quickshell:idleDim$' }, blur = false }) ";
+        // The mirror's Neural cards fade out on their own; the blur behind them stops at
+        // ignore_alpha and ended that fade in a hard patch.
+        script += "hl.layer_rule({ name = 'ii:appearance:mirror-assist', match = { namespace = '^quickshell:mirror(WindowPill|DragAssist)$' }, blur = false }) ";
         // See backgroundWidgetsRules. Re-declared on every change; rules.lua keeps them off
         // until the shell has pushed these.
         script += root.backgroundWidgetsRules;

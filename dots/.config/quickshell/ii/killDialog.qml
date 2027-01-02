@@ -52,6 +52,8 @@ ApplicationWindow {
         id: conflictGroup
         required property list<string> programs
         required property string description
+        property list<string> checkCommand: ["pidof", ...programs]
+        property list<string> killCommand: ["killall", ...programs]
         visible: false
         onVisibleChanged: {
             conflictCount += visible ? 1 : -1
@@ -61,7 +63,7 @@ ApplicationWindow {
 
         Process {
             running: true
-            command: ["pidof", ...conflictGroup.programs]
+            command: conflictGroup.checkCommand
             onExited: (exitCode, exitStatus) => {
                 if (exitCode === 0) {
                     conflictGroup.visible = true
@@ -90,7 +92,7 @@ ApplicationWindow {
                     text: Translation.tr("Always")
                 }
                 onClicked: {
-                    Quickshell.execDetached(["killall", ...conflictGroup.programs])
+                    Quickshell.execDetached(conflictGroup.killCommand)
                     conflictGroup.alwaysSelected()
                     Config.saveOptionsNow()
                     conflictGroup.visible = false
@@ -102,7 +104,7 @@ ApplicationWindow {
                     text: Translation.tr("Yes")
                 }
                 onClicked: {
-                    Quickshell.execDetached(["killall", ...conflictGroup.programs])
+                    Quickshell.execDetached(conflictGroup.killCommand)
                     conflictGroup.visible = false
                 }
             }
@@ -180,6 +182,11 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.fillHeight: false
                     programs: ["kded6"]
+                    // As in ConflictKiller: only while it holds the tray, and it crashes when asked to leave.
+                    checkCommand: ["bash", "-c", 'kded=$(pidof kded6) || exit 1
+                        tray=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.kde.StatusNotifierWatcher) || exit 0
+                        [[ " $kded " == *" ${tray#u } "* ]]']
+                    killCommand: ["killall", "-KILL", "kded6"]
                     description: Translation.tr("Conflicts with the shell's system tray implementation")
                     onAlwaysSelected: Config.options.conflictKiller.autoKillTrays = true
                 }
