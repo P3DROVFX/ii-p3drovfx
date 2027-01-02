@@ -48,6 +48,9 @@ LAYOUT_PATHS = {
 # handed a `bar.`/`dock.` prefix.
 PREFERENCE_PATHS = {
     "lock.layout",
+    # The clock of the numeral layouts.
+    "lock.clockFace",
+    "lock.clockDepth",
     # The shell's corners, and the fake screen frame drawn around the bar.
     "appearance.fakeScreenRounding",
     "appearance.wrappedFrameThickness",

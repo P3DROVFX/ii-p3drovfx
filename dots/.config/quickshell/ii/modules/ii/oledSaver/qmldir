@@ -9,3 +9,4 @@ AodShapeAnalogClock 1.0 AodShapeAnalogClock.qml
 AodInfoClock 1.0 AodInfoClock.qml
 AodAlmanacClock 1.0 AodAlmanacClock.qml
 AodPetalClock 1.0 AodPetalClock.qml
+AodLockClock 1.0 AodLockClock.qml

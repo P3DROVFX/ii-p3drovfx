@@ -21,7 +21,9 @@ ColumnLayout {
     // to the card. Filtering, zoom, critical exceptions and overflow are shared.
     property real embeddedWidth: 0
     readonly property bool embedded: embeddedWidth > 0
-    readonly property bool onTop: embedded || conf.position.startsWith("top")
+    // False where a lock style draws `displayItems` itself (LockInbox.qml).
+    property bool drawn: true
+    readonly property bool onTop: embedded || !drawn || conf.position.startsWith("top")
     readonly property bool onLeft: embedded || conf.position.endsWith("left")
     readonly property real zoom: conf.zoomPercent / 100
 
@@ -74,11 +76,13 @@ ColumnLayout {
                 group = {
                     appName: notif.appName,
                     appIcon: notif.appIcon,
+                    time: 0,
                     count: 0
                 };
                 groups.push(group);
             }
             group.count += 1;
+            group.time = Math.max(group.time, notif.time);
         });
         return groups.slice(0, Math.max(0, conf.maxShown - fullyShown.length));
     }
@@ -117,7 +121,7 @@ ColumnLayout {
     visible: filtered.length > 0
 
     Repeater {
-        model: root.displayItems
+        model: root.drawn ? root.displayItems : []
         delegate: Loader {
             id: itemLoader
             required property var modelData

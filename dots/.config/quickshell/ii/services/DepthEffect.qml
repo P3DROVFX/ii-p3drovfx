@@ -232,6 +232,45 @@ Singleton {
         root.wanted = next;
         root.schedule();
     }
+    // ── Where the subject is ────────────────────────────────────────────────
+    // A coarse map of a cutout's alpha (lock_subject.js), for a layout that has to stand beside
+    // the subject instead of over it. Measured once per cutout, and only while one asks.
+    readonly property bool profilesWanted: Config.options.lock.layout === "clock" && Config.options.lock.clockDepth
+    property var profiles: ({}) // png → { columns, rows, alpha }
+    function profileFor(cutout) {
+        return root.profiles[cutout?.png ?? ""] ?? null;
+    }
+    onProfilesWantedChanged: root.measureNext()
+    onCutoutsChanged: root.measureNext()
+    function measureNext() {
+        if (!root.profilesWanted || profileProc.running)
+            return;
+        const next = Object.values(root.cutouts).find(c => c && !c.empty && c.png && root.profiles[c.png] === undefined);
+        if (!next)
+            return;
+        profileProc.png = next.png;
+        profileProc.command = ["magick", next.png, "-alpha", "extract", "-resize", "64x36!", "-depth", "8", "-compress", "none", "pgm:-"];
+        profileProc.running = true;
+    }
+    Process {
+        id: profileProc
+        property string png: ""
+        stdout: StdioCollector {
+            id: profileText
+        }
+        onExited: exitCode => {
+            // "P2", the size, the white level, then the values by rows.
+            const values = profileText.text.trim().split(/\s+/).slice(1).map(Number);
+            const [columns, rows, white] = values;
+            const known = exitCode === 0 && white > 0 && values.length >= 3 + columns * rows;
+            const next = Object.assign({}, root.profiles);
+            next[profileProc.png] = known
+                ? { "columns": columns, "rows": rows, "alpha": values.slice(3).map(v => v / white) } : null;
+            root.profiles = next;
+            root.measureNext();
+        }
+    }
+
     function dropCutoutsOf(model) {
         const next = {};
         for (const key in root.cutouts)

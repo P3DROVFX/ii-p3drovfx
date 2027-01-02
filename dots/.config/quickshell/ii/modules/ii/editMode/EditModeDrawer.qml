@@ -9,6 +9,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.ii.background.widgets
 import qs.modules.ii.background.shortcuts
+import "../../common/functions/lock_faces.js" as LockFaces
 
 /**
  * Edit Mode's panel: the surface that slides in from the right of the card.
@@ -599,8 +600,8 @@ Item {
     // The lock's widget layout: the Lockscreen tab and the AOD tab both edit it.
     readonly property bool lockTab: GlobalStates.editLockLayout
     readonly property bool aodTab: GlobalStates.editAodPreview
-    readonly property bool fixedLock: GlobalStates.editLockPreview && Config.neuralLockLayout
-    readonly property bool widgetAod: root.aodTab && Config.neuralLockLayout && !GlobalStates.aodUsesClockFace
+    readonly property bool fixedLock: GlobalStates.editLockPreview && Config.hostedLockLayout
+    readonly property bool widgetAod: root.aodTab && Config.hostedLockLayout && !GlobalStates.aodUsesClockFace
     function sectionFitsTab(section) {
         // Only what the toolbar offers on each tab. A widget's own page
         // (a right-click on one in the AOD preview) is still a widgets page.
@@ -634,6 +635,9 @@ Item {
         { "key": "showLockedText", "group": "lock", "symbol": "lock", "title": Translation.tr("\"Locked\" text") },
         { "key": "showIndicator", "group": "fingerprint", "symbol": "fingerprint", "title": Translation.tr("Fingerprint indicator") }
     ]
+    // The numeral layouts have no place for a score, and their padlock already says "locked".
+    readonly property var shownLockSwitches: Config.numeralLockLayout
+        ? root.lockSwitches.filter(entry => entry.key !== "sports" && entry.key !== "showLockedText") : root.lockSwitches
     function lockSwitchTarget(entry) {
         return entry.group === "fingerprint" ? Config.options.lock.security.fingerprint : Config.options.lock;
     }
@@ -866,10 +870,12 @@ Item {
                         ? Translation.tr("Drag a widget onto the lock screen to place it, or click to add one. Drag one back here to remove it.")
                         : Translation.tr("Drag a widget onto the desktop to place it, or click to add one. Drag one back here to remove it."))
                     : root.section === "lock"
-                        ? (root.fixedLock ? Translation.tr("Choose what appears in the centered card. Your classic layout stays saved.")
+                        ? (root.fixedLock ? (Config.numeralLockLayout ? Translation.tr("Choose the clock and what appears beside it. Your classic layout stays saved.")
+                                : Translation.tr("Choose what appears in the centered card. Your classic layout stays saved."))
                             : Translation.tr("What the lock screen shows besides your widgets."))
                     : root.section === "aod"
-                        ? (Config.neuralLockLayout ? Translation.tr("Choose a clock face or arrange widgets on the Always On Display.")
+                        ? (Config.numeralLockLayout ? Translation.tr("Choose what the screen shows when it goes dark.")
+                            : Config.hostedLockLayout ? Translation.tr("Choose a clock face or arrange widgets on the Always On Display.")
                             : Translation.tr("What the screen shows when it goes dark. With Widgets, drag them on the card: the AOD keeps the lock screen's layout."))
                     : root.section === "style"
                         ? Translation.tr("Presets, light or dark, and the colours everything is drawn in. Changes apply at once; undo takes them back.")
@@ -1921,16 +1927,74 @@ Item {
                 EditOptionChips {
                     label: Translation.tr("Lock screen layout")
                     compact: false
-                    currentValue: Config.neuralLockLayout ? "neural" : "classic"
+                    currentValue: Config.options.lock.layout
                     onSelected: value => Config.options.lock.layout = value
                     options: [
                         { displayName: Translation.tr("Classic"), icon: "view_agenda", value: "classic" },
-                        { displayName: Translation.tr("Neural Expressive"), icon: "grid_view", value: "neural" }
+                        { displayName: Translation.tr("Neural Expressive"), icon: "grid_view", value: "neural" },
+                        { displayName: Translation.tr("Clock"), icon: "schedule", value: "clock" },
+                        { displayName: Translation.tr("Cutout"), icon: "interests", value: "cutout" }
                     ]
                 }
 
+                // The clock of the numeral layouts: its font, and the subject in front of it.
+                RowLayout {
+                    visible: Config.numeralLockLayout
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
+                    Layout.topMargin: 8
+                    spacing: 12
+
+                    StyledText {
+                        text: Translation.tr("Clock font")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.weight: Font.DemiBold
+                        color: Appearance.colors.colOnSurfaceVariant
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: facePicker.item?.shownName ?? ""
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.weight: Font.Bold
+                        color: Appearance.colors.colPrimary
+                        elide: Text.ElideRight
+                    }
+                }
+                Loader {
+                    id: facePicker
+                    Layout.fillWidth: true
+                    Layout.topMargin: 5
+                    Layout.bottomMargin: 8
+                    active: Config.numeralLockLayout
+                    visible: active
+                    sourceComponent: LockFacePicker {
+                        sampleSize: 62
+                        textSize: Appearance.font.pixelSize.smaller
+                        colDisc: Appearance.colors.colSurfaceContainerHigh
+                        colDiscHover: Appearance.colors.colSurfaceContainerHighest
+                    }
+                }
+                EditPanelRow {
+                    readonly property bool inFront: LockFaces.isLine(Config.options.lock.clockFace)
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 8
+                    visible: Config.options.lock.layout === "clock"
+                    rowEnabled: !inFront && DepthEffect.active
+                    symbol: "layers"
+                    title: Translation.tr("Depth")
+                    subtitle: inFront ? Translation.tr("Stretched always stays in front")
+                        : !DepthEffect.active ? Translation.tr("Turn on the depth effect in Background first")
+                        : switchChecked ? Translation.tr("The subject passes in front of the numbers")
+                        : Translation.tr("The numbers stay in front of the picture")
+                    subtitleWrap: true
+                    trailingKind: "switch"
+                    switchChecked: Config.options.lock.clockDepth && !inFront
+                    onActivated: Config.options.lock.clockDepth = !Config.options.lock.clockDepth
+                }
+
                 Repeater {
-                    model: root.lockSwitches
+                    model: root.shownLockSwitches
 
                     delegate: EditPanelRow {
                         required property var modelData
@@ -1939,7 +2003,7 @@ Item {
                         staggerIndex: index
                         Layout.fillWidth: true
                         first: index === 0
-                        last: index === root.lockSwitches.length - 1
+                        last: index === root.shownLockSwitches.length - 1
                         symbol: modelData.symbol
                         title: modelData.title
                         trailingKind: "switch"
@@ -1949,12 +2013,12 @@ Item {
                 }
 
                 EditPanelSectionLabel {
-                    visible: !Config.neuralLockLayout && root.hiddenLockIslands.length > 0
+                    visible: !Config.hostedLockLayout && root.hiddenLockIslands.length > 0
                     text: Translation.tr("Hidden from the toolbars")
                 }
 
                 Repeater {
-                    model: Config.neuralLockLayout ? [] : root.hiddenLockIslands
+                    model: Config.hostedLockLayout ? [] : root.hiddenLockIslands
 
                     delegate: EditPanelRow {
                         required property string modelData
@@ -1975,7 +2039,7 @@ Item {
                     Layout.topMargin: 10
                     first: true
                     last: false
-                    visible: !Config.neuralLockLayout
+                    visible: !Config.hostedLockLayout
                     rowEnabled: root.anyLockFork
                     symbol: "reset_wrench"
                     title: Translation.tr("Use desktop layout")
@@ -1990,7 +2054,7 @@ Item {
                     last: true
                     destructive: true
                     symbol: "view_agenda"
-                    visible: !Config.neuralLockLayout
+                    visible: !Config.hostedLockLayout
                     title: Translation.tr("Reset the islands")
                     subtitle: Translation.tr("Their order, and everything hidden from them")
                     trailingKind: "none"

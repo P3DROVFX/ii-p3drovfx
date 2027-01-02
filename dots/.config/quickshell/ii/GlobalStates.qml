@@ -642,7 +642,13 @@ Singleton {
         root.oledSaverMonitors = [];
     }
     // The AOD draws one of its own clocks (AodClockFace) instead of the lock's widgets.
-    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info", "almanac", "petal"].includes(Config.options?.oledSaver?.clockStyle ?? "widgets")
+    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info", "almanac", "petal", "lock"].includes(root.aodStyle)
+    // "widgets" is the lock itself in grey. The lock styles with no widgets on them have
+    // their own numerals for it, in the lock's face.
+    readonly property string aodStyle: {
+        const style = Config.options?.oledSaver?.clockStyle ?? "widgets";
+        return style === "widgets" && Config.numeralLockLayout ? "lock" : style;
+    }
     // Anti burn-in pixel shift for Always On Display (OLED saver).
     // Shifts widgets every minute to a nearby position to prevent OLED burn-in.
     property real aodBurnInShiftX: 0
@@ -968,6 +974,20 @@ Singleton {
     property bool capsLockActive: false
     property bool screenLockContainsCharacters: false
     property bool screenUnlockFailed: false
+    // True for a moment after a wrong password: how long a lock style wears its failure colours.
+    property bool lockFailureShown: false
+    onScreenUnlockFailedChanged: {
+        root.lockFailureShown = root.screenUnlockFailed;
+        if (root.screenUnlockFailed)
+            lockFailureTimer.restart();
+    }
+    Timer {
+        id: lockFailureTimer
+        interval: 1500
+        onTriggered: root.lockFailureShown = false
+    }
+    // The clock face under the pointer in a picker. Only previews draw it.
+    property string lockFaceTrial: ""
     // Active LockScreen's LockContext while mounted, so IiLinkService can verify
     // a remote unlock password through the lock screen's own PAM flow.
     property var activeLockContext: null

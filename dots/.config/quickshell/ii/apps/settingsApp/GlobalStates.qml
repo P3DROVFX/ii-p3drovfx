@@ -64,6 +64,8 @@ Singleton {
     readonly property bool editLockPreview: false
     readonly property bool aodUsesClockFace: false
     readonly property bool screenUnlockFailed: false
+    readonly property bool lockFailureShown: false
+    property string lockFaceTrial: ""
     readonly property bool capsLockActive: false
     property bool presetBarHidden: false
     property bool presetRecoloring: false

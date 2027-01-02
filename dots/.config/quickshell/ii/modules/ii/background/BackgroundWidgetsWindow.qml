@@ -349,7 +349,7 @@ PanelWindow {
 
     readonly property bool lockPreviewHere: bgWidgetsWindow.isEditMonitor
         && (GlobalStates.editMode || GlobalStates.editTabProgress > 0.001)
-        && (isTargetMonitor || (Config.neuralLockLayout && (GlobalStates.editLockPreview || GlobalStates.editTabProgress > 0.001)))
+        && (isTargetMonitor || (Config.hostedLockLayout && (GlobalStates.editLockPreview || GlobalStates.editTabProgress > 0.001)))
     readonly property bool showSurface: (isTargetMonitor || wallpaperFramingHere || lockPreviewHere)
         && widgetsNeedSurface && (GlobalStates.screenLocked || !deferredFullscreen || !Config.options.background.hideWhenFullscreen)
     visible: showSurface
@@ -601,13 +601,13 @@ PanelWindow {
         bgWidgetsWindow.isEditMonitor ? GlobalStates.editAodProgress : 0)
     // The fixed card replaces free widgets only on the lock, never on a widget AOD.
     // The editor previews just its own monitor. Reuse both transition clocks.
-    readonly property bool fixedLockPreview: Config.neuralLockLayout && bgWidgetsWindow.isEditMonitor && GlobalStates.editLockPreview
-    readonly property real fixedLockProgress: !Config.neuralLockLayout ? 0
+    readonly property bool fixedLockPreview: Config.hostedLockLayout && bgWidgetsWindow.isEditMonitor && GlobalStates.editLockPreview
+    readonly property real fixedLockProgress: !Config.hostedLockLayout ? 0
         : Math.max(GlobalStates.lockEdgeProgress * (GlobalStates.aodUsesClockFace ? 1 : 1 - bgWidgetsWindow.lockAodProgress),
             bgWidgetsWindow.isEditMonitor ? GlobalStates.editTabProgress : 0)
     // A lock-only widget fades in while that card fades the canvas out, and showed half-way
     // through. With the fixed card its one place left is the widget AOD.
-    readonly property bool lockOnlyWidgetsHidden: Config.neuralLockLayout
+    readonly property bool lockOnlyWidgetsHidden: Config.hostedLockLayout
         && (GlobalStates.aodUsesClockFace || bgWidgetsWindow.aodProgress <= 0)
     // Same gate as WindowBlur: the widgets live in their own layer surface, so the wallpaper's
     // capture never reaches them and they are blurred here instead. The edit card stays sharp.
@@ -771,6 +771,7 @@ PanelWindow {
             sourceComponent: LockSurface {
                 interactive: false
                 context: LockPreviewContext {}
+                cardRadius: widgetCanvas.gridCardRadius
             }
         }
 
@@ -889,7 +890,7 @@ PanelWindow {
 
         WidgetCanvas {
             id: widgetCanvas
-            readonly property var lockHoverPoint: !Config.neuralLockLayout && GlobalStates.screenLocked && bgWidgetsWindow.editScreenName !== ""
+            readonly property var lockHoverPoint: !Config.hostedLockLayout && GlobalStates.screenLocked && bgWidgetsWindow.editScreenName !== ""
                 && GlobalStates.lockHoverScreen === bgWidgetsWindow.editScreenName ? GlobalStates.lockHoverPosition : null
             PointerBoundsEscape {}
             parent: desktopStack
