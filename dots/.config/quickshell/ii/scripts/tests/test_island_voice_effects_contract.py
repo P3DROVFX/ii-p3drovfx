@@ -28,6 +28,13 @@ class Cards(unittest.TestCase):
             self.assertIn(f'expanded: "{card}"', block)
             self.assertIn("expanded: { width: 400", block)
 
+    def test_a_full_call_fits_in_the_island(self):
+        # Opened from the join notice, the island caps the card at the registry's height:
+        # margins, header (two lines), two rows of faces, gaps and buttons.
+        block = read(ISLAND + "core/IslandRegistry.qml").split('id: "discordVoice"')[1].split("\n        },")[0]
+        cap = int(re.search(r"expanded: \{ width: 400, height: (\d+)", block).group(1))
+        self.assertGreaterEqual(cap, 2 * 22 + 64 + 2 * 16 + 2 * (58 + 26) + 8 + 52)
+
     def test_no_colour_is_fixed(self):
         for face in [*CARDS.values(), "widgets/FloatingNotchDiscordVoice.qml", "widgets/FloatingNotchDictation.qml",
                      "bubble/glances/DiscordGlance.qml"]:

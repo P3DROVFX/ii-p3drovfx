@@ -624,7 +624,7 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 400, height: 264 },   // the bubble's card: who is in the call, Mute, Deafen
+            expanded: { width: 400, height: 400 },   // the cap: the card measures itself, two rows of faces at most
             content: {
                 expanded: "activities/discord/DiscordVoiceExpanded.qml"
             }
