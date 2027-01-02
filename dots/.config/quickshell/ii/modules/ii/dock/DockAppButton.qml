@@ -244,6 +244,16 @@ DockButton {
 
     // Spring-loaded dock hover: hovering a file/text drag over a running app focuses its
     // window (and switches to its workspace) after 500 ms without dropping the drag.
+    // Files stay with the dock's own DropArea, which opens them with the app or pins them;
+    // it says when they rest on this icon. Only text is taken here.
+    readonly property bool fileSpringTarget: root.delegateIndex >= 0 && root.appIsRunning && !GlobalStates.editMode
+        && (root.dockContent?.fileDropAppIndex ?? -1) === root.delegateIndex
+    onFileSpringTargetChanged: {
+        if (root.fileSpringTarget)
+            springLoadTimer.restart();
+        else
+            springLoadTimer.stop();
+    }
     Timer {
         id: springLoadTimer
         interval: 500
@@ -262,19 +272,21 @@ DockButton {
         height: root.buttonSize + 4
         radius: Appearance.rounding.normal + 2
         z: 12
-        color: "transparent"
-        border.width: springLoadDrop.containsDrag ? 2.5 : 0
-        border.color: Appearance.colors.colPrimary
-        visible: springLoadDrop.containsDrag
+        color: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.26)
+        visible: springLoadDrop.containsDrag || root.fileSpringTarget
     }
 
     DropArea {
         id: springLoadDrop
         anchors.fill: parent
         z: 11
-        keys: ["text/uri-list", "text/plain"]
+        keys: ["text/plain"]
         enabled: !GlobalStates.editMode && root.appIsRunning
         onEntered: drag => {
+            if (drag.hasUrls) {
+                drag.accepted = false;
+                return;
+            }
             drag.accept(Qt.CopyAction);
             springLoadTimer.restart();
         }

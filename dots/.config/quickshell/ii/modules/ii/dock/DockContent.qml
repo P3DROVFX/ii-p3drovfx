@@ -14,6 +14,7 @@ import Quickshell.Services.Mpris
 
 import "./widgets"
 import "DockReorder.js" as DockReorder
+import "DockFileDrop.js" as DockFileDrop
 import "DockOverflow.js" as DockOverflow
 import "DockMagnification.js" as DockMagnification
 import "utilities/DockUtilityCatalog.js" as DockUtilityCatalog
@@ -193,41 +194,56 @@ Item {
     }
 
     // ── A file held over the dock ────────────────────────────────────────────
-    // Between two items they part to show where it will be pinned; resting on
-    // an app offers to open it there instead, and on the trash, to throw it away.
+    // The app under it takes it (its window comes forward, or the file opens in it), the
+    // trash throws it away, and nothing moves. Resting on the seam between two items parts
+    // them to pin it there.
     property int fileDropIndex: -1
     property int fileDropAppIndex: -1
     property int _fileDropCandidate: -1
+    property int _fileDropSeam: -1
     Timer {
         id: fileDropDwell
-        interval: 260
+        interval: 120
         onTriggered: root.fileDropAppIndex = root._fileDropCandidate
+    }
+    Timer {
+        id: fileDropSeamDwell
+        interval: 650
+        onTriggered: {
+            fileDropDwell.stop();
+            root._fileDropCandidate = -1;
+            root.fileDropAppIndex = -1;
+            root.fileDropIndex = root._fileDropSeam;
+        }
     }
     property real endFileGap: root.fileDropIndex >= 0 && root.fileDropIndex === root.flattenedItems.length ? root.buttonSlotSize : 0
     Behavior on endFileGap {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
     }
     function updateFileDrop(x, y) {
-        const main = root.isVertical ? y : x;
-        let insert = root.flattenedItems.length;
-        let app = -1;
-        for (let i = 0; i < root.flattenedItems.length; i++) {
+        const items = root.flattenedItems.map((item, i) => {
             const wrapper = root.getItemWrapper(i);
             if (!wrapper || wrapper.isExiting)
-                continue;
+                return null;
             const at = wrapper.mapToItem(root, 0, 0);
-            const middle = (root.isVertical ? at.y : at.x) + wrapper.leadingIslandGap + wrapper.bodyMainExtent / 2;
-            const item = root.flattenedItems[i];
-            if (item.type === "app" && Math.abs(main - middle) < wrapper.bodyMainExtent * 0.28
-                    && TaskbarApps.getCachedDesktopEntry(item.appId)?.id)
-                app = i;
-            else if (root._isTrash(item) && Math.abs(main - middle) < wrapper.bodyMainExtent * 0.4)
-                app = i;
-            if (main < middle) {
-                insert = i;
-                break;
-            }
+            const start = (root.isVertical ? at.y : at.x) + wrapper.leadingIslandGap;
+            return {
+                start: start,
+                end: start + wrapper.bodyMainExtent,
+                opens: root._isTrash(item) || (item.type === "app" && Boolean(TaskbarApps.getCachedDesktopEntry(item.appId)?.id))
+            };
+        });
+        const hit = DockFileDrop.at(root.isVertical ? y : x, items, root.buttonSlotSize);
+        if (hit.seam !== root._fileDropSeam) {
+            root._fileDropSeam = hit.seam;
+            if (hit.seam >= 0 && hit.seam !== root.fileDropIndex)
+                fileDropSeamDwell.restart();
+            else
+                fileDropSeamDwell.stop();
         }
+        // An open gap stays where it is, or closing it would carry the icons out from under
+        // the pointer; its own edges still pin.
+        const app = hit.seam >= 0 && hit.seam === root.fileDropIndex ? -1 : hit.over;
         if (app !== root._fileDropCandidate) {
             root._fileDropCandidate = app;
             root.fileDropAppIndex = -1;
@@ -236,21 +252,21 @@ Item {
             else
                 fileDropDwell.stop();
         }
-        // Over an app the gap stays where it is, or closing it would carry the
-        // app out from under the pointer.
-        if (app < 0 || root.fileDropIndex < 0)
-            root.fileDropIndex = insert;
     }
     function clearFileDrop() {
         fileDropDwell.stop();
+        fileDropSeamDwell.stop();
         root._fileDropCandidate = -1;
+        root._fileDropSeam = -1;
         root.fileDropAppIndex = -1;
         root.fileDropIndex = -1;
     }
     function dropFiles(urls) {
-        const app = root.flattenedItems[root.fileDropAppIndex] ?? null;
-        const before = String(root.flattenedItems[root.fileDropIndex]?.orderKey ?? "");
-        const appIndex = root.fileDropAppIndex;
+        // Let go before the highlight: still on that icon.
+        const appIndex = root._fileDropCandidate;
+        const app = root.flattenedItems[appIndex] ?? null;
+        const slot = root._fileDropSeam;
+        const before = String(root.flattenedItems[slot]?.orderKey ?? "");
         root.clearFileDrop();
         if (app?.type === "app") {
             const entry = TaskbarApps.getCachedDesktopEntry(app.appId);
@@ -262,6 +278,9 @@ Item {
             TrashService.trash(urls);
             return;
         }
+        // On something that takes no files: nothing to do.
+        if (slot < 0)
+            return;
         const paths = [];
         for (const url of urls) {
             TaskbarApps.addPinnedFile(url);
