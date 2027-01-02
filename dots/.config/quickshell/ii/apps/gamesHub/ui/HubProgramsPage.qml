@@ -91,7 +91,7 @@ Item {
     HubLabel {
         visible: root.programs.length === 0
         anchors.centerIn: parent
-        text: HubText.fill("No program has “%1” in its name", HubState.query)
+        text: HubState.query === "" ? HubText.tr("No programs were found") : HubText.fill("No program has “%1” in its name", HubState.query)
         color: HubTheme.m3onSurfaceVariant
         font.pixelSize: Math.round(24 * HubTheme.u)
     }
