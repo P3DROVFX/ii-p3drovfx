@@ -1,6 +1,7 @@
 """The programs that games come from, to open them by themselves: launchers, emulators and the like."""
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -49,11 +50,13 @@ def label(key: str) -> str:
 def _icon(client: Client, found: apps.Program, entries: list[apps.Entry]) -> str:
     """The one it has in the menus, by who it is there: its Flatpak, its command or its own name."""
     names = {n.lower() for n in (*client.names, *client.flatpaks)}
+    own = [e for e in entries if e.stem.lower() in names]
+    # An entry of a game is also "steam", with the game after it, and has the game's icon.
     for entry in entries:
-        runs = os.path.basename(next((a for a in entry.argv if a != "env" and "=" not in a), ""))
-        if entry.stem.lower() in names or runs.lower() in names or found.argv[0] in entry.argv[:2] and not found.flatpak:
-            return entry.icon
-    return found.flatpak or client.names[0]
+        runs = [a for a in entry.argv if a != "env" and not re.match(r"^\w+=", a)]
+        if runs and not any(not a.startswith("-") for a in runs[1:]) and (os.path.basename(runs[0]).lower() in names or runs[0] == found.argv[0] and not found.flatpak):
+            own.append(entry)
+    return next((e.icon for e in own if e.icon), found.flatpak or client.names[0])
 
 
 def scan(games: list[dict]) -> list[dict]:

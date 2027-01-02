@@ -769,6 +769,8 @@ class LauncherCardTests(Home):
             self.program(name, f'#!/bin/sh\nPATH=/usr/bin:/bin\necho "{name} $*" >> "{ran}"\n')
         self.flatpak("net.lutris.Lutris")
         write(self.home / ".local/share/applications/Steam Client.desktop", "[Desktop Entry]\nName=Steam\nExec=env X=1 steam %U\nIcon=steam-hd\nCategories=Game;\n")
+        # Steam writes one of these for a game, and its icon is the game's.
+        write(self.home / ".local/share/applications/A Game.desktop", "[Desktop Entry]\nName=A Game\nExec=steam steam://rungameid/10\nIcon=steam_icon_10\nCategories=Game;\n")
         write(self.home / "ROMs/gba/Lebre.gba", "x")
         library.scan()
         rows = {r["id"]: r for r in json.loads(library.index_file().read_text())["launchers"]}
