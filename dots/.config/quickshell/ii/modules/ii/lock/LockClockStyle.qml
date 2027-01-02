@@ -44,6 +44,19 @@ LockStyle {
         Behavior on color { LockStyle.Tint {} }
     }
 
+    // The clock steps back for the password and for the list, and comes forward again.
+    // A refused password rests for an instant between its check and its failure: not a move.
+    property bool rested: true
+    onRestingChanged: Qt.callLater(root.drift)
+    function drift() {
+        if (root.rested === root.resting)
+            return;
+        root.rested = root.resting;
+        clockIn.stir(0.6);
+        fieldIn.stir(0.35);
+    }
+    onTypedChanged: if (root.typed > 0) fieldIn.tap(0.018)
+
     // ── Clock ───────────────────────────────────────────────────────────────
     readonly property var art: LockFaces.art(root.face, root.time, {})
     readonly property bool wantsDepth: Config.options.lock.clockDepth && !LockFaces.isLine(root.face)
@@ -117,6 +130,7 @@ LockStyle {
         exit: root.exit
         delay: 0.12
         fromX: -64 * root.s
+        lean: root.resting ? 0 : 0.06
         fromY: 0
         LockGlance {
             id: glance

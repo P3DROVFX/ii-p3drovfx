@@ -58,21 +58,62 @@ Item {
     readonly property real pose: root.spring(root.turn) * root.staying * root.place
     readonly property bool settled: root.clearness >= 1
 
+    // A move of its own, once in place: it softens on the way, like the islands.
+    property real haze: 0
+    function stir(amount) {
+        if (Appearance.reducedMotion || !root.blurs)
+            return;
+        stirring.peak = amount;
+        stirring.restart();
+    }
+    SequentialAnimation {
+        id: stirring
+        property real peak: 0.5
+        NumberAnimation { target: root; property: "haze"; to: stirring.peak; duration: 110 * Appearance.animMultiplier; easing.type: Easing.OutSine }
+        NumberAnimation { target: root; property: "haze"; to: 0; duration: 380 * Appearance.animMultiplier; easing.type: Easing.InOutSine }
+    }
+    // How far it stands back while something else has the attention.
+    property real lean: 0
+    Behavior on lean {
+        enabled: !Appearance.reducedMotion
+        NumberAnimation {
+            duration: Appearance.animation.elementMove.duration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+        }
+    }
+    // A touch: it swells a little and settles.
+    property real swell: 0
+    function tap(amount) {
+        if (Appearance.reducedMotion)
+            return;
+        root.swell = amount;
+        tapping.restart();
+    }
+    NumberAnimation {
+        id: tapping
+        target: root
+        property: "swell"
+        to: 0
+        duration: 260 * Appearance.animMultiplier
+        easing.type: Easing.OutCubic
+    }
+
     // ── What LockEdgeBlur reads ─────────────────────────────────────────────
-    readonly property real blur: 1 - root.clearness
+    readonly property real blur: Math.max(1 - root.clearness, root.haze)
     readonly property real fold: 1
     readonly property real visibleWidth: root.width + 400
 
     // It is there before it is sharp, or the blur would never be seen.
     opacity: Math.min(1, root.clearness * 1.7)
     visible: opacity > 0
-    scale: 1 - root.shrink * (1 - root.pose)
+    scale: 1 - root.shrink * (1 - root.pose) - root.lean + root.swell
     transform: Translate {
         x: root.fromX * (1 - root.pose)
         y: root.fromY * (1 - root.pose)
     }
 
-    layer.enabled: root.blurs && root.visible && !root.settled && GraphicsInfo.api !== GraphicsInfo.Software
+    layer.enabled: root.blurs && root.visible && root.blur > 0.001 && GraphicsInfo.api !== GraphicsInfo.Software
     layer.smooth: true
     layer.mipmap: true
     layer.sourceRect: Qt.rect(-24, -24, root.width + 48, root.height + 48)

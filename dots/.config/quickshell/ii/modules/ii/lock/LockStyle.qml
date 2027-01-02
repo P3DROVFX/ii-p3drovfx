@@ -1,4 +1,5 @@
-pragma ComponentBehavior: Bound
+// Not `ComponentBehavior: Bound`: the styles build Spatial, Effect and Tint from their own files,
+// which Qt refuses for a bound inline component, and a Behavior then jumps without a word.
 import QtQuick
 import qs
 import qs.services

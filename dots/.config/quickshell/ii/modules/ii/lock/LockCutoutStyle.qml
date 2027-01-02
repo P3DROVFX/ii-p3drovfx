@@ -70,11 +70,23 @@ LockStyle {
         corner: root.surface.cardRadius
     }
 
+    // The clock steps back for the password and for the list. A refused password rests for an
+    // instant between its check and its failure: not a move.
+    property bool rested: true
+    onRestingChanged: Qt.callLater(root.drift)
+    function drift() {
+        if (root.rested === root.resting)
+            return;
+        root.rested = root.resting;
+        clockIn.stir(0.6);
+    }
+
     // ── Clock ───────────────────────────────────────────────────────────────
     readonly property var art: LockFaces.art(root.face, root.time, {})
     readonly property var place: LockLayout.cutoutClock(root.width, root.height, root.metrics, root.shape, root.face, root.art, root.inboxOpen)
 
     LockReveal {
+        id: clockIn
         z: -1
         x: root.place.x
         y: root.place.y
@@ -84,6 +96,7 @@ LockStyle {
         exit: root.exit
         // It comes and leaves by its own side while the picture has the screen.
         fromX: -root.width * 0.16
+        lean: root.typing ? 0.08 : 0
         fromY: 0
         shrink: 0.12
 
@@ -336,10 +349,12 @@ LockStyle {
     property int refused: 0
     property int checked: 0
     onTypedChanged: {
-        if (root.typed > 0)
+        if (root.typed > 0) {
             root.checked = root.typed;
-        else if (!root.checking)
+            goIn.tap(0.06);
+        } else if (!root.checking) {
             root.checked = 0;
+        }
     }
     onFailedChanged: {
         if (!root.failed || Appearance.reducedMotion)
@@ -373,6 +388,7 @@ LockStyle {
     }
 
     LockReveal {
+        id: goIn
         z: 3
         x: root.shape.x - width / 2
         y: root.shape.y + root.shape.radius * (root.tall ? 1 : 0.985) - height / 2

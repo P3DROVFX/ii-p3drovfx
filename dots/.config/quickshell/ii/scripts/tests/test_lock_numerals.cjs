@@ -93,4 +93,16 @@ assert.equal(standing(() => false), null, 'nothing to stand behind');
 assert.equal(standing(() => true), null, 'a picture that is all subject would hide the clock');
 assert.equal(standing((x, y) => x >= 28 && x < 36 && y > 8)?.side ?? 'none', 'left', 'a tall subject in the middle: step aside');
 
+// ── A bound file's inline components cannot be built from another file ──────
+// Qt only says so in the log, and not even there inside a Behavior: the motion just jumps.
+const lockDir = path.resolve(root, '../..', 'ii/lock');
+const sources = Object.fromEntries(fs.readdirSync(lockDir).filter(f => f.endsWith('.qml'))
+    .map(f => [f.slice(0, -4), fs.readFileSync(path.join(lockDir, f), 'utf8')]));
+for (const [name, source] of Object.entries(sources)) {
+    for (const [, owner, type] of source.matchAll(/\b(Lock\w+)\.([A-Z]\w*)\s*\{/g)) {
+        if (owner !== name && sources[owner]?.includes(`component ${type}:`))
+            assert.doesNotMatch(sources[owner], /^pragma ComponentBehavior: Bound/m, `${name} builds ${owner}.${type}`);
+    }
+}
+
 console.log('lock numerals: ok');
