@@ -1,6 +1,6 @@
 # Games
 
-The library of games of the gaming mode (`gamesHub.qml`): finding them, opening them, and knowing when they end. It needs only Python, and works from a terminal without the shell.
+The library of games of the gaming mode (`apps/gamesHub`): finding them, opening them, and knowing when they end. It needs only Python, and works from a terminal without the shell.
 
 ```
 python3 games.py doctor          what was looked for, what was found and what went wrong
@@ -8,6 +8,7 @@ python3 games.py scan            reads every launcher and folder again
 python3 games.py list            the library
 python3 games.py explain ID      the command, folder and environment launch would use
 python3 games.py launch ID       opens the game and follows it
+python3 games.py install ID      opens the launcher that installs a game of the account
 python3 games.py --help          the rest
 ```
 
@@ -31,7 +32,7 @@ A game that two sources have is one game, and the one that can open it wins. A d
 
 Steam, Heroic, Lutris and the other launchers open their own games. One that is closed is opened together with the game, without its window where it allows that. Emulators and games added by hand are run directly, each emulator with its flags for full screen and for closing with the game.
 
-`ii_games/watch.py` follows the game in a process of its own, so that it goes on when the shell restarts. It sleeps until the kernel says something changed, and writes `sessions.json`, which `services/games/GameSession.qml` reads.
+`ii_games/watch.py` follows the game in a process of its own, so that it goes on when the shell restarts. It sleeps until the kernel says something changed, and writes `sessions.json`, which `apps/gamesHub/services/GameSession.qml` reads.
 
 ## Files
 

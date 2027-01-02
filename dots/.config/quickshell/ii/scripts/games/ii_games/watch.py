@@ -186,11 +186,13 @@ class Watcher:
     def finish(self, **more):
         if self.session["state"] != "running":
             return
-        self.say("ended", end=ms(), **more)
-        if self.session["end"] - self.session["start"] >= SHORT * 1000:
+        end = ms()
+        # Before it is told: whoever hears that it ended reads the history again.
+        if end - self.session["start"] >= SHORT * 1000:
             os.makedirs(os.path.dirname(self.spec["history"]), exist_ok=True)
             with open(self.spec["history"], "a", encoding="utf-8") as file:
-                file.write(json.dumps({"id": self.session["id"], "start": self.session["start"], "end": self.session["end"]}) + "\n")
+                file.write(json.dumps({"id": self.session["id"], "start": self.session["start"], "end": end}) + "\n")
+        self.say("ended", end=end, **more)
 
     def spawn(self, argv, cwd=None):
         """In a session of its own, so that stopping the game never stops this."""

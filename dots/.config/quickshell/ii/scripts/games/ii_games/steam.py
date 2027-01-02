@@ -285,3 +285,11 @@ def command(gameid: str, via: str, running: bool) -> list[str]:
             return []
         return ["xdg-open", f"steam://rungameid/{gameid}"]
     return program.command(([] if running else ["-silent"]) + [f"steam://rungameid/{gameid}"])
+
+
+def install_command(appid: str, via: str) -> list[str]:
+    """Steam asks where to install it, in its own window."""
+    program = program_for(via)
+    if program:
+        return program.command([f"steam://install/{appid}"])
+    return ["xdg-open", f"steam://install/{appid}"] if shutil.which("xdg-open") else []

@@ -196,6 +196,26 @@ def launch(gid: str) -> dict:
     return _first_news(process, key, ready.argv)
 
 
+def install(gid: str) -> dict:
+    """Opens the launcher where a game of the account is installed from. Only the launcher installs."""
+    game = library.find(gid)
+    if not game:
+        return {"ok": False, "code": "notFound", "error": f"{gid} is not in the library"}
+    how = game["launch"]
+    try:
+        if how["kind"] == "steam":
+            argv = _need(steam.install_command(how["appid"], how["via"]), "Steam")
+        elif how["kind"] == "heroic":
+            found = heroic.program(how["via"])
+            argv = _need(found.command([]) if found else [], "Heroic")
+        else:
+            raise CannotRun("unknown", f"{game['title']} is not installed by a launcher")
+    except CannotRun as exc:
+        return {"ok": False, "code": exc.code, "error": str(exc)}
+    subprocess.Popen(argv, env=apps.game_env(), cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return {"ok": True, "id": game["id"], "cmd": argv}
+
+
 def _first_news(process: subprocess.Popen, key: str, argv: list[str]) -> dict:
     """A program that cannot start says so right away. Waiting for that is waiting for one second and a half."""
     session, limit = None, time.monotonic() + 1.5

@@ -5,6 +5,7 @@
     list                    the library, as lists need it
     show ID                 all that is known of one game
     launch ID               opens a game and follows it until it ends
+    install ID              opens the launcher that installs a game of the account
     explain ID              what launch would run, without running it
     status                  the games that are open, and the last one that closed
     stop|kill|pause|resume [ID]
@@ -75,7 +76,7 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     for name in ("scan", "list", "status", "emulators", "doctor"):
         commands.add_parser(name)
-    for name in ("show", "launch", "explain", "remove"):
+    for name in ("show", "launch", "install", "explain", "remove"):
         commands.add_parser(name).add_argument("id")
     for name in ("stop", "kill", "pause", "resume"):
         commands.add_parser(name).add_argument("id", nargs="?", default="")
@@ -103,6 +104,8 @@ def main(argv: list[str]) -> int:
         out = {"ok": True, "game": found} if found else {"ok": False, "code": "notFound", "error": f"{args.id} is not in the library"}
     elif args.command == "launch":
         out = launch.launch(args.id)
+    elif args.command == "install":
+        out = launch.install(args.id)
     elif args.command == "explain":
         out = launch.explain(args.id)
     elif args.command == "status":

@@ -549,6 +549,24 @@ class LaunchTests(Home):
         self.assertEqual(launch.sessions(), [])
 
 
+class InstallTests(Home):
+    def asked(self, game):
+        with mock.patch.object(library, "find", lambda gid: game), mock.patch.object(launch.subprocess, "Popen") as popen:
+            return launch.install(game["id"]), [c.args[0] for c in popen.call_args_list]
+
+    def test_each_launcher_is_asked_in_its_own_way(self):
+        steam_bin, heroic_bin = self.program("steam"), self.program("heroic")
+        answer, ran = self.asked(model.game("steam:7", "Away", "steam", state="available", launch={"kind": "steam", "appid": "7", "gameid": "7", "via": "native"}))
+        self.assertEqual((answer["ok"], ran), (True, [[str(steam_bin), "steam://install/7"]]))
+        answer, ran = self.asked(model.game("heroic:gog:x", "Away", "heroic", state="available", launch={"kind": "heroic", "store": "gog", "app": "x", "via": "native"}))
+        self.assertEqual((answer["ok"], ran), (True, [[str(heroic_bin)]]))
+
+    def test_what_has_no_launcher_says_so(self):
+        for how, code in (({"kind": "heroic", "store": "gog", "app": "x", "via": "native"}, "noLauncher"), ({"kind": "emu"}, "unknown")):
+            answer, ran = self.asked(model.game("x", "Away", "heroic", state="available", launch=how))
+            self.assertEqual((answer["ok"], answer["code"], ran), (False, code, []))
+
+
 class FormatTests(unittest.TestCase):
     def test_text(self):
         self.assertEqual(vdf.parse_text('"A" { "Path" "C:\\\\Games \\"x\\"" // no\n B { c d } "a" "1" }'), {"a": {"path": 'C:\\Games "x"', "b": {"c": "d"}, "a": "1"}})
