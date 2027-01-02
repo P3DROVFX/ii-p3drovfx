@@ -462,6 +462,10 @@ class LaunchTests(Home):
         launch.launch(gid)
         session = self.wait("running")
         self.assertEqual(launch.tell("pause", gid)["processes"], 2)
+        # The signal is sent, and each process stops when it is its turn.
+        limit = time.monotonic() + 3
+        while not all(watch.stat(p)[2] == "T" for p in launch._processes(session)) and time.monotonic() < limit:
+            time.sleep(0.02)
         self.assertTrue(all(watch.stat(p)[2] == "T" for p in launch._processes(session)))
         self.assertTrue(launch.sessions()[-1]["paused"])
         self.assertTrue(launch.tell("resume")["ok"])
