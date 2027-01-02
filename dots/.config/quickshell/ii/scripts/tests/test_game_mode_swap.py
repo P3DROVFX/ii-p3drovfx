@@ -15,14 +15,21 @@ SWAP = ROOT / "scripts/gameMode/swap.sh"
 QS = """#!/bin/bash
 echo "$* ${MALLOC_CONF:-}" >> "$FAKE/calls"
 case "$1" in
-kill) for f in "$FAKE"/pid.*; do [ -f "$f" ] && [ "$(cat "${f/pid/args}")" = "$2 $3" ] && kill "$(cat "$f")" && rm "$f"; done; exit 0 ;;
+kill) [ -n "${DEAF:-}" ] && exit 0; for f in "$FAKE"/pid.*; do [ -f "$f" ] && [ "$(cat "${f/pid/args}")" = "$2 $3" ] && kill "$(cat "$f")" && rm "$f"; done; exit 0 ;;
 list) exit 1 ;;
 esac
 [ -n "${BROKEN:-}" ] && [ "$1" = -p ] && { echo "cannot load"; exit 255; }
 echo "$1 $2" > "$FAKE/args.$$"
 echo $$ > "$FAKE/pid.$$"
-exec sleep 30
+exec -a "qs $1 $2" sleep 30
 """
+
+# Only of what was started here: the person who runs this may be in the gaming mode.
+PGREP = """#!/bin/bash
+[ "$1" = -f ] && case "$*" in *gamesHub*) ;; *) exit 1 ;; esac || exit 1
+for p in $(/usr/bin/pgrep "$@"); do grep -qx "$p" "$FAKE"/pid.* 2>/dev/null && echo "$p"; done
+"""
+
 
 
 class SwapTests(unittest.TestCase):
@@ -34,7 +41,7 @@ class SwapTests(unittest.TestCase):
         bin_dir = self.dir / "bin"
         bin_dir.mkdir()
         (self.dir / "run").mkdir()
-        for name, text in {"qs": QS, "pgrep": "#!/bin/sh\nexit 1\n", "killall": "#!/bin/sh\n", "notify-send": '#!/bin/sh\necho "$3 $4" >> "$FAKE/said"\n'}.items():
+        for name, text in {"qs": QS, "pgrep": PGREP, "killall": "#!/bin/sh\n", "notify-send": '#!/bin/sh\necho "$3 $4" >> "$FAKE/said"\n'}.items():
             path = bin_dir / name
             path.write_text(text)
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -48,8 +55,8 @@ class SwapTests(unittest.TestCase):
             except (ProcessLookupError, ValueError):
                 pass
 
-    def swap(self, *args, **env):
-        return subprocess.Popen(["bash", str(SWAP), *args], env={**self.env, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def swap(self, *args, script=SWAP, **env):
+        return subprocess.Popen(["bash", str(script), *args], env={**self.env, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def started(self):
         calls = (self.dir / "calls").read_text().splitlines() if (self.dir / "calls").exists() else []
@@ -93,6 +100,30 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(run.wait(10), 1)
         self.assertIn("gamesHub.log", (self.dir / "said").read_text())
         self.assertIn("cannot load", (self.state / "gamesHub.log").read_text())
+
+    def alive(self):
+        out = []
+        for file in self.dir.glob("pid.*"):
+            try:
+                line = Path(f"/proc/{file.read_text().strip()}/cmdline").read_bytes()
+                out += [line.decode().split("\0")[0]] if line else []
+            except OSError:
+                pass
+        return sorted(out)
+
+    def test_leaving_from_inside_ends_the_gaming_mode(self):
+        """It calls the script by the link that it has to this folder."""
+        hub = f"qs -p {ROOT}/apps/gamesHub/shell.qml"
+        self.swap("enter", "0", "gamesHub")
+        self.until(lambda: self.alive() == [hub])
+        self.swap("exit", script=ROOT / "apps/gamesHub/scripts/gameMode/swap.sh")
+        self.until(lambda: self.alive() == ["qs -c ii"])
+
+    def test_one_that_does_not_answer_is_ended_too(self):
+        self.swap("enter", "0", "gamesHub")
+        self.until(lambda: len(self.alive()) == 1)
+        self.swap("exit", DEAF="1")
+        self.until(lambda: self.alive() == ["qs -c ii"])
 
     def test_recover_leaves_no_marker(self):
         self.state.mkdir(parents=True)

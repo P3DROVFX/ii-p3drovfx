@@ -14,7 +14,9 @@
 # a plain shell restart restore things the same way.
 set -u
 
-dir="$(cd "$(dirname "$0")/../.." && pwd)"
+# -P: the gaming mode calls this through its link to this folder, and following the link by
+# name ended in its own folder. Nothing was there to close, so it went on running.
+dir="$(cd -P "$(dirname "$0")/../.." && pwd)"
 # The file each light shell starts from.
 entry() {
     case "$1" in
@@ -33,10 +35,26 @@ wallpaper_pids() {
     pgrep -f '^(\S*/)?linux-wallpaperengine( |$)'
 }
 
-# `qs kill` returns once the instance is gone and takes its helper daemons with it.
+# Every process that runs that file, by what it was started with. `qs kill` ends one of them,
+# and only if it still answers. The path may be written with a link in it.
+light_pids() {
+    pgrep -f -- '(quickshell|qs) .*-p [^ ]*/(gameMode\.qml|apps/gamesHub/shell\.qml)( |$)'
+}
+
+# `qs kill` asks, which lets it close its helpers. One that is still there after that is ended.
 stop_light_shells() {
+    local name pids i
     for name in gameMode gamesHub; do
         qs kill -p "$(entry "$name")" >/dev/null 2>&1
+    done
+    for i in $(seq 30); do
+        pids="$(light_pids)"
+        [ -z "$pids" ] && return
+        case "$i" in
+        15) kill $pids 2>/dev/null ;;
+        25) kill -9 $pids 2>/dev/null ;;
+        esac
+        sleep 0.1
     done
 }
 
@@ -94,6 +112,8 @@ enter)
         stop_light_shells
     else
         qs kill -c ii >/dev/null 2>&1 || killall qs quickshell 2>/dev/null
+        # One that stayed from another time would be under the new one.
+        stop_light_shells
     fi
     for pid in $(wallpaper_pids); do kill "$pid" 2>/dev/null; done
     start_light_shell "$name"
@@ -104,6 +124,7 @@ exit)
     start_full_shell
     ;;
 recover)
+    stop_light_shells
     if [ -z "$(wallpaper_pids)" ]; then
         for f in "$state"/wallpaper.*; do
             [ -s "$f" ] && xargs -0 -a "$f" setsid -f >/dev/null 2>&1 </dev/null
