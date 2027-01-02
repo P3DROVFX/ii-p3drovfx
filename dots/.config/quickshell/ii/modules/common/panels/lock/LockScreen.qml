@@ -39,6 +39,7 @@ Scope {
     // ~100 ms (more under load). Raise it first and flip screenLocked, which starts every lock
     // animation, once the compositor has it: the animations no longer run through the stall.
     property bool lockPending: false
+    property int activeLockSurfaces: 0
     function commitLock() {
         lockCommitGuard.stop();
         if (!root.lockPending)
@@ -62,6 +63,8 @@ Scope {
     property Component sessionLockSurface: WlSessionLockSurface {
         id: sessionLockSurface
         color: "transparent"
+        Component.onCompleted: root.activeLockSurfaces += 1
+        Component.onDestruction: root.activeLockSurfaces = Math.max(0, root.activeLockSurfaces - 1)
 
         Loader {
             id: lockSurfaceLoader
@@ -72,7 +75,7 @@ Scope {
             opacity: active ? 1 : 0
             Behavior on opacity {
                 enabled: !root.animateLockEdges
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
             }
             sourceComponent: root.lockSurface
 
@@ -102,9 +105,101 @@ Scope {
 
     // True between `lock sleep` (hypridle before_sleep_cmd) and wake/unlock
     property bool sleepShade: false
-    function clearSleepShade(reason: string): void {
+    property bool deferredWake: false
+    property string deferredWakeReason: ""
+    property int sleepShadeNoLockTimeoutMs: 4000
+    readonly property bool lockReadyForShadeFallback: GlobalStates.screenLocked
+        && lock.locked
+        && !root.sleepLockPending
+        && !root.lockPending
+        && !lockCommitGuard.running
+        && root.activeLockSurfaces > 0
+    readonly property bool noActiveSessionLock: !lock.locked
+        && root.activeLockSurfaces === 0
+        && !root.sleepLockPending
+        && !root.lockPending
+        && !lockCommitGuard.running
+    onLockReadyForShadeFallbackChanged: {
+        if (root.lockReadyForShadeFallback && root.sleepShade && root.deferredWake) {
+            if (lock.secure)
+                root.clearSleepShade("confirmed compositor lock");
+            else if (!sleepShadeFallbackGuard.running)
+                sleepShadeFallbackGuard.start();
+        } else if (!root.lockReadyForShadeFallback) {
+            sleepShadeFallbackGuard.stop();
+        }
+    }
+    onNoActiveSessionLockChanged: {
+        if (root.noActiveSessionLock && root.sleepShade && root.deferredWake && !lock.secure) {
+            if (!sleepShadeNoLockGuard.running)
+                sleepShadeNoLockGuard.start();
+        } else if (!root.noActiveSessionLock) {
+            sleepShadeNoLockGuard.stop();
+        }
+    }
+
+    // Bounded fallback matching lockCommitGuard if the compositor never emits `lock.secure`.
+    // Never lowers the shade blindly: requires the lock to be committed, active on Wayland,
+    // and backed by at least one live WlSessionLockSurface.
+    Timer {
+        id: sleepShadeFallbackGuard
+        interval: lockCommitGuard.interval
+        onTriggered: {
+            if (!root.sleepShade || !root.deferredWake)
+                return;
+            if (lock.secure) {
+                root.clearSleepShade("confirmed compositor lock");
+                return;
+            }
+            if (!root.lockReadyForShadeFallback)
+                return;
+            root.clearSleepShade(`${root.deferredWakeReason || "wake"} (lock active without secure)`, true);
+        }
+    }
+
+    // Last-resort wake timeout when no session lock is active at all (e.g. compositor
+    // rejected the lock or another locker already holds it), so sleepShade cannot stay
+    // stuck black forever. Never lowers the shade while `lock.locked` or any lock surface
+    // is active.
+    Timer {
+        id: sleepShadeNoLockGuard
+        interval: Math.max(0, root.sleepShadeNoLockTimeoutMs)
+        onTriggered: {
+            if (!root.sleepShade || !root.deferredWake)
+                return;
+            if (lock.secure) {
+                root.clearSleepShade("confirmed compositor lock");
+                return;
+            }
+            if (!root.noActiveSessionLock)
+                return;
+            root.clearSleepShade(`${root.deferredWakeReason || "wake"} (no active session lock)`, true);
+        }
+    }
+
+    function clearSleepShade(reason: string, allowUnsecuredFallback = false): void {
         if (!root.sleepShade)
             return;
+        // A wake/focus event is not a compositor acknowledgement of the session lock.
+        // Wait for `lock.secure`, falling back only after the grace window confirms the
+        // session lock is actually committed and backed by a live lock surface, or after
+        // the last-resort timeout confirms no session lock is active at all.
+        if (reason !== "unlock" && !Config.options.lock.useHyprlock && !lock.secure) {
+            const fallbackReady = root.lockReadyForShadeFallback || root.noActiveSessionLock;
+            if (!allowUnsecuredFallback || !fallbackReady) {
+                root.deferredWake = true;
+                root.deferredWakeReason = reason;
+                if (root.lockReadyForShadeFallback && !sleepShadeFallbackGuard.running)
+                    sleepShadeFallbackGuard.start();
+                if (root.noActiveSessionLock && !sleepShadeNoLockGuard.running)
+                    sleepShadeNoLockGuard.start();
+                return;
+            }
+        }
+        sleepShadeFallbackGuard.stop();
+        sleepShadeNoLockGuard.stop();
+        root.deferredWake = false;
+        root.deferredWakeReason = "";
         console.info(`[Lock] sleep shade lowered: ${reason}`);
         root.sleepShade = false;
     }
@@ -267,8 +362,11 @@ Scope {
         // `secure` rather than `locked`: true only once the compositor confirms every screen is
         // covered, false on unlock and when the compositor ends the lock itself.
         onSecureChanged: {
-            if (lock.secure)
+            if (lock.secure) {
+                if (root.deferredWake)
+                    root.clearSleepShade("confirmed compositor lock");
                 Qt.callLater(root.commitLock);
+            }
             lockedHintProc.exec(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetLockedHint", "b", lock.secure ? "true" : "false"]);
         }
     }
@@ -309,6 +407,10 @@ Scope {
     // the shade covers the wallpaper.
     property bool sleepLockPending: false
     function lockForSleep() {
+        sleepShadeFallbackGuard.stop();
+        sleepShadeNoLockGuard.stop();
+        root.deferredWake = false;
+        root.deferredWakeReason = "";
         console.info("[Lock] sleep shade raised");
         root.sleepShade = true;
         // Latches the inhibit, so the deferred lock won't re-arm the reader

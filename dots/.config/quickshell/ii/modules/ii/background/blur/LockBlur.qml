@@ -25,6 +25,13 @@ Item {
     property bool suppressed: false
 
     property bool wallpaperIsVideo: false
+    // True while the source subtree is actively animating or changing pixels
+    // (wallpaper crossfades, separate lockscreen wallpaper fade, video, or settling).
+    // Defaulting to true preserves live capture for callers that do not declare stability.
+    property bool sourceDynamic: true
+    // Opaque key representing the settled visual state of sourceItem; changing it
+    // refreshes the non-live capture without tearing down the blur pipeline.
+    property var sourceRevision: ""
     // One reversible clock holds the blur layer until the last pixel clears.
     property real blurProgress: 0
     property bool waveMode: false
@@ -176,8 +183,39 @@ Item {
                 sourceItem: lockBlurRoot.configuredBlurRadius > 0 ? lockBlurRoot.sourceItem : null
                 textureSize: lockBlurRoot.gridSize
                 wrapMode: ShaderEffectSource.ClampToEdge
+                live: lockBlurRoot.sourceDynamic
                 smooth: true
                 visible: false
+
+                function refreshStaticCapture() {
+                    if (!lockBlurRoot.sourceDynamic && lockBlurRoot.sourceReady
+                            && lockBlurRoot.configuredBlurRadius > 0 && width > 0 && height > 0)
+                        blurSource.scheduleUpdate();
+                }
+
+                Component.onCompleted: {
+                    blurSource.refreshStaticCapture();
+                    Qt.callLater(blurSource.refreshStaticCapture);
+                }
+                onWidthChanged: blurSource.refreshStaticCapture()
+                onHeightChanged: blurSource.refreshStaticCapture()
+                onTextureSizeChanged: blurSource.refreshStaticCapture()
+                onSourceItemChanged: blurSource.refreshStaticCapture()
+
+                Connections {
+                    target: lockBlurRoot
+                    function onSourceDynamicChanged() {
+                        if (!lockBlurRoot.sourceDynamic)
+                            blurSource.refreshStaticCapture();
+                    }
+                    function onSourceRevisionChanged() {
+                        blurSource.refreshStaticCapture();
+                    }
+                    function onSourceReadyChanged() {
+                        if (lockBlurRoot.sourceReady)
+                            blurSource.refreshStaticCapture();
+                    }
+                }
             }
 
             GaussianPass {
