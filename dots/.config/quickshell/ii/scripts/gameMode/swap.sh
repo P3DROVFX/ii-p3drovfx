@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Swaps the full shell for the game mode shell (gameMode.qml) and back.
-#   swap.sh enter <restoreHyprland 0|1>
+# Swaps the full shell for a light one and back. Each way is a new process, which is what
+# gives all the memory back: see services/FullGameMode.qml.
+#   swap.sh enter <restoreHyprland 0|1|keep> [gameMode|gamesHub]
 #   swap.sh exit
-#   swap.sh recover   (run by the full shell when it boots after game mode)
+#   swap.sh recover   (run by the full shell when it boots after one of them)
+# gameMode.qml is only the game overlay, over a game that is already open. gamesHub.qml is
+# the gaming mode: the library of games in place of the desktop.
+#
 # Started with `setsid -f` from the shell it is about to kill, so it survives `qs kill`.
-# $state/active marks a game mode session; it holds whether Hyprland's game mode
-# overrides were added by entering (1) and must be removed on the way back. The full
-# shell reads it on boot, so leaving and a plain shell restart restore things the same way.
+# $state/active marks a session; it holds whether Hyprland's game mode overrides were added
+# by entering (1) and must be removed on the way back, and `keep` leaves it as it was, for
+# going from one light shell to the other. The full shell reads it on boot, so leaving and
+# a plain shell restart restore things the same way.
 set -u
 
 dir="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,29 +19,81 @@ state="${XDG_RUNTIME_DIR:-/tmp}/ii-game-mode"
 mkdir -p "$state"
 
 # Wallpapers painted by other processes (mpvpaper ~0.5 GB, Wallpaper Engine) go down too.
-# Their exact command lines are kept so leaving game mode starts them as they were.
+# Their exact command lines are kept so leaving starts them as they were.
 wallpaper_pids() {
     pgrep -x mpvpaper
     pgrep -f '^(\S*/)?linux-wallpaperengine( |$)'
 }
 
+# `qs kill` returns once the instance is gone and takes its helper daemons with it.
+stop_light_shells() {
+    for name in gameMode gamesHub; do
+        qs kill -p "$dir/$name.qml" >/dev/null 2>&1
+    done
+}
+
+# One jemalloc arena instead of four per CPU: see hypr/hyprland/execs.lua.
+start_full_shell() {
+    MALLOC_CONF=narenas:1 setsid -f qs -c ii >/dev/null 2>&1 9>&- </dev/null
+}
+
+# A shell that cannot load its file exits at once, and would leave a screen with nothing on
+# it and no key that works. In that case the full shell comes back, and says so.
+start_light_shell() {
+    local name="$1" token="$$-$1" pid
+    echo "$token" > "$state/light"
+    MALLOC_CONF=narenas:1 setsid qs -p "$dir/$name.qml" >"$state/$name.log" 2>&1 9>&- </dev/null &
+    pid=$!
+    # From here on another swap may run: leaving right away is allowed.
+    exec 9>&-
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 0.5
+        [ "$(cat "$state/light" 2>/dev/null)" = "$token" ] || return 0
+        kill -0 "$pid" 2>/dev/null && continue
+        # Quickshell starts itself again after a crash, as another process.
+        qs list -p "$dir/$name.qml" >/dev/null 2>&1 && return 0
+        rm -f "$state/light"
+        start_full_shell
+        sleep 4
+        notify-send -a Shell "Gaming mode did not open" "The reason is in $state/$name.log" 2>/dev/null
+        return 1
+    done
+}
+
+# Two swaps at a time (a key held down) would each kill what the other starts. The shells
+# close this descriptor, or they would hold the lock for as long as they live.
+case "${1:-}" in
+enter | exit)
+    exec 9>"$state/lock"
+    flock -n 9 || exit 0
+    ;;
+esac
+
 case "${1:-}" in
 enter)
     restore="${2:-0}"
-    rm -f "$state"/wallpaper.*
-    echo "$restore" > "$state/active"
-    i=0
-    for pid in $(wallpaper_pids); do
-        cp "/proc/$pid/cmdline" "$state/wallpaper.$i" 2>/dev/null && i=$((i + 1))
-    done
-    # `qs kill` returns once the instance is gone and takes its helper daemons with it.
-    qs kill -c ii >/dev/null 2>&1 || killall qs quickshell 2>/dev/null
+    name="${3:-gameMode}"
+    [ -f "$dir/$name.qml" ] || { echo "no $name.qml" >&2; exit 2; }
+    if [ "$restore" != keep ] || [ ! -s "$state/active" ]; then
+        rm -f "$state"/wallpaper.*
+        [ "$restore" = 1 ] && echo 1 > "$state/active" || echo 0 > "$state/active"
+        i=0
+        for pid in $(wallpaper_pids); do
+            cp "/proc/$pid/cmdline" "$state/wallpaper.$i" 2>/dev/null && i=$((i + 1))
+        done
+    fi
+    if [ "$restore" = keep ]; then
+        stop_light_shells
+    else
+        qs kill -c ii >/dev/null 2>&1 || killall qs quickshell 2>/dev/null
+    fi
     for pid in $(wallpaper_pids); do kill "$pid" 2>/dev/null; done
-    setsid -f qs -p "$dir/gameMode.qml" >/dev/null 2>&1 </dev/null
+    start_light_shell "$name"
     ;;
 exit)
-    qs kill -p "$dir/gameMode.qml" >/dev/null 2>&1
-    MALLOC_CONF=narenas:1 setsid -f qs -c ii >/dev/null 2>&1 </dev/null
+    rm -f "$state/light"
+    stop_light_shells
+    start_full_shell
     ;;
 recover)
     if [ -z "$(wallpaper_pids)" ]; then
@@ -44,10 +101,10 @@ recover)
             [ -s "$f" ] && xargs -0 -a "$f" setsid -f >/dev/null 2>&1 </dev/null
         done
     fi
-    rm -f "$state"/wallpaper.* "$state/active"
+    rm -f "$state"/wallpaper.* "$state/active" "$state/light"
     ;;
 *)
-    echo "usage: $0 enter <0|1> | exit | recover" >&2
+    echo "usage: $0 enter <0|1|keep> [gameMode|gamesHub] | exit | recover" >&2
     exit 2
     ;;
 esac
