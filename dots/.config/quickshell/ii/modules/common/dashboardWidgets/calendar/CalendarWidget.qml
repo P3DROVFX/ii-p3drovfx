@@ -137,7 +137,14 @@ Item {
         } else return false;
         return true;
     }
-    property var viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift)
+    // The clock's own date: its tick can land a moment before midnight, when new Date() is
+    // still yesterday. A sidebar kept loaded moves on with it.
+    property date today: new Date()
+    Connections {
+        target: DateTime
+        function onDayNumberChanged() { root.today = DateTime.clock.date; }
+    }
+    property var viewingDate: root.monthShift === 0 ? root.today : CalendarLayout.getDateInXMonthsTime(root.monthShift)
     property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0, Config.options.time.firstDayOfWeek)
 
     // CalendarService already owns the shared per-day index. Reusing it avoids
