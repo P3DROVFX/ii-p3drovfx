@@ -34,6 +34,8 @@ Steam, Heroic, Lutris and the other launchers open their own games. One that is 
 
 `ii_games/watch.py` follows the game in a process of its own, so that it goes on when the shell restarts. It sleeps until the kernel says something changed, and writes `sessions.json`, which `apps/gamesHub/services/GameSession.qml` reads.
 
+`gamepad.py` is apart from the rest: it reads the controllers for the interface. See `apps/gamesHub/README.md`.
+
 ## Files
 
 | Path | What |
