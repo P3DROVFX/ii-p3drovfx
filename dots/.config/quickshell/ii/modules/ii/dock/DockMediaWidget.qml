@@ -514,14 +514,25 @@ Item {
                 hoverEnabled: true
                 property real pressCoord: 0
                 property bool dragActive: false
+                property bool longPressTriggered: false
 
                 onPressed: (event) => {
+                    longPressTriggered = false;
                     if (event.button === Qt.LeftButton) {
                         pressCoord = root.isVertical ? event.y : event.x;
                     }
                 }
+                onPressAndHold: (event) => {
+                    if (dragActive || !(event.buttons & Qt.LeftButton)) return;
+                    longPressTriggered = true;
+                    if (root.dockContent) {
+                        root.dockContent.buttonHovered = false;
+                        root.dockContent.lastHoveredButton = null;
+                    }
+                    mediaContextMenu.open();
+                }
                 onPositionChanged: (event) => {
-                    if (!pressed || !(event.buttons & Qt.LeftButton)) return;
+                    if (!pressed || !(event.buttons & Qt.LeftButton) || longPressTriggered) return;
                     var cur = root.isVertical ? event.y : event.x;
                     var dist = Math.abs(cur - pressCoord);
                     if (!dragActive && dist > 5 && root.delegateIndex >= 0) {
@@ -533,6 +544,10 @@ Item {
                     }
                 }
                 onReleased: (event) => {
+                    if (longPressTriggered) {
+                        longPressTriggered = false;
+                        return;
+                    }
                     if (dragActive) {
                         dragActive = false;
                         if (root.dockContent) root.dockContent.endItemDrag();
@@ -555,6 +570,7 @@ Item {
                     }
                 }
                 onCanceled: {
+                    longPressTriggered = false;
                     if (dragActive) {
                         dragActive = false;
                         if (root.dockContent) root.dockContent.cancelDrag();

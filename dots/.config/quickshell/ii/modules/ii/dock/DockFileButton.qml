@@ -161,16 +161,29 @@ DockButton {
             property point pressPoint: Qt.point(0, 0)
             property int pressButton: Qt.NoButton
             property bool dragActive: false
+            property bool longPressTriggered: false
 
             onPressed: event => {
                 pressButton = event.button;
+                longPressTriggered = false;
                 root._pressed = event.button === Qt.LeftButton;
                 // Local coordinates move under a stationary pointer as the
                 // icon magnifies. Only scene movement can start a real drag.
                 pressPoint = dragOverlay.mapToItem(null, event.x, event.y);
             }
+            onPressAndHold: event => {
+                if (dragActive || pressButton !== Qt.LeftButton)
+                    return;
+                longPressTriggered = true;
+                root._pressed = false;
+                if (dockContent) {
+                    dockContent.buttonHovered = false;
+                    dockContent.lastHoveredButton = null;
+                }
+                fileContextMenu.open();
+            }
             onPositionChanged: event => {
-                if (!pressed || pressButton !== Qt.LeftButton)
+                if (!pressed || pressButton !== Qt.LeftButton || longPressTriggered)
                     return;
                 const point = dragOverlay.mapToItem(null, event.x, event.y);
                 const dist = Math.max(Math.abs(point.x - pressPoint.x), Math.abs(point.y - pressPoint.y));
@@ -190,6 +203,10 @@ DockButton {
             }
             onReleased: event => {
                 root._pressed = false;
+                if (longPressTriggered) {
+                    longPressTriggered = false;
+                    return;
+                }
                 if (dragActive) {
                     dragActive = false;
                     if (dockContent)
@@ -214,6 +231,7 @@ DockButton {
             }
             onCanceled: {
                 root._pressed = false;
+                longPressTriggered = false;
                 if (dragActive) {
                     dragActive = false;
                     if (dockContent)

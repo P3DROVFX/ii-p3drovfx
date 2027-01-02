@@ -21,7 +21,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evdev::uinput::VirtualDevice;
-use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, PropType, UinputAbsSetup};
+use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, PropType, RelativeAxisCode, UinputAbsSetup};
 use serde_json::Value;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_keyboard::KeyState, wl_registry, wl_seat::WlSeat};
@@ -58,6 +58,8 @@ pub enum Cmd {
     ScreenStart { w: i32, h: i32 },
     /// Every finger on the phone's screen, x and y in 0–1 of the picture.
     ScreenFrame { fingers: Vec<(i64, f64, f64)> },
+    /// Synthesized right-click at the current cursor position during a screen session.
+    ScreenRightClick,
     /// Typed on the phone's keyboard over its screen: text as is, or one named key.
     ScreenText { text: String },
     ScreenKey { key: String, mods: Vec<String> },
@@ -79,6 +81,8 @@ struct InputState {
     kbd: Option<typing::Worker>,
     // Apart from the touchpad: one phone can be a screen while another is a touchpad.
     screen: Option<Pad>,
+    // Lightweight pointer device used for synthesized right-clicks in mirror/extend touch mode.
+    screen_mouse: Option<VirtualDevice>,
     // Its own keyboard, made on the first key: most screens never type.
     screen_kbd: Option<typing::Worker>,
     pacer: Pacer,
@@ -90,6 +94,7 @@ fn run(rx: mpsc::Receiver<Cmd>) {
         pad: None,
         kbd: None,
         screen: None,
+        screen_mouse: None,
         screen_kbd: None,
         pacer: Pacer::new(),
     };
@@ -126,15 +131,41 @@ fn run(rx: mpsc::Receiver<Cmd>) {
     }
 }
 
+fn make_screen_mouse() -> std::io::Result<VirtualDevice> {
+    let mut keys = AttributeSet::<KeyCode>::new();
+    keys.insert(KeyCode::BTN_LEFT);
+    keys.insert(KeyCode::BTN_RIGHT);
+    keys.insert(KeyCode::BTN_MIDDLE);
+    let mut rel = AttributeSet::<RelativeAxisCode>::new();
+    rel.insert(RelativeAxisCode::REL_X);
+    rel.insert(RelativeAxisCode::REL_Y);
+    VirtualDevice::builder()?
+        .name("ii tools screen pointer")
+        .with_keys(&keys)?
+        .with_relative_axes(&rel)?
+        .build()
+}
+
 fn handle_cmd(cmd: Cmd, st: &mut InputState) {
     match cmd {
         Cmd::ScreenStart { w, h } => {
             st.screen_kbd = None;
             st.screen = Pad::screen(w, h).ok();
+            st.screen_mouse = make_screen_mouse().ok();
         }
         Cmd::ScreenFrame { fingers } => {
             if let Some(p) = st.screen.as_mut() {
                 let _ = p.frame(&fingers);
+            }
+        }
+        Cmd::ScreenRightClick => {
+            if st.screen_mouse.is_none() {
+                st.screen_mouse = make_screen_mouse().ok();
+            }
+            if let Some(m) = st.screen_mouse.as_mut() {
+                let _ = m.emit(&[InputEvent::new(EventType::KEY.0, KeyCode::BTN_RIGHT.0, 1)]);
+                std::thread::sleep(Duration::from_millis(16));
+                let _ = m.emit(&[InputEvent::new(EventType::KEY.0, KeyCode::BTN_RIGHT.0, 0)]);
             }
         }
         Cmd::ScreenText { text } if st.screen.is_some() => {
@@ -155,6 +186,7 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
         }
         Cmd::ScreenStop => {
             st.screen = None;
+            st.screen_mouse = None;
             st.screen_kbd = None;
         }
         Cmd::Start { dev, w, h, reply } => {

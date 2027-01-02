@@ -81,4 +81,8 @@ Scope {
         extraCondition: RemindersService.ringingId.length > 0
         component: ReminderAlertPopup {}
     }
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/MirrorTouchAssist.qml")
+    }
 }

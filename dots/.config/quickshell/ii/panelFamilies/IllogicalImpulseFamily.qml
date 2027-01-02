@@ -405,4 +405,8 @@ Scope {
         extraCondition: PhoneScrcpyService.mirrorRunning || PhoneScrcpyService.mirrorLaunching || KdeConnectService.scrcpyRunning
         panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/PhoneFloatingWindowControls.qml")
     }
+    PanelUrlLoader {
+        extraCondition: PhoneScreenService.mirrorTouchActive
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneControls/MirrorTouchAssist.qml")
+    }
 }

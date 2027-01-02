@@ -203,6 +203,12 @@ pub fn op(state: &State, op: &Value) {
         }
         return;
     }
+    if op["a"] == "rightClick" {
+        if s.screen.is_some() {
+            let _ = s.input_tx.send(Cmd::ScreenRightClick);
+        }
+        return;
+    }
     if let Some(old) = s.screen.take() {
         old.task.abort();
         old.end.emit("stopped");
