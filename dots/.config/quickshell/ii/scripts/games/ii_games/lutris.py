@@ -108,7 +108,7 @@ def _entry(row: dict, title: str, data: Path, config: Path, via: str) -> dict:
         platform=str(row.get("platform") or "PC"), appid=steam if steam.isdigit() else "",
         state=model.state_of(exe), folder=folder if os.path.isdir(folder) else os.path.dirname(exe) if os.path.isfile(exe) else "",
         file=exe, playtime=round(float(row.get("playtime") or 0) * 60), last=int(row.get("lastplayed") or 0) * 1000,
-        added=int(row.get("installed_at") or 0) * 1000, year=str(row.get("year") or ""), art=_picture(data, str(row.get("slug") or "")),
+        added=int(row.get("installed_at") or 0) * 1000, year=str(row.get("year") or ""), icon=f"lutris_{row['slug']}" if row.get("slug") else "", art=_picture(data, str(row.get("slug") or "")),
         launch={"kind": "lutris", "gid": str(row["id"]), "title": title, "via": via, "folder": folder, "steam": steam if runner == "steam" else ""},
     )
 

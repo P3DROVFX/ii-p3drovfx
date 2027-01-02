@@ -36,6 +36,19 @@ Steam, Heroic, Lutris and the other launchers open their own games. One that is 
 
 `gamepad.py` is apart from the rest: it reads the controllers for the interface. See `apps/gamesHub/README.md`.
 
+## Covers and banners
+
+`ii_games/art.py` uses what the launcher already has on the disk. What is missing is asked online, once for each game, in the background:
+
+| Game | Where |
+| --- | --- |
+| Of Steam | Steam's own images, and a screenshot when there is no banner |
+| With another launcher, or added by hand | Steam and GOG, by the name |
+| ROM of a Nintendo console | Nintendo's European store by the name, then the box art of libretro |
+| Other ROMs | the box art and a screen of libretro, then Steam and GOG |
+
+Only the name of the game, its console or its Steam number are sent. Tags of region, translation and version in the name of a ROM are taken out first, and a result whose name is not the same is not used. "Not found" is kept, so that it is not asked again; `SEARCH` in `art.py` goes up when the search changes, and then it is. Programs of the Game category are not searched, since they are often not games.
+
 ## Files
 
 | Path | What |

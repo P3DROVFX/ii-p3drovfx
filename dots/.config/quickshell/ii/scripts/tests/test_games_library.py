@@ -585,5 +585,94 @@ class FormatTests(unittest.TestCase):
         self.assertFalse(art.same_game("Dark Souls", "Dark Souls 3"))
 
 
+class ArtTests(Home):
+    def shops(self, pages):
+        """Answers as the sites do, for the addresses that start so. The rest does not exist."""
+        asked = []
+
+        def get(url, timeout=6.0):
+            asked.append(url)
+            for start, answer in pages.items():
+                if url.startswith(start):
+                    if answer is None:
+                        raise art.Unreachable
+                    return json.dumps(answer).encode() if isinstance(answer, dict) else answer
+            return b""
+        patch = mock.patch.object(art, "_get", get)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return asked
+
+    def test_what_was_added_to_a_name_is_not_searched(self):
+        self.assertEqual(art._names("Pokemon Arceus PTBR"), ["Pokemon Arceus"])
+        self.assertEqual(art._names("Pokémon Sword PT BR 1.3.2"), ["Pokémon Sword"])
+        self.assertEqual(art._names("Homestead - A Cozy Survival Experience"), ["Homestead - A Cozy Survival Experience", "Homestead"])
+        # A number is part of the name, and the art of the whole series is not the one of this game.
+        self.assertEqual(art._names("Half-Life 2 - Episode One"), ["Half-Life 2 - Episode One"])
+
+    def test_a_game_of_a_nintendo_console_gets_its_art_from_the_shop(self):
+        picture = b"\xff\xd8" + b"x" * 2000
+        base = "https://www.nintendo.com/eu/media/"
+        docs = [{"title": "Pokémon Legends: Z-A", "image_url_sq_s": base + "no_image500w.jpg"},
+                {"title": "Pokémon Legends: Arceus", "image_url_sq_s": base + "sq_image500w.jpg", "image_url_h2x1_s": base + "h2x1_image500w.jpg"}]
+        self.shops({"https://searching.nintendo-europe.com/en/select?q=Pokemon+Arceus&": {"response": {"docs": docs}}, base + "sq_image500w": picture, base + "h2x1_image1600w": picture + b"large"})
+        game = model.game("emu:/r/a.nsp", "Pokemon Arceus PTBR", "emu", system="switch", file="/r/a.nsp")
+        out, all_answered = art.fetch(game, {})
+        self.assertTrue(all_answered)
+        self.assertEqual(sorted(out), ["cover", "hero"])
+        self.assertTrue(Path(out["hero"]).read_bytes().endswith(b"large"))
+
+    def test_a_new_game_of_steam_has_its_files_somewhere_else(self):
+        picture, files = b"\xff\xd8" + b"x" * 2000, "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/77/abc/"
+        item = {"assets": {"asset_url_format": "steam/apps/77/${FILENAME}?t=1", "library_capsule": "abc/library_capsule.jpg"}}
+        self.shops({
+            "https://store.steampowered.com/api/storesearch/": {"items": [{"id": 9, "name": "Homestead Arcana"}, {"id": 77, "name": "Homestead"}]},
+            "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/": {"response": {"store_items": [item]}}, files + "library_capsule.jpg?t=1": picture,
+            "https://store.steampowered.com/api/appdetails?appids=77": {"77": {"success": True, "data": {"screenshots": [{"path_full": files + "ss_1.1920x1080.jpg?t=1"}]}}},
+            files + "ss_1.1920x1080.jpg?t=1": picture,
+        })
+        out, _ = art.fetch(model.game("lutris:1", "Homestead - A Cozy Survival Experience", "lutris"), {})
+        self.assertEqual(sorted(out), ["cover", "hero"])
+
+    def test_one_shop_that_does_not_answer_does_not_stop_the_others(self):
+        picture, base = b"\x89PNG" + b"x" * 2000, "https://images.gog-statics.com/"
+        self.shops({"https://store.steampowered.com/": None, "https://catalog.gog.com/": {"products": [{"title": "Stardew Valley", "coverHorizontal": base + "h.png", "coverVertical": base + "v.png"}]}, base: picture})
+        out, all_answered = art.fetch(model.game("custom:1", "Stardew Valley", "custom"), {})
+        self.assertEqual((sorted(out), all_answered), (["cover", "hero"], False))
+
+    def test_a_program_of_the_system_is_not_a_game_with_the_same_name(self):
+        asked = self.shops({})
+        self.assertEqual(art.fetch(model.game("desktop:winemine", "WineMine", "desktop"), {}), ({}, True))
+        self.assertEqual(asked, [])
+
+    def test_what_was_not_found_before_is_asked_about_again_when_there_are_more_places(self):
+        rom = write(self.home / "ROMs/gba/Jogo.gba", "x")
+        library.scan()
+        gid = f"emu:{rom}"
+        old = write(art.folder() / f"{'a' * 16}-hero.png", "x" * 2000)
+        paths.write_json(library.art_file(), {gid: {"asked": 9999999999, "hero": str(old)}})
+        asked = self.shops({})
+        art.run([], lambda line: None)
+        self.assertTrue(asked)
+        # The small picture of the game running is not the banner any more, and does not stay on the disk.
+        self.assertNotIn("hero", paths.read_json(library.art_file())[gid])
+        self.assertFalse(old.exists())
+        asked.clear()
+        art.run([], lambda line: None)
+        self.assertEqual(asked, [])
+
+    def test_a_favourite_chosen_while_the_library_is_read_is_kept(self):
+        rom = write(self.home / "ROMs/gba/Jogo.gba", "x")
+        library.scan()
+        real = library.model.merge
+
+        def merge(games):
+            library.change(f"emu:{rom}", fav=True)
+            return real(games)
+        with mock.patch.object(library.model, "merge", merge):
+            library.scan()
+        self.assertTrue(paths.read_json(library.index_file())["games"][0]["fav"])
+
+
 if __name__ == "__main__":
     unittest.main()

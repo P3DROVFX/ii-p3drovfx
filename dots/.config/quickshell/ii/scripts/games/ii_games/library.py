@@ -11,7 +11,7 @@ from . import emulators, heroic, lutris, model, paths, roms, shops, steam
 
 VERSION = 1
 # What a list needs to draw a game. The rest of it is asked for when a game is opened.
-_INDEX = ("id", "title", "source", "platform", "runner", "state", "playtime", "last", "added", "progress", "needsUpdate", "fav", "hidden", "art")
+_INDEX = ("id", "title", "source", "platform", "runner", "state", "playtime", "last", "added", "progress", "needsUpdate", "fav", "hidden", "art", "icon")
 
 
 def library_file():
@@ -150,7 +150,8 @@ def scan() -> dict:
     paths.write_json(library_file(), library)
     if not store_file().exists():
         write_store(store)
-    write_index(library, store)
+    # Read again: a favourite can be chosen while this was reading the launchers.
+    write_index(library, read_store())
     return library
 
 
@@ -187,11 +188,11 @@ def write_index(library: dict, store: dict) -> None:
             mine.update(store["games"].get(one, {}))
         times = [played[i] for i in ids if i in played]
         row = {**g, "fav": bool(mine.get("fav")), "hidden": bool(mine.get("hidden")), "title": mine.get("title") or g["title"]}
-        row["art"] = {**(art.get(gid) or {}), **g["art"], **(mine.get("art") or {})}
+        row["art"] = {**{k: v for k, v in (art.get(gid) or {}).items() if isinstance(v, str)}, **g["art"], **(mine.get("art") or {})}
         row["playtime"] = max(g["playtime"], sum(t["ms"] for t in times) // 60000)
         row["last"] = max([g["last"]] + [t["last"] for t in times])
         # Left out when empty: with a thousand games the names of the fields weigh more than the games.
-        rows.append({k: row[k] for k in _INDEX if row[k] or k in ("id", "title", "source", "state")})
+        rows.append({k: row[k] for k in _INDEX if row.get(k) or k in ("id", "title", "source", "state")})
     rows.sort(key=lambda r: (-r.get("last", 0), r["title"].casefold()))
     paths.write_json(index_file(), {"version": VERSION, "scannedAt": library["scannedAt"], "user": library["user"],
                                     "sources": {k: {"found": v["found"], "games": v["games"], "away": len(v["away"]), "errors": len(v["errors"])} for k, v in library["sources"].items()},

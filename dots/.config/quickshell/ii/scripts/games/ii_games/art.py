@@ -1,7 +1,8 @@
 """Covers and banners that are not on this machine yet. The only part that uses the network.
 
 Asks, in this order: the address the game's own launcher gave, Steam's pictures for games
-with a Steam number, libretro's box art for ROMs, and last a search by name in Steam's store.
+with a Steam number, libretro's box art for ROMs, and then by name: Nintendo's shop for what
+runs on its consoles, Steam's shop and GOG's. None needs a key.
 """
 
 import hashlib
@@ -16,13 +17,19 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import emulators, library, paths
+from . import emulators, library, model, paths
 
 UA = "ii-gaming-mode/1.0 (Linux; Quickshell)"
 MAX_BYTES = 8 * 1024 * 1024
 FORGET_AFTER = 14 * 86400  # seconds until a game with no picture is asked about again
+SEARCH = 2  # Goes up when more places are asked, and then what was not found is asked about again
 STEAM = ("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps", "https://cdn.akamai.steamstatic.com/steam/apps")
 STEAM_FILES = {"cover": ("library_600x900.jpg",), "hero": ("library_hero.jpg",), "logo": ("logo.png",), "header": ("header.jpg",)}
+# The names the shop has for the same files. New games keep them in a folder that only it knows.
+STEAM_ASSETS = {"cover": ("library_capsule_2x", "library_capsule"), "hero": ("library_hero_2x", "library_hero"), "logo": ("logo",)}
+NINTENDO = {"switch", "3ds", "ds", "wii", "wiiu", "gc", "n64", "snes", "nes", "gba", "gbc", "gb"}
+# What the person who shared a file wrote after its name.
+_NOT_THE_NAME = re.compile(r"\b(?:pt[ ._-]?br|traduzid[oa]|dublad[oa]|legendad[oa]|repack|fitgirl|dodi|nsp|nsz|xci|multi\d+|build \d+|v\d+(?:\.\d+)*|\d+(?:\.\d+)+)\b", re.I)
 
 
 class Unreachable(Exception):
@@ -47,6 +54,10 @@ def _get(url: str, timeout: float = 6.0) -> bytes:
 
 def _save(url: str, name: str) -> str:
     """Downloads a picture. Anything else that came instead, or half of one, is not kept."""
+    url = f"https:{url}" if url.startswith("//") else url
+    if not url.startswith("https://"):
+        return ""
+    name = f"{name}-{hashlib.sha1(url.encode()).hexdigest()[:8]}"
     for ext in ("jpg", "png", "webp"):
         known = folder() / f"{name}.{ext}"
         if known.is_file():
@@ -76,13 +87,36 @@ def same_game(wanted: str, found: str) -> bool:
     return len(have) <= len(want) * 2 + 1 if len(want) > 1 else have == want
 
 
-def _steam_number(title: str) -> str:
+def _names(title: str) -> list[str]:
+    """What to look for: the name without what was added to it, and then without its subtitle."""
+    name = re.sub(r"\s+", " ", _NOT_THE_NAME.sub(" ", model.clean_title(title))).strip(" -:")
+    head, _, tail = name.partition(" - ")
+    # "Name - A Long Description of It", and not "Name 3 - Subtitle".
+    return [n for n in (name, head if len(tail.split()) > 3 else "") if n] or [title]
+
+
+def _best(title: str, found: list, name) -> dict | None:
+    """Of what a shop answered, the one that is this game. `name` says where its title is."""
+    for i, wanted in enumerate(_names(title)):
+        # Without the subtitle it has to be the whole name, or one game would get the art of another of its series.
+        same = [f for f in found if isinstance(f, dict) and (_words(wanted) == _words(str(name(f) or "")) if i else same_game(wanted, str(name(f) or "")))]
+        if same:
+            return min(same, key=lambda f: len(_words(str(name(f)))))
+    return None
+
+
+def _ask(url: str, **values) -> dict:
     try:
-        data = json.loads(_get(f"https://store.steampowered.com/api/storesearch/?term={urllib.parse.quote(title)}&l=english&cc=US") or b"{}")
+        answer = json.loads(_get(f"{url}?{urllib.parse.urlencode(values)}" if values else url) or b"{}")
     except ValueError:
-        return ""
-    for item in data.get("items") or () if isinstance(data, dict) else ():
-        if item.get("id") and same_game(title, str(item.get("name") or "")):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def _steam_number(title: str) -> str:
+    for name in _names(title):
+        item = _best(title, _ask("https://store.steampowered.com/api/storesearch/", term=name, l="english", cc="US").get("items") or [], lambda i: i.get("name"))
+        if item and item.get("id"):
             return str(item["id"])
     return ""
 
@@ -97,18 +131,36 @@ def _from_steam(number: str, kinds: list[str], name: str) -> dict:
                     out[kind] = path
             if kind in out:
                 break
+    if all(k in out for k in kinds):
+        return out
+    asked = {"ids": [{"appid": int(number)}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}
+    items = (_ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/", input_json=json.dumps(asked)).get("response") or {}).get("store_items") or [{}]
+    assets = items[0].get("assets") or {}
+    for kind in [k for k in kinds if k not in out]:
+        for key in STEAM_ASSETS.get(kind, ()):
+            if assets.get(key) and "${FILENAME}" in assets.get("asset_url_format", ""):
+                path = _save(f"{STEAM[0].rsplit('/steam/', 1)[0]}/{assets['asset_url_format'].replace('${FILENAME}', assets[key])}", f"{name}-{kind}")
+                if path:
+                    out[kind] = path
+                    break
+    if "hero" in kinds and "hero" not in out:
+        data = (_ask("https://store.steampowered.com/api/appdetails", appids=number).get(number) or {}).get("data") or {}
+        for url in [s.get("path_full", "") for s in data.get("screenshots") or ()][:1]:
+            path = _save(url, f"{name}-hero")
+            if path:
+                out["hero"] = path
     return out
 
 
-def _from_libretro(game: dict, name: str) -> dict:
+def _from_libretro(game: dict, kinds: list[str], name: str) -> dict:
     """By the exact name of the file, "Name (USA) (En,Fr)", which is how the sets are named."""
     system = emulators.SYSTEMS.get(game.get("system", ""))
     stem = re.sub(r"\.[^.]+$", "", os.path.basename(game["file"]))
     if not system or not system.art:
         return {}
     out = {}
-    for kind, shelf in (("cover", "Named_Boxarts"), ("hero", "Named_Snaps")):
-        for title in dict.fromkeys((stem, re.sub(r"\s*\((Disc|Rev|v)[^)]*\)", "", stem))):
+    for kind, shelf in (("cover", "Named_Boxarts"), ("snap", "Named_Snaps")):
+        for title in dict.fromkeys((stem, re.sub(r"\s*\((Disc|Rev|v)[^)]*\)", "", stem))) if kind in kinds else ():
             title = re.sub(r'[&*/:`<>?\\|"]', "_", title)
             path = _save(f"https://thumbnails.libretro.com/{urllib.parse.quote(system.art)}/{shelf}/{urllib.parse.quote(title)}.png", f"{name}-{kind}")
             if path:
@@ -117,33 +169,85 @@ def _from_libretro(game: dict, name: str) -> dict:
     return out
 
 
+def _pictures(found: dict | None, fields: dict[str, tuple], kinds: list[str], name: str) -> dict:
+    out = {}
+    for kind in kinds if found else ():
+        for field in fields.get(kind, ()):
+            path = _save(str(found.get(field) or ""), f"{name}-{kind}")
+            if path:
+                out[kind] = path
+                break
+    return out
+
+
+def _from_nintendo(title: str, kinds: list[str], name: str) -> dict:
+    for wanted in _names(title):
+        answer = _ask("https://searching.nintendo-europe.com/en/select", q=" ".join(re.findall(r"\w+", wanted)), fq="type:GAME", rows=40, wt="json", fl="title,image_url,image_url_sq_s,image_url_h2x1_s")
+        found = _best(title, (answer.get("response") or {}).get("docs") or [], lambda d: d.get("title"))
+        if found:
+            # It answers with the small one, and has the same picture in the size of a screen.
+            found["large"] = str(found.get("image_url_h2x1_s") or "").replace("_image500w.", "_image1600w.")
+            return _pictures(found, {"cover": ("image_url_sq_s", "image_url"), "hero": ("large", "image_url_h2x1_s")}, kinds, name)
+    return {}
+
+
+def _from_gog(title: str, kinds: list[str], name: str) -> dict:
+    answer = _ask("https://catalog.gog.com/v1/catalog", query=f"like:{_names(title)[0]}", limit=20, productType="in:game,pack", countryCode="US", locale="en-US", currencyCode="USD")
+    return _pictures(_best(title, answer.get("products") or [], lambda p: p.get("title")), {"cover": ("coverVertical",), "hero": ("coverHorizontal",)}, kinds, name)
+
+
+def _from_launcher(game: dict, kinds: list[str], name: str) -> dict:
+    return _pictures(game["artUrls"], {k: (k,) for k in kinds}, kinds, name)
+
+
+def _by_name_in_steam(title: str, kinds: list[str], name: str) -> dict:
+    number = _steam_number(title)
+    return _from_steam(number, kinds, name) if number.isdigit() else {}
+
+
 def wanting(game: dict, known: dict) -> list[str]:
-    """The pictures this game has nowhere. A ROM has a box and a screen, and no logo."""
+    """The pictures this game has nowhere. A ROM has no logo, and a picture of it running is better than nothing."""
     kinds = ("cover", "hero") if game["source"] == "emu" else ("cover", "hero", "logo")
     return [k for k in kinds if not game["art"].get(k) and not (known.get(k) and os.path.isfile(known[k]))]
 
 
-def fetch(game: dict, known: dict) -> dict | None:
-    """The pictures that were found. None when the network did not answer, and it is worth asking again soon."""
-    kinds = wanting(game, known)
-    name = hashlib.sha1(game["id"].encode()).hexdigest()[:16]
-    out: dict[str, str] = {}
-    try:
-        for kind in kinds:
-            url = game["artUrls"].get(kind, "")
-            path = _save(url, f"{name}-{kind}") if url.startswith("https://") else ""
-            if path:
-                out[kind] = path
-        left = [k for k in kinds if k not in out]
-        if left and game["source"] == "emu":
-            out.update(_from_libretro(game, name))
-        elif left:
-            number = str(game.get("appid") or "") or _steam_number(game["title"])
-            if number.isdigit():
-                out.update(_from_steam(number, left, name))
-    except (Unreachable, OSError):
-        return out or None
-    return out
+def fetch(game: dict, known: dict) -> tuple[dict, bool]:
+    """The pictures that were found, and whether everybody answered. If not, it is worth asking again soon."""
+    title, name = game["title"], hashlib.sha1(game["id"].encode()).hexdigest()[:16]
+    number = str(game.get("appid") or "")
+    ask = [lambda kinds: _from_launcher(game, kinds, name)]
+    if game["source"] == "emu":
+        ask.append(lambda kinds: _from_libretro(game, kinds, name))
+        if game.get("system") in NINTENDO:
+            ask.append(lambda kinds: _from_nintendo(title, kinds, name))
+    if number.isdigit():
+        ask.append(lambda kinds: _from_steam(number, kinds, name))
+    # A program of the system that is called like some game of a shop is not that game.
+    elif game["source"] != "desktop":
+        ask.append(lambda kinds: _by_name_in_steam(title, kinds, name))
+    if game["source"] != "desktop":
+        ask.append(lambda kinds: _from_gog(title, kinds, name))
+    if game["source"] == "emu":
+        ask.append(lambda kinds: _from_libretro(game, ["snap"], name) if "hero" in kinds else {})
+    left, out, all_answered = wanting(game, known), {}, True
+    for one in ask:
+        # A logo is not worth a search of its own.
+        if not [k for k in left if k != "logo"] and not (left and number.isdigit()):
+            break
+        try:
+            out.update(one(left))
+        except (Unreachable, OSError):
+            all_answered = False
+        left = [k for k in left if k not in out]
+    return out, all_answered
+
+
+def _clean(known: dict) -> None:
+    """The pictures of games that are gone, and the ones that better ones took the place of."""
+    used = {path for mine in known.values() for path in mine.values() if isinstance(path, str)}
+    for path in folder().glob("*.*"):
+        if re.match(r"[0-9a-f]{16}-\w+", path.name) and str(path) not in used and not path.name.endswith(".tmp"):
+            path.unlink(missing_ok=True)
 
 
 def run(ids: list[str], say) -> dict:
@@ -154,20 +258,24 @@ def run(ids: list[str], say) -> dict:
     todo = []
     for g in games.values():
         mine = known.get(g["id"], {})
+        if mine.get("by") != SEARCH:
+            # Was a picture of the game running, too small to be behind everything.
+            mine = known[g["id"]] = {k: v for k, v in mine.items() if k != "asked" and not (k == "hero" and g["source"] == "emu")}
         if (not ids or g["id"] in ids) and wanting(g, mine) and (ids or now - mine.get("asked", 0) > FORGET_AFTER):
             todo.append(g)
     found = 0
     with ThreadPoolExecutor(max_workers=6) as pool:
         jobs = {pool.submit(fetch, g, known.get(g["id"], {})): g for g in todo}
         for job in as_completed(jobs):
-            g, out = jobs[job], job.result()
-            if out is None:
-                continue
-            known[g["id"]] = {**known.get(g["id"], {}), **out, "asked": now}
+            g, (out, all_answered) = jobs[job], job.result()
+            known[g["id"]] = {**known.get(g["id"], {}), **out, "by": SEARCH}
+            if all_answered:
+                known[g["id"]]["asked"] = now
             if out:
                 found += 1
                 say({"id": g["id"], "art": out})
-    known = {k: v for k, v in known.items() if k in games}
+    known = {k: v for k, v in known.items() if k in games and v}
     paths.write_json(library.art_file(), known)
+    _clean(known)
     library.refresh_index()
     return {"ok": True, "asked": len(todo), "found": found}
