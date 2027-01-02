@@ -14,8 +14,7 @@ PACKAGES = {0x06555627: 24, 0x06555628: 32}  # the format, and the bytes between
 APPS = {0x07564427: 40, 0x07564428: 60, 0x07564429: 60}  # the same, after its size
 ONE_TABLE = 0x07564429  # from here on the names of the fields are once in the file
 SHARD = 0x0756442A  # since December 2026 there are 256 small files in appcache/appinfo instead of one
-SHARD_HEAD = 44
-VERSION = 1  # of what is kept in owned.json
+VERSION = 2  # of what is kept in owned.json
 
 
 def _stamp(files: list[Path]) -> list:
@@ -76,27 +75,29 @@ def apps(file, wanted: set[int]) -> dict[int, dict]:
             out[number] = common
 
 
-def shard(data: bytes, wanted: set[int]) -> dict[int, dict]:
-    """The same as apps(), from one of the 256 files.
+# The start of a shard: the format, the universe, its number, how many there are, how many apps are in
+# it, the bytes of the index, the names and their bytes, the bytes of the data, and two sums.
+_HEAD = struct.Struct("<11I")
+# A row of its index, up to the numbers of the things it comes with: what the app is, where, its size…
+_ROW = struct.Struct("<6IQB20s2IBI")
+_ROW_END = 3 * 4 + 1  # when it can be played, in three ways; the countries are a text after them
 
-    Its parts are known and not the width of every number, so they are found out: the lengths
-    have to add up to the file, and each thing begins with the SHA-1 of the rest of it.
-    """
-    magic, _universe, _number, _shards, count = struct.unpack_from("<5I", data)
+
+def shard(data: bytes, wanted: set[int]) -> dict[int, dict]:
+    """The same as apps(), from one of the 256 files."""
+    if len(data) < _HEAD.size:
+        raise ValueError(f"an appinfo file has only {len(data)} bytes")
+    magic, _universe, _number, _shards, count, rows, _names, table, _size, _, _ = _HEAD.unpack_from(data)
     if magic != SHARD:
         raise ValueError(f"appinfo has a format nobody knows: {magic:#010x}")
     if not count:
         return {}
-    for widths in ("QIIQ", "IIQQ", "QIQI", "IQIQ", "QQII", "IQQI"):
-        rows, keys, table, payload = struct.unpack_from(f"<{widths}", data, 20)
-        if SHARD_HEAD + rows + table + payload == len(data) and data.count(b"\0", SHARD_HEAD + rows, SHARD_HEAD + rows + table) == keys:
-            break
-    else:
+    start = _HEAD.size + rows + table
+    if start > len(data):
         raise ValueError("the lengths of an appinfo file do not add up")
-    start = SHARD_HEAD + rows + table
-    names = [n.decode("utf-8", "replace").lower() for n in data[SHARD_HEAD + rows:start].split(b"\0")]
+    names = [n.decode("utf-8", "replace").lower() for n in data[_HEAD.size + rows:start].split(b"\0")]
     out = {}
-    for number, at in _index(data, rows // count if rows % count == 0 else 0, count, start) or _walk(data, start, names):
+    for number, at in _index(data[_HEAD.size:_HEAD.size + rows], count, data, start) or _walk(data, start, names):
         if number in wanted:
             common = (vdf.parse_binary(data, at + 20, names, until="common")[0].get("appinfo") or {}).get("common")
             if isinstance(common, dict):
@@ -104,22 +105,26 @@ def shard(data: bytes, wanted: set[int]) -> dict[int, dict]:
     return out
 
 
+def _index(index: bytes, count: int, data: bytes, start: int) -> list[tuple[int, int]]:
+    """(number, where it begins) of each app, or nothing when the index is not as expected."""
+    found, at = [], 0
+    try:
+        for _ in range(count):
+            row = _ROW.unpack_from(index, at)
+            found.append((row[0], row[1], row[2]))
+            at = index.index(b"\0", at + _ROW.size + 4 * row[-1] + _ROW_END) + 1
+    except (struct.error, ValueError):
+        return []
+    # From the start of the data, or of the file: the first one says, since it begins with the sum of itself.
+    first, size = found[0][1:]
+    for base in (start, 0):
+        if _whole(data, base + first, base + first + size) or _whole(data, base + first, base + first + 20 + size):
+            return [(number, base + where) for number, where, _ in found]
+    return []
+
+
 def _whole(data: bytes, at: int, end: int) -> bool:
     return at + 20 < end <= len(data) and hashlib.sha1(data[at + 20:end]).digest() == data[at:at + 20]
-
-
-def _index(data: bytes, width: int, count: int, start: int) -> list[tuple[int, int]]:
-    """(number, where it begins) of each thing, or nothing when the index is not as expected."""
-    for where in range(4, width - 7, 4):
-        for kind in ("<QI", "<II", "<QQ"):
-            if where + struct.calcsize(kind) > width:
-                continue
-            first, size = struct.unpack_from(kind, data, SHARD_HEAD + where)
-            for base in (start, 0):
-                if _whole(data, base + first, base + first + size):
-                    rows = range(SHARD_HEAD, SHARD_HEAD + width * count, width)
-                    return [(struct.unpack_from("<I", data, row)[0], base + struct.unpack_from(kind, data, row + where)[0]) for row in rows]
-    return []
 
 
 def _walk(data: bytes, at: int, names: list[str]) -> list[tuple[int, int]]:
@@ -134,34 +139,94 @@ def _walk(data: bytes, at: int, names: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def read(root: Path) -> dict:
-    """{ games: { number: { name, os } }, error }. Read again only when Steam has written something."""
-    cache = paths.cache_dir() / "owned.json"
-    licenses, one = root / "appcache/packageinfo.vdf", root / "appcache/appinfo.vdf"
-    if not licenses.is_file():
-        return {"games": {}, "error": ""}
+def _files(root: Path) -> tuple[Path, list[Path]]:
+    """The licenses, and where the names are: many files, or the one of before."""
     # A client that was updated can leave the old file behind.
     many = sorted((root / "appcache/appinfo").glob("appinfo_*.vdf"))
-    stamp = [VERSION, *_stamp([licenses, *(many or [one])])]
+    return root / "appcache/packageinfo.vdf", many or [root / "appcache/appinfo.vdf"]
+
+
+def _seen_by_steam(root: Path) -> set[int]:
+    """What the client keeps something about, for when its licenses cannot be read: pictures, and options of each user."""
+    out = {int(p.name.split("_")[0]) for p in (root / "appcache/librarycache").glob("*") if p.name.split("_")[0].isdigit()}
+    for settings in root.glob("userdata/*/config/localconfig.vdf"):
+        try:
+            # Only the numbers are looked at.
+            tree = vdf.parse_text(settings.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError, IndexError):
+            continue
+        for key in ("userlocalconfigstore", "software", "valve", "steam", "apps"):
+            tree = tree.get(key) if isinstance(tree, dict) else None
+        out.update(int(k) for k in tree or () if str(k).isdigit())
+    return out
+
+
+def _wanted(root: Path) -> tuple[set[int], str]:
+    """The numbers of what the account has, and what went wrong with the licenses."""
+    licenses = root / "appcache/packageinfo.vdf"
+    if not licenses.is_file():
+        return set(), ""
+    try:
+        found = packages(licenses.read_bytes())
+        seen = set() if found else _seen_by_steam(root)
+        return found or seen, "packageinfo.vdf has no package of an account" if seen else ""
+    except (OSError, ValueError, struct.error, IndexError) as exc:
+        return _seen_by_steam(root), f"{type(exc).__name__}: {exc}"
+
+
+def read(root: Path) -> dict:
+    """{ games: { number: { name, os } }, owned, error }. Read again only when Steam has written something.
+
+    `owned` is how many things the account has, games or not. With none, nobody signed in here.
+    """
+    cache = paths.cache_dir() / "owned.json"
+    licenses, names = _files(root)
+    if not licenses.is_file():
+        return {"games": {}, "owned": 0, "error": ""}
+    stamp = [VERSION, *_stamp([licenses, *names])]
     known = paths.read_json(cache, {})
     known = known if isinstance(known, dict) else {}
     mine = known.get(str(root)) or {}
     if mine.get("stamp") == stamp:
         return mine
-    try:
-        wanted = packages(licenses.read_bytes())
-        found: dict[int, dict] = {}
-        for file in many:
-            found.update(shard(file.read_bytes(), wanted))
-        if not many:
-            with open(one, "rb") as file:
-                found = apps(file, wanted)
-    except (OSError, ValueError, struct.error, IndexError) as exc:
-        # What was known is better than nothing, and the next time it is tried again.
-        return {"games": mine.get("games", {}), "error": f"{type(exc).__name__}: {exc}"}
+    wanted, wrong = _wanted(root)
+    found: dict[int, dict] = {}
+    for file in names:
+        # One that is being written does not take the other 255 with it.
+        try:
+            if file.parent.name == "appinfo":
+                found.update(shard(file.read_bytes(), wanted))
+            else:
+                with open(file, "rb") as one:
+                    found.update(apps(one, wanted))
+        except (OSError, ValueError, struct.error, IndexError) as exc:
+            wrong = wrong or f"{type(exc).__name__}: {exc}"
     games = {str(n): {"name": str(c["name"]), "os": str(c.get("oslist") or "")} for n, c in found.items() if str(c.get("type") or "").lower() == "game" and c.get("name")}
-    out = {"stamp": stamp, "games": games, "error": ""}
+    if wrong or wanted and not found:
+        # What was known is better than nothing, and the next time it is tried again.
+        return {"games": {**mine.get("games", {}), **games}, "owned": len(wanted), "error": wrong or "none of what the account has is in appinfo"}
+    out = {"stamp": stamp, "games": games, "owned": len(wanted), "error": ""}
     paths.write_json(cache, {**known, str(root): out})
+    return out
+
+
+def explain(root: Path) -> list[str]:
+    """For `doctor`: each step, with the first bytes of each file. Nothing that says whose account it is."""
+    licenses, names = _files(root)
+    out = []
+    for file in [licenses, *names[:2]]:
+        try:
+            with open(file, "rb") as one:
+                head = one.read(48)
+            out.append(f"{file.name}: {file.stat().st_size} bytes, begins with {head[:48].hex(' ', 4) if file.parent.name == 'appinfo' else head[:8].hex(' ', 4)}")
+        except OSError as exc:
+            out.append(f"{file.name}: {exc.strerror}")
+    if len(names) > 2:
+        out.append(f"{len(names)} files of names")
+    wanted, wrong = _wanted(root)
+    out.append(f"licenses: {len(wanted)} things" + (f", from what the client has seen because of {wrong}" if wrong else ""))
+    account = read(root)
+    out.append(f"names: {len(account['games'])} games" + (f", error: {account['error']}" if account["error"] else ""))
     return out
 
 
@@ -171,17 +236,15 @@ def names_from_the_shop(root: Path) -> bool:
     cache = paths.cache_dir() / "owned.json"
     known = paths.read_json(cache, {})
     mine = (known if isinstance(known, dict) else {}).get(str(root)) or {}
-    licenses = root / "appcache/packageinfo.vdf"
-    try:
-        left = sorted(packages(licenses.read_bytes()) - {int(n) for n in mine.get("seen", [])})
-    except (OSError, ValueError, struct.error, IndexError):
-        return False
+    left = sorted(_wanted(root)[0] - {int(n) for n in mine.get("seen", [])})
     games, seen = dict(mine.get("games", {})), list(mine.get("seen", []))
     for at in range(0, len(left), 100):
         asked = {"ids": [{"appid": n} for n in left[at:at + 100]], "context": {"language": "english", "country_code": "US"}, "data_request": {}}
         try:
             answer = art.ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/", input_json=asked)
         except art.Unreachable:
+            break
+        if not isinstance(answer.get("response"), dict):
             break
         for item in (answer.get("response") or {}).get("store_items") or []:
             if isinstance(item, dict) and item.get("name") and item.get("type", 0) == 0 and item.get("appid"):

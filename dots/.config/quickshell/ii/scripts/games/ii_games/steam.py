@@ -182,6 +182,7 @@ def manifest_path(appid: str, library: str) -> Path:
 
 def scan() -> dict:
     games, away, names, seen, errors = [], [], [], set(), []
+    owned_things = 0
     found = installs()
     for steam in found:
         if persona(steam.root):
@@ -210,6 +211,7 @@ def scan() -> dict:
                 ))
         games += _shortcuts(steam)
         account = owned.read(steam.root)
+        owned_things += account.get("owned", 0)
         if account["error"]:
             errors.append(f"the games that are not installed: {account['error']}")
         for appid, about in account["games"].items():
@@ -222,7 +224,11 @@ def scan() -> dict:
                 playtime=times.get("playtime", 0), last=times.get("last", 0) * 1000, art=local_art(steam.root, appid),
                 launch={"kind": "steam", "gameid": appid, "appid": appid, "via": steam.via},
             ))
-    return {"found": bool(found) or bool(apps.find(["steam"], [APP])), "games": games, "away": away, "user": names[0] if names else "", "warnings": errors}
+    # Why the list of games to install is empty, which looks the same whatever it is.
+    note = ""
+    if found and not any(g["state"] == model.AVAILABLE for g in games):
+        note = "unread" if errors else "allHere" if owned_things else "noAccount"
+    return {"found": bool(found) or bool(apps.find(["steam"], [APP])), "games": games, "away": away, "user": names[0] if names else "", "warnings": errors, "note": note}
 
 
 def _shortcuts(steam: Steam) -> list[dict]:

@@ -26,6 +26,8 @@ Singleton {
     property bool ready: false
     readonly property bool scanning: scanner.running
     readonly property bool fetchingArt: artist.running
+    /// Why there is nothing to install: "noAccount", "unread" or "allHere". Empty when there is something.
+    readonly property string why: root.sources.steam?.note ?? ""
     readonly property var shown: root.games.filter(g => !g.hidden)
 
     /// What was decided about a game could not be written. `error` is why.
@@ -90,8 +92,11 @@ Singleton {
             return here.filter(g => g.source !== "steam" && g.source !== "emu");
         case "emulators":
             return here.filter(g => g.source === "emu");
-        case "available":
-            return root.shown.filter(g => g.state === "available");
+        case "available": {
+            const away = root.shown.filter(g => g.state === "available");
+            // An empty list would not be there, and nobody would know whether it was looked for.
+            return away.length > 0 || root.why === "" ? away : [Object.assign({ id: "launcher:steam", title: "Steam", source: "launcher", state: "launcher", icon: "steam" }, root.find("launcher:steam"), { why: root.why })];
+        }
         default:
             return here.filter(g => g.source === name);
         }

@@ -14,6 +14,8 @@ Item {
     property int index: 0
     property bool focused: false
     property string caption: ""
+    /// What a list that is empty says instead.
+    readonly property string why: root.games[0]?.why ? HubText.why(root.games[0].why) : ""
 
     signal clicked(index: int)
     signal menu(index: int)
@@ -41,17 +43,18 @@ Item {
         }
         HubLabel {
             anchors.verticalCenter: parent.verticalCenter
+            visible: root.why === ""
             text: root.total
             color: HubTheme.m3onSurfaceVariant
         }
         HubLabel {
-            opacity: text !== "" ? 1 : 0
+            opacity: root.caption !== "" || root.why !== "" ? 1 : 0
             Behavior on opacity {
                 HubMove {}
             }
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: Math.round(12 * HubTheme.u)
-            text: root.caption
+            text: root.caption || root.why
         }
     }
 

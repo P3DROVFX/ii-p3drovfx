@@ -192,17 +192,20 @@ class OwnedTests(Home):
             return head + body + b"\0\0\0\0"
         return head + struct.pack("<q", 16 + len(body) + 4) + body + b"\0\0\0\0" + struct.pack("<I", len(keys)) + b"".join(k.encode() + b"\0" for k in keys)
 
-    def shard(self, numbers, widths="QIIQ"):
+    def shard(self, numbers, base=0, summed=True):
         keys = []
         name = lambda k: struct.pack("<I", keys.index(k) if k in keys else keys.append(k) or len(keys) - 1)  # noqa: E731
         rows = body = b""
         for number in numbers:
             tree = self.app(number, name)
             one = hashlib.sha1(tree).digest() + tree
-            rows += struct.pack("<I4xQI60x", number, len(body), len(one))
+            others = [number + 1000] if number == 20 else []
+            # As long as the countries where it is not out, and the other things it comes with.
+            rows += struct.pack("<6IQB20s2IBI", number, base + len(body), len(one) - (0 if summed else 20), 9, 1, 2, 3, 0, b"s" * 20, 1, 0, 0, len(others))
+            rows += struct.pack(f"<{len(others)}I3iB", *others, 0, 0, 0, 0) + (b"BR,US" if number == 20 else b"") + b"\0"
             body += one
         table = b"".join(k.encode() + b"\0" for k in keys)
-        return struct.pack(f"<5I{widths}", 0x0756442A, 1, 0, 256, len(numbers), len(rows), len(keys), len(table), len(body)) + rows + table + body
+        return struct.pack("<11I", 0x0756442A, 1, 0, 256, len(numbers), len(rows), len(keys), len(table), len(body), 7, 8) + rows + table + body
 
     def owned(self):
         out = steam.scan()
@@ -218,14 +221,47 @@ class OwnedTests(Home):
     def test_the_many_files_and_not_the_old_one(self):
         write(self.root / "appcache/appinfo.vdf", b"old")
         write(self.root / "appcache/appinfo/appinfo_00.vdf", self.shard([10, 50]))
-        write(self.root / "appcache/appinfo/appinfo_01.vdf", self.shard([20, 30, 40, 60], "IIQQ"))
+        write(self.root / "appcache/appinfo/appinfo_01.vdf", self.shard([20, 30, 40, 60], summed=False))
         write(self.root / "appcache/appinfo/appinfo_02.vdf", self.shard([]))
         self.assertEqual(self.owned(), ({"Here": "installed", "Owned": "available"}, []))
 
     def test_an_index_nobody_expected(self):
         data = self.shard([20, 30])
-        write(self.root / "appcache/appinfo/appinfo_00.vdf", data[:44] + b"\xff" * 160 + data[204:])
+        rows = struct.unpack_from("<11I", data)[5]
+        write(self.root / "appcache/appinfo/appinfo_00.vdf", data[:44] + b"\xff" * rows + data[44 + rows:])
         self.assertEqual(self.owned()[0]["Owned"], "available")
+
+    def test_a_file_that_is_half_written_does_not_take_the_others_with_it(self):
+        write(self.root / "appcache/appinfo/appinfo_00.vdf", b"half")
+        write(self.root / "appcache/appinfo/appinfo_01.vdf", self.shard([20]))
+        found, warnings = self.owned()
+        self.assertEqual((found["Owned"], len(warnings)), ("available", 1))
+
+    def test_an_empty_list_says_why(self):
+        note = lambda: steam.scan()["note"]  # noqa: E731
+        write(self.root / "appcache/appinfo.vdf", self.whole(0x07564429))
+        self.assertEqual(note(), "")
+        write(self.root / "appcache/appinfo.vdf", struct.pack("<II", 0x07564499, 1))
+        shutil.rmtree(paths.cache_dir())
+        self.assertEqual(note(), "unread")
+        licenses = self.root / "appcache/packageinfo.vdf"
+        write(self.root / "appcache/appinfo.vdf", self.whole(0x07564429))
+        tree = {"7": {"packageid": 7, "appids": {"0": 10}}}
+        write(licenses, struct.pack("<II", 0x06555628, 1) + struct.pack("<I20sIQ", 7, b"s" * 20, 1, 2) + branch(tree, lambda k: k.encode() + b"\0") + b"\x08" + b"\xff" * 4)
+        self.assertEqual(note(), "allHere")
+        write(licenses, struct.pack("<III", 0x06555628, 1, 0xFFFFFFFF))
+        self.assertEqual(note(), "noAccount")
+        licenses.unlink()
+        self.assertEqual(note(), "noAccount")
+        self.assertEqual(library.scan()["sources"]["steam"]["note"], "noAccount")
+        self.assertEqual(paths.read_json(library.index_file())["sources"]["steam"]["note"], "noAccount")
+
+    def test_licenses_in_a_form_nobody_knows(self):
+        write(self.root / "appcache/appinfo.vdf", self.whole(0x07564429))
+        write(self.root / "appcache/packageinfo.vdf", b"\0" * 90)
+        (self.root / "appcache/librarycache/20").mkdir(parents=True)
+        found, warnings = self.owned()
+        self.assertEqual((found, len(warnings)), ({"Here": "installed", "Owned": "available"}, 1))
 
     def test_a_form_nobody_knows_is_said_and_the_shop_knows_the_names(self):
         write(self.root / "appcache/appinfo.vdf", struct.pack("<II", 0x07564499, 1) + b"x" * 90)

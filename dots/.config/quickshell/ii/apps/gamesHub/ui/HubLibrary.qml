@@ -85,7 +85,7 @@ Item {
                 HubState.openDetails(root.game.id);
             return true;
         case "menu":
-            if (root.game)
+            if (root.game && root.game.state !== "launcher")
                 HubState.openSheet("game", root.game.id);
             return true;
         case "back":
@@ -133,6 +133,7 @@ Item {
         HubLabel {
             leftPadding: Math.round(8 * HubTheme.u)
             height: parent.height
+            visible: !root.game?.why
             text: root.games.length
             color: HubTheme.m3onSurfaceVariant
         }
@@ -140,7 +141,7 @@ Item {
             leftPadding: Math.round(12 * HubTheme.u)
             height: parent.height
             width: Math.min(implicitWidth, root.width - x - bar.x * 2)
-            text: HubState.zone === "grid" && root.game ? `${root.game.title}  ·  ${HubText.line(root.game)}` : ""
+            text: (HubState.zone === "grid" || root.game?.why) && root.game ? `${root.game.title}  ·  ${HubText.line(root.game)}` : ""
         }
     }
 
@@ -220,7 +221,7 @@ Item {
                 }
                 onMenu: {
                     root.choose(cell.index);
-                    HubState.openSheet("game", root.game.id);
+                    root.act("menu");
                 }
             }
             HubLabel {

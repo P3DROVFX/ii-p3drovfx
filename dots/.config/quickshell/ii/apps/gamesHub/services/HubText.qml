@@ -153,9 +153,23 @@ Singleton {
         return `${Number(value).toLocaleString(Qt.locale(root.language), "f", big && value < 10 ? 1 : 0)} ${big ? "GB" : "MB"}`;
     }
 
+    /// Why there is no game to install.
+    function why(code: string): string {
+        switch (code) {
+        case "noAccount":
+            return root.tr("No account was found in the Steam of this computer. Sign in there, and its games come here");
+        case "allHere":
+            return root.tr("Every game of the Steam account is installed");
+        default:
+            return GameLibrary.fetchingArt ? root.tr("Asking Steam's shop for the names of your games") : root.tr("Steam's files could not be read. “games.py doctor” says what is in them");
+        }
+    }
+
     /// What is under the title: the time played and when, or why it cannot be opened.
     function line(game: var): string {
         const parts = [];
+        if (game.why)
+            return root.why(game.why);
         if (game.state === "launcher")
             return game.count > 0 ? root.fill(game.count === 1 ? "%1 game here" : "%1 games here", game.count) : root.tr("No games of it here");
         const transfer = root.transfer(HubDownloads.of(game.id));
