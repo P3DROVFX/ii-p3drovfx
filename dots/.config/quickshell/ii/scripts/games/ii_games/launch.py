@@ -109,6 +109,9 @@ def plan(game: dict) -> Plan:
         wanted = str(mine.get("emulator") or (settings.get("emulators") or {}).get(system) or "")
         out.argv, out.cwd = emulators.command(system, how["file"], wanted), os.path.dirname(how["file"])
         if not out.argv:
+            asleep = emulators.asleep(system)
+            if asleep:
+                raise CannotRun("asleep", f"{os.path.basename(asleep[0])} is not allowed to run")
             raise CannotRun("noEmulator", f"No emulator for {emulators.SYSTEMS[system].label} was found")
     elif kind == "file":
         out.argv, out.cwd = _file(how, out.env, game["id"]), os.path.dirname(how["file"])

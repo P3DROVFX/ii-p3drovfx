@@ -61,7 +61,7 @@ def _icon(client: Client, found: apps.Program, entries: list[apps.Entry]) -> str
 
 def scan(games: list[dict]) -> list[dict]:
     """A row for each one that is here, as a list draws a game. The launchers first, then the emulators."""
-    entries, out = apps.desktop_entries(), []
+    entries, out = apps.menu(), []
     for key, client in {**CLIENTS, **emulators.EMULATORS}.items():
         found = program(key)
         if not found:

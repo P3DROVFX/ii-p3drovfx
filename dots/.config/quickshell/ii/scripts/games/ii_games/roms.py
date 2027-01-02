@@ -18,7 +18,7 @@ def roots(extra: list[str] = ()) -> list[str]:
     """The folders to read, without one that is inside another."""
     home = paths.home()
     spots = [os.path.expanduser(str(p)) for p in extra]
-    spots += _frontend_folders()
+    spots += _frontend_folders() + _emulator_folders()
     bases = [home, home / "Games", home / "Emulation", home / "retrodeck"]
     for drive in glob.glob("/mnt/*") + glob.glob("/run/media/*/*") + glob.glob("/media/*/*"):
         bases += [Path(drive), Path(drive) / "Games", Path(drive) / "Emulation", Path(drive) / "retrodeck"]
@@ -60,6 +60,37 @@ def _frontend_folders() -> list[str]:
     deck = paths.read_json(paths.flatpak_app("net.retrodeck.retrodeck") / "config/retrodeck/retrodeck.json", {})
     folder = (deck.get("paths") or {}).get("roms_path") if isinstance(deck, dict) and isinstance(deck.get("paths"), dict) else ""
     return [*out, *([folder] if folder else [])]
+
+
+# Where the emulators of one family keep their settings, by the folder's name and the Flatpak's.
+_QT = {"eden": "dev.eden_emu.eden", "citron": "", "suyu": "", "sudachi": "", "yuzu": "org.yuzu_emu.yuzu", "azahar-emu": "org.azahar_emu.Azahar",
+       "lime3ds-emu": "io.github.lime3ds.Lime3DS", "citra-emu": "org.citra_emu.citra"}
+
+
+def _emulator_folders() -> list[str]:
+    """The folders that were added in the emulators themselves, whatever they are called."""
+    files = []
+    for name, box in _QT.items():
+        files.append(paths.config_home() / name / "qt-config.ini")
+        if box:
+            files.append(paths.flatpak_app(box) / "config" / name / "qt-config.ini")
+        # With a folder called "user" beside it, an emulator keeps everything there.
+        found = emulators.program(name.removesuffix("-emu"))
+        if found and not found.flatpak:
+            files += [Path(a).parent / "user/config/qt-config.ini" for a in found.argv if os.path.isabs(a)]
+    out = []
+    for file in files:
+        try:
+            text = file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for path in re.findall(r"(?mi)^Paths\\(?:gamedirs\\\d+\\path|gameListRootDir)\s*=\s*(.+?)\s*$", text):
+            out.append(re.sub(r"\\x([0-9a-fA-F]{1,4})", lambda m: chr(int(m.group(1), 16)), path.strip('"')).replace("\\\\", "\\"))
+    for folder in (paths.config_home(), paths.flatpak_app("io.github.ryubing.Ryujinx") / "config", paths.flatpak_app("org.ryujinx.Ryujinx") / "config"):
+        read = paths.read_json(folder / "Ryujinx/Config.json", {})
+        out += [d for d in (read.get("game_dirs") if isinstance(read, dict) else None) or [] if isinstance(d, str)]
+    # "SDMC" and "UserNAND" are not folders, and one that was deleted is not a drive that will come back.
+    return [d for d in out if os.path.isabs(d) and d != "/" and (os.path.isdir(d) or model.drive_away(d))]
 
 
 _EXTRA = re.compile(r"\[(UPD|DLC)\b|\((Update|DLC)\b", re.I)

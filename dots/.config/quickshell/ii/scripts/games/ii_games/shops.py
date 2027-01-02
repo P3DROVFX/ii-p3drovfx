@@ -243,11 +243,11 @@ _TOOLS = {"Utility", "Network", "FileTransfer", "Development", "Office", "System
 def scan_desktop(emulators: set[str]) -> dict:
     """What a package manager or a Flatpak installed. The shortcuts of other launchers are theirs already."""
     games = []
-    for entry in apps.desktop_entries():
+    for entry in apps.menu():
         if "Game" not in entry.categories or _TOOLS & set(entry.categories) or _NOT_GAMES.search(entry.stem) or entry.stem.lower() in emulators:
             continue
         line = " ".join(entry.argv)
-        if re.search(r"steam://|heroic://|lutris:|bottles:|itch://|bottles-cli|--launch ", line) or os.path.basename(entry.argv[0]).lower() in emulators:
+        if re.search(r"steam://|heroic://|lutris:|bottles:|itch://|bottles-cli|--launch ", line) or os.path.basename(entry.argv[0]).lower() in emulators or any(a.lower().endswith(".appimage") and apps.is_called(a, list(emulators)) for a in entry.argv[:3]):
             continue
         box = entry.stem if "flatpak" in os.path.basename(entry.argv[0]) else ""
         games.append(model.game(

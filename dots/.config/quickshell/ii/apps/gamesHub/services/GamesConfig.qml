@@ -29,6 +29,17 @@ Singleton {
     /// Goes up when the lists above change, for who has the ones of before written in the file.
     readonly property int version: 2
 
+    /// It is in the file, which is where scripts/games reads it from.
+    signal emulatorChosen
+
+    function chooseEmulator(system: string, program: string): void {
+        file.chose = true;
+        if (adapter.emulators[system] === program)
+            file.tell();
+        else
+            adapter.emulators = Object.assign({}, adapter.emulators, { [system]: program });
+    }
+
     function bringUpToDate(): void {
         if (adapter.version >= root.version)
             return;
@@ -38,6 +49,15 @@ Singleton {
     }
 
     FileView {
+        id: file
+        property bool chose: false
+        function tell(): void {
+            if (!file.chose)
+                return;
+            file.chose = false;
+            root.emulatorChosen();
+        }
+        onSaved: file.tell()
         path: `${root.configDir}/illogical-impulse/gaming-mode.json`
         watchChanges: true
         printErrors: false

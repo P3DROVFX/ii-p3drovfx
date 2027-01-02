@@ -5,7 +5,7 @@ import qs.services
 
 /**
  * The sheet on the right: a title, some facts, and rows that are gone through with the arrows.
- * What is in it comes from GameSheet, SettingsSheet, PowerSheet or GameMenu.
+ * What is in it comes from GameSheet, ProgramSheet, SettingsSheet, PowerSheet or GameMenu.
  */
 Rectangle {
     id: root
@@ -46,7 +46,7 @@ Rectangle {
             root.index = Math.max(0, root.index - 1);
             break;
         case "down":
-            root.index = Math.min(root.rows.length - 1, root.index + 1);
+            root.index = Math.max(0, Math.min(root.rows.length - 1, root.index + 1));
             break;
         case "left":
         case "right": {

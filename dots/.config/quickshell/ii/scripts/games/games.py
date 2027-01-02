@@ -18,18 +18,21 @@
     remove ID               one that was added by hand
     art [ID ...]            downloads the covers and banners that are missing
     emulators               each system, and what runs it here
+    programs SYSTEM [DIR]   what can be chosen to run a system: emulators, AppImages, or what is in a folder
+    use SYSTEM FILE         checks a program somebody chose, and lets it run
     doctor                  for people: where games were looked for and what went wrong
 """
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ii_games import about, art, emulators, launch, launchers, library, paths, transfers  # noqa: E402
+from ii_games import about, apps, art, emulators, launch, launchers, library, owned, paths, programs, steam, transfers  # noqa: E402
 
 KEYS = {"fav": bool, "hidden": bool, "title": str, "options": str, "emulator": str, "gamemode": bool, "mangohud": bool}
 
@@ -63,23 +66,44 @@ def _summary(read: dict) -> dict:
     return {"ok": True, "games": len(read["games"]), "states": states, "sources": read["sources"]}
 
 
+def _short(path) -> str:
+    """From ~, since the home has the person's name."""
+    return re.sub(rf"^{re.escape(str(paths.home()))}(?=/|$)", "~", str(path))
+
+
 def doctor() -> None:
     read = library.scan()
     print(f"{len(read['games'])} games\n")
     for name, source in read["sources"].items():
         print(f"{name:10} {'found' if source['found'] else 'not here':9} {source['games']:5} games {source['ms']:6} ms")
         for path in source["away"]:
-            print(f"{'':10} not connected: {path}")
+            print(f"{'':10} not connected: {_short(path)}")
         for error in source["errors"]:
             print(f"{'':10} error: {error}")
-    runners = [s for s in emulators.status() if s["choices"]]
+    for one in steam.installs():
+        # Without who the account is of: this is made to be copied and sent.
+        print(f"\nthe Steam account, in {_short(one.root)}")
+        for line in owned.explain(one.root):
+            print(f"  {line}")
+    status = emulators.status()
+    runners = [s for s in status if s["choices"]]
     print("\nemulators")
     for system in runners:
         print(f"  {system['label']:24} {', '.join(c['label'] + (' ' + c['core'] if c['core'] else '') for c in system['choices'])}")
     lost = sorted({g["platform"] for g in read["games"].values() if g["source"] == "emu" and not g["runner"]})
     if lost:
         print(f"\ngames with no emulator: {', '.join(lost)}")
-    print(f"\nsettings  {paths.settings_file()}\nlibrary   {library.library_file()}\ndecisions {library.store_file()}")
+    print("\nwhere each emulator is")
+    for key, emulator in emulators.EMULATORS.items():
+        found = emulators.program(key)
+        if found:
+            print(f"  {emulator.label:24} {' '.join(_short(a) for a in found.argv)}")
+    files = [f for f in apps.loose_files() if f.lower().endswith(".appimage")]
+    print(f"\n{len(files)} AppImages")
+    for file in files[:60]:
+        kind = emulators.known(file)
+        print(f"  {_short(file)}{'  (' + emulators.EMULATORS[kind].label + ')' if kind else ''}{'' if os.access(file, os.X_OK) else '  not allowed to run'}")
+    print(f"\nsettings  {_short(paths.settings_file())}\nlibrary   {_short(library.library_file())}\ndecisions {_short(library.store_file())}")
 
 
 def main(argv: list[str]) -> int:
@@ -108,6 +132,12 @@ def main(argv: list[str]) -> int:
     one.add_argument("file")
     for option in ("--title", "--options", "--prefix"):
         one.add_argument(option, default="")
+    one = commands.add_parser("programs")
+    one.add_argument("system", choices=list(emulators.SYSTEMS))
+    one.add_argument("folder", nargs="?", default="")
+    one = commands.add_parser("use")
+    one.add_argument("system", choices=list(emulators.SYSTEMS))
+    one.add_argument("file")
     commands.add_parser("art").add_argument("ids", nargs="*")
     args = parser.parse_args(argv)
 
@@ -155,6 +185,10 @@ def main(argv: list[str]) -> int:
         out = art.run(args.ids, say)
     elif args.command == "emulators":
         out["systems"] = emulators.status()
+    elif args.command == "programs":
+        out = programs.show(args.system, args.folder)
+    elif args.command == "use":
+        out = programs.use(args.system, args.file)
     say(out)
     return 0 if out.get("ok", True) else 1
 

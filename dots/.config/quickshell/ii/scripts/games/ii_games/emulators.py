@@ -17,6 +17,7 @@ class Emulator:
     label: str
     names: tuple[str, ...]
     flatpaks: tuple[str, ...] = ()
+    # How its AppImages are called, in any case, when it is not by one of `names`. None: it does not come as one.
     appimages: tuple[str, ...] = ()
     # What goes before the file. The game alone, full screen where the emulator has a way to say it.
     args: tuple[str, ...] = ()
@@ -31,13 +32,13 @@ EMULATORS: dict[str, Emulator] = {
     "shadps4": Emulator("shadPS4", ("shadps4",), (), ("[Ss]had[Pp][Ss]4*.AppImage",)),
     "dolphin": Emulator("Dolphin", ("dolphin-emu",), ("org.DolphinEmu.dolphin-emu",), ("Dolphin_Emulator*.AppImage",), ("-b", "-e")),
     "cemu": Emulator("Cemu", ("cemu", "Cemu"), ("info.cemu.Cemu",), ("Cemu*.AppImage",), ("-f", "-g")),
-    "eden": Emulator("Eden", ("eden",), ("dev.eden_emu.eden",), ("[Ee]den*.AppImage",), ("-f", "-g")),
-    "citron": Emulator("Citron", ("citron",), (), ("[Cc]itron*.AppImage",), ("-f", "-g")),
-    "suyu": Emulator("Suyu", ("suyu",), (), ("[Ss]uyu*.AppImage",), ("-f", "-g")),
-    "sudachi": Emulator("Sudachi", ("sudachi",), (), ("[Ss]udachi*.AppImage",), ("-f", "-g")),
-    "yuzu": Emulator("yuzu", ("yuzu",), ("org.yuzu_emu.yuzu",), ("yuzu*.AppImage",), ("-f", "-g")),
+    "eden": Emulator("Eden", ("eden",), ("dev.eden_emu.eden",), ("eden[-_. ]*.AppImage",), ("-f", "-g")),
+    "citron": Emulator("Citron", ("citron",), (), ("citron[-_. ]*.AppImage",), ("-f", "-g")),
+    "suyu": Emulator("Suyu", ("suyu",), (), ("suyu[-_. ]*.AppImage",), ("-f", "-g")),
+    "sudachi": Emulator("Sudachi", ("sudachi",), (), ("sudachi[-_. ]*.AppImage",), ("-f", "-g")),
+    "yuzu": Emulator("yuzu", ("yuzu",), ("org.yuzu_emu.yuzu",), ("yuzu[-_. ]*.AppImage",), ("-f", "-g")),
     "ryujinx": Emulator("Ryujinx", ("ryujinx", "Ryujinx"), ("io.github.ryubing.Ryujinx", "org.ryujinx.Ryujinx"), ("*yujinx*.AppImage",), ("--fullscreen",)),
-    "azahar": Emulator("Azahar", ("azahar",), ("org.azahar_emu.Azahar",), ("[Aa]zahar*.AppImage",)),
+    "azahar": Emulator("Azahar", ("azahar",), ("org.azahar_emu.Azahar",), ("azahar[-_. ]*.AppImage",)),
     "lime3ds": Emulator("Lime3DS", ("lime3ds", "lime3ds-gui"), ("io.github.lime3ds.Lime3DS",), ("lime3ds*.AppImage",)),
     "citra": Emulator("Citra", ("citra-qt", "citra"), ("org.citra_emu.citra",), ("citra-qt*.AppImage",)),
     "melonds": Emulator("melonDS", ("melonDS", "melonds"), ("net.kuribo64.melonDS",), ("melonDS*.AppImage",), ("-f",)),
@@ -152,6 +153,17 @@ def program(key: str) -> apps.Program | None:
 
 def forget() -> None:
     _found.clear()
+    apps.forget()
+
+
+def known(file: str) -> str:
+    """Which emulator a file is, by its name: what somebody points at is opened as that one is."""
+    return next((k for k, e in EMULATORS.items() if apps.is_called(file, list(e.names), list(e.appimages))), "")
+
+
+def asleep(system: str) -> list[str]:
+    """The files of its emulators that are here and are not allowed to run."""
+    return [f for key in SYSTEMS[system].emulators for f in apps.files_of(list(EMULATORS[key].names), list(EMULATORS[key].appimages)) if EMULATORS[key].appimages and not os.access(f, os.X_OK)]
 
 
 def _core_dirs() -> list[Path]:
@@ -208,7 +220,7 @@ def choose(system: str, wanted: str = "") -> dict | None:
     elif key and key not in EMULATORS:
         own = apps.at_path(wanted)
         if own:
-            return {"key": wanted, "label": own.label, "core": ""}
+            return {"key": wanted, "label": EMULATORS[known(wanted)].label if known(wanted) else own.label, "core": ""}
     return next(iter(choices(system)), None)
 
 
@@ -219,7 +231,8 @@ def command(system: str, file: str, wanted: str = "") -> list[str]:
     folder = os.path.dirname(file)
     key = picked["key"]
     if key not in EMULATORS:
-        return apps.at_path(key).command([file], [folder])
+        kind = EMULATORS.get(known(key))
+        return apps.at_path(key).command([*(kind.args if kind and known(key) != "retroarch" else ()), file], [folder])
     args = list(EMULATORS[key].args)
     if key == "retroarch":
         args += ["-L", core(system, picked["core"])]

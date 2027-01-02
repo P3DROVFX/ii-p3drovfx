@@ -394,7 +394,7 @@ FocusScope {
         height: root.height - root.reserved - 2 * margin
         x: root.width - (width + margin) * (1 - sheet.away)
         y: root.reserved + margin
-        sourceComponent: sheet.shown === "game" ? gameSheet : sheet.shown === "settings" ? settingsSheet : powerSheet
+        sourceComponent: sheet.shown === "game" ? gameSheet : sheet.shown === "program" ? programSheet : sheet.shown === "settings" ? settingsSheet : powerSheet
 
         function move(): void {
             if (HubState.sheet !== "")
@@ -425,6 +425,10 @@ FocusScope {
         Component {
             id: gameSheet
             GameSheet {}
+        }
+        Component {
+            id: programSheet
+            ProgramSheet {}
         }
         Component {
             id: settingsSheet

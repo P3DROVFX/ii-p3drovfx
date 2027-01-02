@@ -144,6 +144,13 @@ Singleton {
         root.mark(id, "hidden", on);
     }
 
+    Connections {
+        target: GamesConfig
+        function onEmulatorChosen(): void {
+            root.scan();
+        }
+    }
+
     FileView {
         id: index
         path: `${GamesConfig.cacheDir}/index.json`

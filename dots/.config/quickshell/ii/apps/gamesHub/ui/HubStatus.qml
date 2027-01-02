@@ -32,6 +32,7 @@ Item {
                 missing: "The launcher knows it, but its files are not there any more.",
                 noLauncher: "The launcher that opens it was not found.",
                 noEmulator: "No emulator for this system was found.",
+                asleep: "Its emulator is here, and its file is not allowed to run. Choose it, and it will be.",
                 noWine: "It is a Windows program, and neither umu nor Wine was found.",
                 notExecutable: "Its file is not a program that can be run.",
                 closed: "It opened and closed at once.",
@@ -42,6 +43,9 @@ Item {
     readonly property var actions: {
         if (root.view === "failed") {
             const out = [{ icon: "arrow_back", text: HubText.tr("Back"), act: () => root.leave() }];
+            // First, since it is what has to be done.
+            if (root.code === "noEmulator" || root.code === "asleep")
+                out.unshift({ icon: "folder_open", text: HubText.tr("Choose the program"), act: () => root.chooseProgram() });
             if (root.code !== "busy")
                 out.push({ icon: "refresh", text: HubText.tr("Try again"), act: () => HubState.play(root.game) });
             if (HubState.failure?.log)
@@ -63,6 +67,13 @@ Item {
     function leave(): void {
         HubState.browsing = HubState.failure === null || GameSession.current !== null;
         HubState.failure = null;
+    }
+
+    function chooseProgram(): void {
+        const id = HubState.failure.id;
+        root.leave();
+        HubState.openSheet("program", id);
+        HubState.retry = id;
     }
 
     function act(name: string): bool {

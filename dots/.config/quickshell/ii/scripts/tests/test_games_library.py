@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The gaming mode's library (scripts/games) on a made-up home: what it finds, what it joins and what it runs."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -18,7 +20,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "games"))
 
-from ii_games import about, apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, roms, shops, steam, transfers, vdf, watch  # noqa: E402
+from ii_games import about, apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, programs, roms, shops, steam, transfers, vdf, watch  # noqa: E402
+import games as games_cli  # noqa: E402
 
 
 def write(path, text="", run=False):
@@ -262,6 +265,18 @@ class OwnedTests(Home):
         (self.root / "appcache/librarycache/20").mkdir(parents=True)
         found, warnings = self.owned()
         self.assertEqual((found, len(warnings)), ({"Here": "installed", "Owned": "available"}, 1))
+
+    def test_the_doctor_says_nothing_of_who_it_is(self):
+        write(self.root / "appcache/appinfo/appinfo_00.vdf", self.shard([20]))
+        write(self.root / "config/loginusers.vdf", '"users" { "76561190000000001" { "AccountName" "secretname" "PersonaName" "Somebody" "MostRecent" "1" } }')
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            games_cli.doctor()
+        said = said.getvalue()
+        self.assertIn("licenses: 4 things", said)
+        self.assertIn("names: 1 games", said)
+        for secret in ("secretname", "Somebody", "7656119", str(self.home)):
+            self.assertNotIn(secret, said)
 
     def test_a_form_nobody_knows_is_said_and_the_shop_knows_the_names(self):
         write(self.root / "appcache/appinfo.vdf", struct.pack("<II", 0x07564499, 1) + b"x" * 90)
@@ -521,6 +536,60 @@ class EmulatorTests(Home):
         path = write(self.home / "Applications/pcsx2-v2.3.AppImage", run=True)
         write(self.home / "Applications/pcsx2-v2.4.AppImage")  # not allowed to run
         self.assertEqual(emulators.command("ps2", "/r/a.iso")[0], str(path))
+
+    def test_appimages_wherever_they_are_and_however_they_are_called(self):
+        for name, key in {"Downloads/Eden-Linux-v0.1.0-amd64-gcc-standard.AppImage": "eden", "Área de trabalho/citron_nightly-0237-x86_64_v3.appimage": "citron",
+                          "AppImages/eden.appimage": "eden", "Jogos/Emuladores/Citron/CITRON.AppImage": "citron", ".local/share/AppImage/eden_0.0.4.AppImage": "eden",
+                          "Emulation/eden": "eden"}.items():
+            with self.subTest(name=name):
+                emulators.forget()
+                path = write(self.home / name, run=True)
+                self.assertEqual(emulators.command("switch", "/r/a.nsp"), [str(path), "-f", "-g", "/r/a.nsp"])
+                self.assertEqual([c["key"] for c in emulators.choices("switch")], [key])
+                path.unlink()
+
+    def test_what_is_not_that_emulator(self):
+        for name in ("citra-room.AppImage", "Edenic.AppImage", "my-eden.AppImage", "code/.git/x", "code/deep/eden.AppImage"):
+            write(self.home / name, run=True)
+        self.assertEqual(emulators.choices("switch") + emulators.choices("3ds"), [])
+
+    def test_the_menu_says_where_an_appimage_is(self):
+        path = write(self.home / ".tools/x/y/emu.AppImage", run=True)
+        self.program("env")
+        write(self.home / ".local/share/applications/appimagekit_12-Eden.desktop", f"[Desktop Entry]\nName=Eden\nExec=env DESKTOPINTEGRATION=1 {path} %f\n")
+        write(self.home / ".local/share/applications/Zelda.desktop", f"[Desktop Entry]\nName=Citron\nExec={path} -g /r/zelda.nsp\n")
+        self.assertEqual(emulators.command("switch", "/r/a.nsp"), ["env", "DESKTOPINTEGRATION=1", str(path), "-f", "-g", "/r/a.nsp"])
+        self.assertEqual(len(emulators.choices("switch")), 1)
+
+    def test_a_game_opens_with_an_appimage(self):
+        path = write(self.home / "Downloads/Eden-Linux-v0.1.0-amd64.AppImage")
+        write(self.home / "roms/switch/Celeste.nsp")
+        found = library.scan()["games"]
+        gid = next(iter(found))
+        self.assertEqual(found[gid]["runner"], "")
+        self.assertEqual(launch.explain(gid)["code"], "asleep")
+        # Chosen by the person, and then it is the one for all of that system.
+        self.assertEqual([f["name"] for f in programs.show("switch")["files"]], [path.name])
+        self.assertEqual(programs.use("switch", str(path)), {"ok": True, "system": "switch", "file": str(path), "label": "Eden"})
+        emulators.forget()
+        self.assertEqual(launch.explain(gid)["cmd"][-4:], [str(path), "-f", "-g", str(self.home / "roms/switch/Celeste.nsp")])
+
+    def test_choosing_a_program_in_a_folder(self):
+        mine = write(self.home / "stuff/thing.AppImage")
+        write(self.home / "stuff/notes.txt")
+        (self.home / "stuff/more").mkdir()
+        inside = programs.show("switch", str(self.home / "stuff"))
+        self.assertEqual(([f["name"] for f in inside["files"]], [f["name"] for f in inside["folders"]], inside["up"]), (["thing.AppImage"], ["more"], str(self.home)))
+        self.assertEqual(programs.use("switch", str(mine))["label"], "thing.AppImage")
+        self.assertEqual(emulators.command("switch", "/r/a.nsp", str(mine)), [str(mine), "/r/a.nsp"])
+        self.assertEqual(programs.use("switch", str(self.home / "gone"))["code"], "missing")
+
+    def test_the_folders_that_were_added_in_the_emulator(self):
+        odd = self.home / "Coisas/Meus jogos é"
+        write(odd / "Celeste.nsp")
+        write(self.home / ".config/citron/qt-config.ini", "[UI]\nPaths\\gamedirs\\1\\path=UserNAND\nPaths\\gamedirs\\2\\path=" + str(odd).replace("é", "\\xe9") + "\nPaths\\gamedirs\\3\\path=" + str(self.home / "gone") + "\n")
+        out = roms.scan()
+        self.assertEqual(([g["title"] for g in out["games"]], out["away"]), (["Celeste"], []))
 
 
 class LibraryTests(Home):

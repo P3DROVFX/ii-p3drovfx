@@ -72,6 +72,8 @@ HubSheet {
             const now = emulators.find(e => root.emulatorKey(e) === root.emulator);
             out.push({ icon: "memory", text: HubText.tr("Emulator"), value: now ? now.label : root.emulator, act: () => root.nextEmulator(1), step: way => root.nextEmulator(way) });
         }
+        if (game.source === "emu")
+            out.push({ icon: "folder_open", text: HubText.tr("Choose the program"), value: emulators.length > 1 ? "" : root.details?.runner ?? "", act: () => HubState.openSheet("program", game.id) });
         if (root.ownRun) {
             out.push({ icon: "speed", text: "GameMode", on: root.option("gamemode"), act: () => root.setOption("gamemode", !root.option("gamemode")) });
             out.push({ icon: "monitoring", text: "MangoHud", on: root.option("mangohud"), act: () => root.setOption("mangohud", !root.option("mangohud")) });

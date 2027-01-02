@@ -41,9 +41,11 @@ Singleton {
     /// The workspace the hub was called from, to go back to the game in it.
     property int cameFrom: 0
 
-    /// "", "game", "settings" or "power".
+    /// "", "game", "program", "settings" or "power".
     property string sheet: ""
     property string sheetGame: ""
+    /// The game that did not open, and is opened once its program is chosen.
+    property string retry: ""
 
     /// The game whose page is open, or "".
     property string details: ""
@@ -211,6 +213,7 @@ Singleton {
     }
 
     function openSheet(name: string, id = ""): void {
+        root.retry = "";
         root.sheetGame = id;
         root.sheet = name;
         if (id)
@@ -240,6 +243,16 @@ Singleton {
         id: forget
         interval: 8000
         onTriggered: root.notice = null
+    }
+
+    Connections {
+        target: GamesConfig
+        function onEmulatorChosen(): void {
+            const game = GameLibrary.find(root.retry);
+            root.retry = "";
+            if (game)
+                root.play(game);
+        }
     }
 
     Connections {
