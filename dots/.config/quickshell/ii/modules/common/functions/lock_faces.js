@@ -25,6 +25,13 @@ function isLine(face) {
     return face === "esticado";
 }
 
+// The time a face draws, "0930". Always 0-9, the only digits with a drawing: a locale's own
+// (Arabic, Persian, Bengali) have none.
+function timeDigits(date, twelveHour) {
+    const hours = twelveHour ? date.getHours() % 12 || 12 : date.getHours();
+    return String(hours).padStart(2, "0") + String(date.getMinutes()).padStart(2, "0");
+}
+
 function round2(v) {
     return Math.round(v * 100) / 100;
 }

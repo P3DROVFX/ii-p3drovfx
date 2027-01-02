@@ -6,6 +6,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.panels.lock
 import qs.modules.common.widgets
+import "../../common/functions/lock_faces.js" as LockFaces
 import "../../common/functions/lock_layout.js" as LockLayout
 
 /**
@@ -108,7 +109,7 @@ Item {
     // ── The clock ───────────────────────────────────────────────────────────
     readonly property string face: !root.surface.interactive && GlobalStates.lockFaceTrial !== ""
         ? GlobalStates.lockFaceTrial : Config.options.lock.clockFace
-    readonly property string time: DateTime.hours.padStart(2, "0") + DateTime.minutes
+    readonly property string time: LockFaces.timeDigits(DateTime.clock.date, DateTime.use12HourClock)
 
     // ── In and out ──────────────────────────────────────────────────────────
     // The edge clock that drains the surface runs both ways. The style is gone by 0.24, where

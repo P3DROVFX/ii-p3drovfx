@@ -16,7 +16,7 @@ Item {
     readonly property bool cutout: Config.options.lock.layout === "cutout"
     readonly property string face: !GlobalStates.screenLocked && GlobalStates.lockFaceTrial !== ""
         ? GlobalStates.lockFaceTrial : Config.options.lock.clockFace
-    readonly property string time: DateTime.hours.padStart(2, "0") + DateTime.minutes
+    readonly property string time: LockFaces.timeDigits(DateTime.clock.date, DateTime.use12HourClock)
     readonly property var metrics: LockLayout.metrics(root.width, root.height)
     readonly property real s: root.metrics.s
     readonly property var shape: LockLayout.cutoutShape(root.width, root.height, root.metrics)

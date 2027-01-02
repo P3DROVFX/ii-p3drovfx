@@ -10,7 +10,7 @@ function load(file, names, imports = {}) {
     return new Function(...Object.keys(imports), `${code};return {${names}}`)(...Object.values(imports));
 }
 const Glyphs = load('lock_face_glyphs.js', 'GLYPHS, SLIVERS');
-const Faces = load('lock_faces.js', 'FACES, art, box, isFace, isLine, TALL_REST', { Glyphs });
+const Faces = load('lock_faces.js', 'FACES, art, box, isFace, isLine, timeDigits, TALL_REST', { Glyphs });
 const Layout = load('lock_layout.js', 'metrics, clock, clockStand, clockList, pill, pillSymbols, cutoutShape, cutoutClock, cutoutList', { Faces });
 const Subject = load('lock_subject.js', 'IDENTITY, mul, move, grow, turn, invert, at, cover, stand');
 
@@ -33,6 +33,16 @@ for (const face of Faces.FACES) {
 // A face that isn't one (an old or hand-written config) still tells the time.
 assert.deepEqual(Faces.art('nope', '1234', {}), Faces.art('bloco', '1234', {}));
 assert.equal(Faces.isFace('nope'), false);
+
+// ── The time is always in the digits the faces have, whatever the locale ─────
+const when = (h, m) => new Date(2027, 0, 2, h, m);
+assert.deepEqual([[0, 5], [9, 30], [12, 0], [23, 54]].map(t => Faces.timeDigits(when(...t), false)), ['0005', '0930', '1200', '2354']);
+assert.deepEqual([[0, 5], [9, 30], [12, 0], [23, 54]].map(t => Faces.timeDigits(when(...t), true)), ['1205', '0930', '1200', '1154']);
+for (const file of ['ii/lock/LockStyle.qml', 'ii/oledSaver/AodLockClock.qml']) {
+    const source = fs.readFileSync(path.resolve(root, '../..', file), 'utf8');
+    assert.match(source, /property string time: LockFaces\.timeDigits\(/, file);
+    assert.doesNotMatch(source, /DateTime\.(hours|minutes)\b/, file);
+}
 
 // ── The clock never leaves the screen nor covers what it shares it with ─────
 const SCREENS = [[1920, 1080], [1366, 768], [1280, 800], [2560, 1440], [3440, 1440], [3840, 2160], [1080, 1920], [1200, 1920]];
