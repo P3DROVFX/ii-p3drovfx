@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import qs.modules.common
+import qs.modules.common.functions
 import ".."
 import qs
 import QtQuick
@@ -59,10 +60,15 @@ Singleton {
     // `available` is a readonly composite defined in the dependency section
     // below (pactlPresent && (scrcpyPresent || droidcamCliPresent)).
     property bool running: false
-    onRunningChanged: GlobalStates.phoneMicRunning = running
+    onRunningChanged: {
+        GlobalStates.phoneMicRunning = running
+        if (!running)
+            hearProc.running = false
+    }
     property bool connecting: false
     property bool muted: false
-    property bool monitorEnabled: false  // When true, user hears their own mic through speakers
+    /// "Hear yourself": the phone's microphone plays on this PC's output.
+    readonly property bool monitorEnabled: hearProc.running
     property string pulseSource: ""
     property string activeIp: ""
     property int activePort: 4748
@@ -165,7 +171,7 @@ Singleton {
             checkAvailProc.running = false
             peakMeterTimer.stop()
             micVerifyTimer.stop()
-            monitorProc.running = false
+            hearProc.running = false
             // stopMic() also unloads the null-sink and restores the default
             // sink, which is the safe thing to do when disabling the tab.
             if (root.running) root.stopMic()
@@ -565,16 +571,7 @@ Singleton {
             return
         }
 
-        // Clean up any leftover module-loopback from a previous session.
-        // If the shell crashed/reloaded while "Hear yourself" (monitoring)
-        // was enabled, the loopback module persists in the PipeWire daemon
-        // and `root.monitorEnabled` is reset to false on reload — so
-        // stopMic() would never unload it. The user would then "always
-        // hear their microphone" even without toggling monitor mode.
-        // Unloading here is safe: module-loopback has no side effects
-        // beyond stopping the monitor route.
-        Quickshell.execDetached(["bash", "-c",
-            "pactl unload-module module-loopback 2>/dev/null; true"])
+        root._cleanMonitor()
 
         root.connecting = true
         root.lastError = ""
@@ -1167,9 +1164,7 @@ Singleton {
     function stopMic(): void {
         if (root._backend === "iilink") {
             // The phone's side ends the stream; IiMicService's state clears running.
-            monitorProc.command = ["bash", "-c", "pactl unload-module module-loopback 2>/dev/null; true"]
-            monitorProc.running = true
-            root.monitorEnabled = false
+            hearProc.running = false
             IiMicService.stop()
             return
         }
@@ -1200,15 +1195,7 @@ Singleton {
         micEvidenceRetryTimer.stop()
         micSessionStopProc.running = false
         micSessionStopProc.running = true
-        // ALWAYS unload any module-loopback — not just when monitorEnabled.
-        // This catches leftover loopbacks from a previous shell session where
-        // monitor was toggled but the flag was reset on reload.
-        monitorProc.command = ["bash", "-c",
-            "pactl unload-module module-loopback 2>/dev/null; " +
-            "rm -f /tmp/ii-monitor-loopback-pid 2>/dev/null; " +
-            "true"]
-        monitorProc.running = true
-        root.monitorEnabled = false
+        hearProc.running = false
         root.running = false
         root.connecting = false
         root.pulseSource = ""
@@ -1309,34 +1296,40 @@ Singleton {
     }
 
     /**
-     * Toggles monitor mode — when enabled, the user hears their own
-     * microphone audio through the default speakers. Uses PipeWire
-     * module-loopback to create a path from the null-sink's .monitor
-     * source to the default audio output.
+     * "Hear yourself". The loopback belongs to hear_yourself.py and lives as long as it does:
+     * it ends with the microphone, whoever stops it, and with the shell.
      */
     function toggleMonitor(): void {
-        if (!root.running) return
-        root.monitorEnabled = !root.monitorEnabled
-        if (root.monitorEnabled) {
-            // Create a loopback from DroidCam-Mic.monitor to default output.
-            monitorProc.command = ["bash", "-c",
-                "pactl load-module module-loopback source=" +
-                (root._backend === "iilink" ? IiMicService.sourceName : "DroidCam-Mic.monitor") + " " +
-                "sink=@DEFAULT_SINK@ 2>/dev/null && " +
-                "echo $! > /tmp/ii-monitor-loopback-pid || true"]
-            monitorProc.running = true
-        } else {
-            // Unload the loopback module.
-            monitorProc.command = ["bash", "-c",
-                "pactl unload-module module-loopback 2>/dev/null; " +
-                "rm -f /tmp/ii-monitor-loopback-pid 2>/dev/null; " +
-                "true"]
-            monitorProc.running = true
+        if (hearProc.running) {
+            hearProc.running = false
+        } else if (root.running && root.pulseSource.length > 0) {
+            hearProc.command = ProcUtils.pdeath(["python3", root._hearScript, root.pulseSource])
+            hearProc.running = true
         }
         root.stateChanged()
     }
 
-    Process { id: monitorProc; running: false }
+    readonly property string _hearScript: Directories.scriptPath + "/phone/hear_yourself.py"
+
+    /// A loopback an earlier shell left behind. Only before the microphone is on: it would take
+    /// a new one too.
+    function _cleanMonitor(): void {
+        if (!hearProc.running)
+            Quickshell.execDetached(["python3", root._hearScript, "--clean"])
+    }
+
+    Process {
+        id: hearProc
+        running: false
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.trim() === "speakers")
+                    Quickshell.execDetached(["notify-send", Translation.tr("Hear yourself"),
+                        Translation.tr("Use headphones: near speakers, the phone picks up its own sound and it howls. The volume starts low."),
+                        "-a", "Shell", "-i", "audio-headphones"])
+            }
+        }
+    }
 
     // The ii tools phone's stream drives running/connecting while it is the backend, however it
     // started (this panel, or the phone's own Mic screen).
@@ -1349,13 +1342,15 @@ Singleton {
                 root.running = false
                 root.connecting = false
                 root.pulseSource = ""
-                root.monitorEnabled = false
+                hearProc.running = false
                 root.elapsedMs = 0
                 root._backend = ""
             } else if (root.running && root._backend !== "iilink") {
                 return // a scrcpy/DroidCam session owns the mic
             } else {
                 root._backend = "iilink"
+                if (st === "starting")
+                    root._cleanMonitor()
                 root.connecting = st !== "live"
                 root.running = st === "live"
                 root.pulseSource = st === "live" ? IiMicService.sourceName : ""
