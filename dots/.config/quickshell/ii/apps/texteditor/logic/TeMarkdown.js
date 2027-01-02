@@ -11,9 +11,140 @@ var BULLET = /^(\s*)[-*+]\s+(.*)$/;
 var NUMBERED = /^(\s*)(\d+)[.)]\s+(.*)$/;
 var QUOTE = /^(\s*)>\s?(.*)$/;
 var IMAGE = /^\s*!\[([^\]]*)\]\(([^)]*)\)\s*$/;
-var TABLE_ROW = /^\s*\|(.*)\|\s*$/;
-var TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/;
+var TABLE_RULE_CELL = /^:?-+:?$/;
 var MATH_FENCE = /^\s*\$\$\s*$/;
+
+function isTableRow(line) {
+    var trimmed = String(line ?? "").trim();
+    if (trimmed.length === 0 || trimmed.indexOf("|") < 0)
+        return false;
+    return true;
+}
+
+function parseTableRule(line) {
+    var trimmed = String(line ?? "").trim();
+    if (trimmed.length === 0 || trimmed.indexOf("|") < 0 || trimmed.indexOf("-") < 0)
+        return null;
+    var cells = splitTableCells(trimmed);
+    if (cells.length === 0)
+        return null;
+    var alignments = [];
+    for (var i = 0; i < cells.length; i++) {
+        var c = cells[i].replace(/\s+/g, "");
+        if (!TABLE_RULE_CELL.test(c))
+            return null;
+        var left = c.charAt(0) === ":";
+        var right = c.charAt(c.length - 1) === ":";
+        if (left && right)
+            alignments.push("center");
+        else if (right)
+            alignments.push("right");
+        else
+            alignments.push("left");
+    }
+    return alignments;
+}
+
+function stripInlineMarkdown(text) {
+    var s = String(text ?? "");
+    s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    s = s.replace(/<((?:https?:\/\/)[^>]+)>/g, "$1");
+    s = s.replace(/[`*_~]/g, "");
+    return s.trim();
+}
+
+/**
+ * Wrap bare http(s) URLs in angle brackets so Qt's MarkdownText renders them as
+ * clickable links without touching existing Markdown links, autolinks or inline code.
+ */
+function formatTableCellMarkdown(text) {
+    var s = String(text ?? "");
+    if (s.indexOf("http://") < 0 && s.indexOf("https://") < 0)
+        return s;
+    // Split on inline code spans and existing Markdown links/autolinks so only
+    // bare prose segments are linkified.
+    var tokenRe = /(`[^`]*`|\[[^\]]*\]\([^)]*\)|<https?:\/\/[^>]+>)/g;
+    var parts = s.split(tokenRe);
+    for (var i = 0; i < parts.length; i++) {
+        if (i % 2 === 1)
+            continue;
+        parts[i] = parts[i].replace(/(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g, "<$1>");
+    }
+    return parts.join("");
+}
+
+/**
+ * Compute synchronized pixel widths per column so header and every body row
+ * share the exact same column geometry. Scales proportionally to fill
+ * availableWidth when possible, or falls back to clean minimums for horizontal scroll.
+ */
+function computeTableColumnWidths(headers, rows, availableWidth, cellPadX) {
+    var hList = headers || [];
+    var rList = rows || [];
+    var numCols = hList.length;
+    if (numCols === 0)
+        return [];
+
+    var pad = typeof cellPadX === "number" ? cellPadX : 12;
+    var avail = Math.max(200, Math.floor(Number(availableWidth) || 600));
+    var desired = [];
+    var minW = [];
+    var totalDesired = 0;
+    var totalMin = 0;
+
+    for (var c = 0; c < numCols; c++) {
+        var headerPlain = stripInlineMarkdown(hList[c]);
+        var maxChars = headerPlain.length;
+        var hasUrl = /https?:\/\//.test(String(hList[c] ?? ""));
+        for (var r = 0; r < rList.length; r++) {
+            var raw = String((rList[r] && rList[r][c]) !== undefined ? rList[r][c] : "");
+            if (!hasUrl && /https?:\/\//.test(raw))
+                hasUrl = true;
+            var len = stripInlineMarkdown(raw).length;
+            if (len > maxChars)
+                maxChars = len;
+        }
+        var headerPx = Math.max(56, Math.ceil(headerPlain.length * 8.6 + pad * 2 + 10));
+        var cappedChars = Math.min(maxChars, hasUrl ? 44 : 52);
+        var contentPx = Math.max(64, Math.ceil(cappedChars * 7.6 + pad * 2 + 10));
+        var d = Math.max(88, Math.min(440, Math.max(headerPx, contentPx)));
+        var m = Math.max(84, Math.min(d, 150));
+        desired.push(d);
+        minW.push(m);
+        totalDesired += d;
+        totalMin += m;
+    }
+
+    var widths = [];
+    var sum = 0;
+    if (totalDesired <= avail) {
+        var scale = avail / Math.max(1, totalDesired);
+        for (var i = 0; i < numCols; i++) {
+            var w = Math.floor(desired[i] * scale);
+            widths.push(w);
+            sum += w;
+        }
+        if (sum < avail)
+            widths[numCols - 1] += (avail - sum);
+    } else if (totalMin <= avail) {
+        var extraBudget = avail - totalMin;
+        var extraDemand = Math.max(1, totalDesired - totalMin);
+        for (var j = 0; j < numCols; j++) {
+            var share = Math.floor(extraBudget * (desired[j] - minW[j]) / extraDemand);
+            var w2 = minW[j] + share;
+            widths.push(w2);
+            sum += w2;
+        }
+        if (sum < avail)
+            widths[numCols - 1] += (avail - sum);
+    } else {
+        for (var k = 0; k < numCols; k++) {
+            widths.push(Math.max(minW[k], Math.min(desired[k], 260)));
+        }
+    }
+    return widths;
+}
 
 function splitTableCells(line) {
     var trimmed = String(line).trim();
@@ -153,12 +284,16 @@ function parseBlocks(text) {
         }
 
         // GFM Table (header row + rule row + optional body rows)
-        if (TABLE_ROW.test(line) && i + 1 < n && TABLE_RULE.test(lines[i + 1])) {
+        var tableAligns = (isTableRow(line) && i + 1 < n) ? parseTableRule(lines[i + 1]) : null;
+        if (tableAligns) {
             var tStart = i;
             var headers = splitTableCells(line);
+            while (tableAligns.length < headers.length)
+                tableAligns.push("left");
+            var alignments = tableAligns.slice(0, headers.length);
             var rows = [];
             i += 2;
-            while (i < n && TABLE_ROW.test(lines[i])) {
+            while (i < n && isTableRow(lines[i])) {
                 var rowCells = splitTableCells(lines[i]);
                 while (rowCells.length < headers.length)
                     rowCells.push("");
@@ -170,6 +305,7 @@ function parseBlocks(text) {
                 startLine: tStart,
                 endLine: i - 1,
                 headers: headers,
+                alignments: alignments,
                 rows: rows
             });
             continue;
@@ -271,7 +407,7 @@ function parseBlocks(text) {
                 || CHECKBOX.test(next)
                 || BULLET.test(next)
                 || NUMBERED.test(next)
-                || (TABLE_ROW.test(next) && i + 1 < n && TABLE_RULE.test(lines[i + 1]))) {
+                || (isTableRow(next) && i + 1 < n && parseTableRule(lines[i + 1]) !== null)) {
                 break;
             }
             pLines.push(next);

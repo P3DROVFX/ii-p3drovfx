@@ -5,6 +5,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Qt.labs.qmlmodels
 import Quickshell
+import Quickshell.Widgets
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 import qs.texteditor
@@ -521,74 +523,226 @@ Item {
                     id: tblWrap
                     required property var modelData
                     width: listView.width
-                    height: tblCol.implicitHeight
+                    height: tableCard.implicitHeight
 
-                    ColumnLayout {
-                        id: tblCol
+                    readonly property real cellPadX: 12
+                    readonly property real cellPadY: 10
+                    readonly property var headers: tblWrap.modelData.headers ?? []
+                    readonly property var alignments: tblWrap.modelData.alignments ?? []
+                    readonly property var rows: tblWrap.modelData.rows ?? []
+                    readonly property var colWidths: TeMarkdown.computeTableColumnWidths(
+                        tblWrap.headers,
+                        tblWrap.rows,
+                        root.columnMaxWidth,
+                        tblWrap.cellPadX
+                    )
+                    readonly property var colOffsets: {
+                        const out = [];
+                        let acc = 0;
+                        for (let i = 0; i < tblWrap.colWidths.length; i++) {
+                            out.push(acc);
+                            acc += tblWrap.colWidths[i];
+                        }
+                        return out;
+                    }
+                    readonly property real tableTotalWidth: {
+                        let total = 0;
+                        for (let i = 0; i < tblWrap.colWidths.length; i++)
+                            total += tblWrap.colWidths[i];
+                        return Math.max(root.columnMaxWidth, total);
+                    }
+                    readonly property color colGridLine: ColorUtils.applyAlpha(TeStyle.colDashed, 0.4)
+                    readonly property color colHeaderDivider: ColorUtils.applyAlpha(TeStyle.colDashed, 0.65)
+                    readonly property color colRowAlt: ColorUtils.mix(TeStyle.colControl, TeStyle.colPane, 0.45)
+
+                    function alignmentOf(col: int): int {
+                        const a = String(tblWrap.alignments[col] ?? "left");
+                        if (a === "center")
+                            return Text.AlignHCenter;
+                        if (a === "right")
+                            return Text.AlignRight;
+                        return Text.AlignLeft;
+                    }
+
+                    ClippingRectangle {
+                        id: tableCard
                         width: root.columnMaxWidth
                         x: Math.round((parent.width - width) / 2)
-                        spacing: 4
+                        implicitHeight: tableFlick.height
+                        height: implicitHeight
+                        radius: TeStyle.radiusNormal
+                        color: TeStyle.colControl
 
-                        // Header row
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: headerRow.implicitHeight + 16
-                            radius: TeStyle.radiusSmall
-                            color: TeStyle.colTonal
+                        Flickable {
+                            id: tableFlick
+                            width: parent.width
+                            height: tableInner.implicitHeight + (horizontalBar.visible ? 10 : 0)
+                            contentWidth: tableInner.width
+                            contentHeight: tableInner.implicitHeight
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+                            interactive: contentWidth > width + 1
+                            clip: true
 
-                            RowLayout {
-                                id: headerRow
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 10
+                            TouchpadScrollHandler {
+                                flickable: tableFlick
+                                orientation: Qt.Horizontal
+                            }
+
+                            ScrollBar.horizontal: ScrollBar {
+                                id: horizontalBar
+                                policy: tableFlick.contentWidth > tableFlick.width + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                            }
+
+                            Item {
+                                id: tableInner
+                                width: tblWrap.tableTotalWidth
+                                implicitHeight: tableRowsCol.implicitHeight
+                                height: implicitHeight
+
+                                Column {
+                                    id: tableRowsCol
+                                    width: parent.width
+                                    spacing: 0
+
+                                    // Header row
+                                    Rectangle {
+                                        id: headerBg
+                                        width: tableRowsCol.width
+                                        height: headerCellsRow.implicitHeight
+                                        color: TeStyle.colTonal
+
+                                        Row {
+                                            id: headerCellsRow
+                                            width: parent.width
+                                            spacing: 0
+
+                                            Repeater {
+                                                model: tblWrap.headers
+                                                delegate: Item {
+                                                    id: headerCell
+                                                    required property var modelData
+                                                    required property int index
+
+                                                    width: tblWrap.colWidths[headerCell.index] ?? 120
+                                                    height: headerLabel.implicitHeight + tblWrap.cellPadY * 2
+
+                                                    StyledText {
+                                                        id: headerLabel
+                                                        x: tblWrap.cellPadX
+                                                        y: tblWrap.cellPadY
+                                                        width: Math.max(16, parent.width - tblWrap.cellPadX * 2)
+                                                        text: TeMarkdown.formatTableCellMarkdown(headerCell.modelData)
+                                                        textFormat: Text.MarkdownText
+                                                        font.family: TeStyle.fontMain
+                                                        font.pixelSize: 14
+                                                        font.weight: Font.DemiBold
+                                                        color: TeStyle.colOnTonal
+                                                        linkColor: TeStyle.colPrimary
+                                                        horizontalAlignment: tblWrap.alignmentOf(headerCell.index)
+                                                        wrapMode: Text.Wrap
+                                                        onLinkActivated: link => root._activateLink(link)
+
+                                                        PointingHandLinkHover {}
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 1
+                                            color: tblWrap.colHeaderDivider
+                                        }
+                                    }
+
+                                    // Body rows
+                                    Repeater {
+                                        model: tblWrap.rows
+                                        delegate: Rectangle {
+                                            id: bodyRowRect
+                                            required property var modelData
+                                            required property int index
+
+                                            width: tableRowsCol.width
+                                            height: bodyCellsRow.implicitHeight
+                                            color: bodyRowRect.index % 2 === 0 ? TeStyle.colControl : tblWrap.colRowAlt
+
+                                            Row {
+                                                id: bodyCellsRow
+                                                width: parent.width
+                                                spacing: 0
+
+                                                Repeater {
+                                                    model: bodyRowRect.modelData ?? []
+                                                    delegate: Item {
+                                                        id: bodyCell
+                                                        required property var modelData
+                                                        required property int index
+
+                                                        width: tblWrap.colWidths[bodyCell.index] ?? 120
+                                                        height: bodyLabel.implicitHeight + tblWrap.cellPadY * 2
+
+                                                        StyledText {
+                                                            id: bodyLabel
+                                                            x: tblWrap.cellPadX
+                                                            y: tblWrap.cellPadY
+                                                            width: Math.max(16, parent.width - tblWrap.cellPadX * 2)
+                                                            text: TeMarkdown.formatTableCellMarkdown(bodyCell.modelData)
+                                                            textFormat: Text.MarkdownText
+                                                            font.family: TeStyle.fontMain
+                                                            font.pixelSize: 14
+                                                            lineHeight: 1.4
+                                                            color: TeStyle.colOnControl
+                                                            linkColor: TeStyle.colPrimary
+                                                            horizontalAlignment: tblWrap.alignmentOf(bodyCell.index)
+                                                            wrapMode: Text.Wrap
+                                                            onLinkActivated: link => root._activateLink(link)
+
+                                                            PointingHandLinkHover {}
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: bodyRowRect.index < tblWrap.rows.length - 1
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 1
+                                                color: tblWrap.colGridLine
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Single set of full-height vertical column dividers across header and all rows
                                 Repeater {
-                                    model: tblWrap.modelData.headers ?? []
-                                    delegate: StyledText {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        text: String(modelData ?? "")
-                                        font.family: TeStyle.fontMain
-                                        font.pixelSize: 14
-                                        font.weight: Font.DemiBold
-                                        color: TeStyle.colOnTonal
-                                        wrapMode: Text.WordWrap
+                                    model: tblWrap.colOffsets
+                                    delegate: Rectangle {
+                                        required property real modelData
+                                        required property int index
+                                        visible: index > 0
+                                        x: modelData
+                                        y: 0
+                                        width: 1
+                                        height: tableInner.height
+                                        color: tblWrap.colGridLine
                                     }
                                 }
                             }
                         }
 
-                        // Body rows
-                        Repeater {
-                            model: tblWrap.modelData.rows ?? []
-                            delegate: Rectangle {
-                                id: bodyRowRect
-                                required property var modelData
-                                Layout.fillWidth: true
-                                implicitHeight: bodyRow.implicitHeight + 14
-                                radius: TeStyle.radiusSmall
-                                color: TeStyle.colControl
-
-                                RowLayout {
-                                    id: bodyRow
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 10
-                                    Repeater {
-                                        model: bodyRowRect.modelData ?? []
-                                        delegate: StyledText {
-                                            required property var modelData
-                                            Layout.fillWidth: true
-                                            text: String(modelData ?? "")
-                                            textFormat: Text.MarkdownText
-                                            font.family: TeStyle.fontMain
-                                            font.pixelSize: 14
-                                            color: TeStyle.colOnControl
-                                            wrapMode: Text.WordWrap
-                                            onLinkActivated: link => root._activateLink(link)
-                                        }
-                                    }
-                                }
-                            }
+                        // Crisp outer border over clipped table card
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: tableCard.radius
+                            color: "transparent"
+                            border.width: 1
+                            border.color: ColorUtils.applyAlpha(TeStyle.colDashed, 0.55)
                         }
                     }
                 }

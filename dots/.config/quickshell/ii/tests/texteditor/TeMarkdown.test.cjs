@@ -7,7 +7,14 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../../apps/texteditor/logic/TeMarkdown.js'), 'utf8');
 const MD = vm.runInThisContext(`(() => {
     ${source.replace(/^\.pragma library/, '')}
-    return { parseBlocks, outline, activeHeadingForLine, blockIndexForLine };
+    return {
+        parseBlocks,
+        outline,
+        activeHeadingForLine,
+        blockIndexForLine,
+        computeTableColumnWidths,
+        formatTableCellMarkdown
+    };
 })()`);
 
 test('parseBlocks parses every block type with exact line ranges', () => {
@@ -119,4 +126,40 @@ test('outline skips headings inside fenced code blocks and activeHeadingForLine 
     assert.equal(MD.activeHeadingForLine(headings, 0).title, 'Intro');
     assert.equal(MD.activeHeadingForLine(headings, 5).title, 'Details');
     assert.equal(MD.activeHeadingForLine(headings, 6).title, 'Sub');
+});
+
+test('tables parse column alignments, compute synchronized widths, and linkify bare URLs', () => {
+    const doc = [
+        '| Data | Vaga | Empresa | Detalhes | Link |',
+        '| :--- | :---: | ---: | --- | --- |',
+        '| 29-30/12/2026 | Estágio em Dev | Golden RH | 100% remoto; bolsa R$ 1.700 | https://example.com/job/123 |',
+        '| 23/12/2026 | Dados | Águia | SQL, Python, `https://code.local` | [Ver vaga](https://example.com/2) |'
+    ].join('\n');
+
+    const blocks = MD.parseBlocks(doc);
+    assert.equal(blocks.length, 1);
+    assert.equal(blocks[0].type, 'table');
+    assert.deepEqual(blocks[0].alignments, ['left', 'center', 'right', 'left', 'left']);
+
+    const wide = MD.computeTableColumnWidths(blocks[0].headers, blocks[0].rows, 1400, 12);
+    assert.equal(wide.length, 5);
+    assert.equal(wide.reduce((a, b) => a + b, 0), 1400);
+    assert.ok(wide[3] > wide[0], 'longer details column should be wider than date column');
+
+    const narrow = MD.computeTableColumnWidths(blocks[0].headers, blocks[0].rows, 360, 12);
+    assert.equal(narrow.length, 5);
+    assert.ok(narrow.every(w => w >= 84), 'every column keeps a readable minimum width when scrolling');
+
+    assert.equal(
+        MD.formatTableCellMarkdown('https://example.com/job/123'),
+        '<https://example.com/job/123>'
+    );
+    assert.equal(
+        MD.formatTableCellMarkdown('[Ver vaga](https://example.com/2)'),
+        '[Ver vaga](https://example.com/2)'
+    );
+    assert.equal(
+        MD.formatTableCellMarkdown('code `https://code.local` and https://a.dev/x.'),
+        'code `https://code.local` and <https://a.dev/x>.'
+    );
 });
