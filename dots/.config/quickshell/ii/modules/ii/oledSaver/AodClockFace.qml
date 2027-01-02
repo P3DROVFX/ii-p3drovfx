@@ -5,7 +5,8 @@ import qs.modules.common
 
 /**
  * The Always On Display's own clock, drawn instead of the lock's widgets when
- * `oledSaver.clockStyle` names one of the faces. Shared by the desktop overlay
+ * `oledSaver.clockStyle` names one of the faces, or when the lock's style has
+ * numerals instead of widgets (GlobalStates.aodStyle). Shared by the desktop overlay
  * (OledSaver) and the lock (LockSurface); the anti burn-in shift is applied here,
  * so every face gets it.
  *
@@ -14,7 +15,7 @@ import qs.modules.common
 Item {
     id: root
 
-    property string style: Config.options.oledSaver.clockStyle ?? "widgets"
+    property string style: GlobalStates.aodStyle
     /// False while nothing of the face is on screen: the faces stop their clocks.
     property bool running: true
     // LockSurface supplies its filtered count, or -1 when notifications are disabled.
@@ -41,6 +42,7 @@ Item {
             : root.style === "info" ? infoFace
             : root.style === "almanac" ? almanacFace
             : root.style === "petal" ? petalFace
+            : root.style === "lock" ? lockFace
             : null
     }
 
@@ -86,6 +88,10 @@ Item {
         AodPetalClock {
             running: root.running
         }
+    }
+    Component {
+        id: lockFace
+        AodLockClock {}
     }
     Component {
         id: infoFace

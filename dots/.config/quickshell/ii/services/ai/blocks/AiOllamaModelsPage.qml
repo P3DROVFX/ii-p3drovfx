@@ -23,7 +23,12 @@ Item {
     property bool active: false
     property bool showHeader: true
     property bool fillAvailableHeight: false
+    readonly property bool modelCatalogueCanRefresh: true
     property string query: ""
+
+    function refreshModelCatalogue() {
+        Ai.refreshOllamaModels();
+    }
     property list<string> pulledModels: []
 
     readonly property real rowGap: Appearance.rounding.unsharpenmore
@@ -71,6 +76,7 @@ Item {
 
     onActiveChanged: {
         if (root.active) {
+            Ai.refreshOllamaModels();
             OllamaCatalog.loadCommunityModels(root.query);
             Qt.callLater(customModelInput.forceActiveFocus);
         }

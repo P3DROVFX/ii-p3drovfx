@@ -34,7 +34,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: !Config.neuralLockLayout
+        active: !Config.hostedLockLayout
         sourceComponent: LockWidgetLayer {
             monitorName: root.monitorName
         }
@@ -47,7 +47,10 @@ Item {
         context: LockPreviewContext {
             id: previewContext
         }
-        // A few typed characters, so the field shows the characters' look.
-        Component.onCompleted: previewContext.currentText = "preview"
+        // A few typed characters, so the field shows the characters' look. The numeral layouts
+        // show the clock at rest: typing is another state of theirs.
+        readonly property string sampleText: Config.numeralLockLayout ? "" : "preview"
+        onSampleTextChanged: previewContext.currentText = sampleText
+        Component.onCompleted: previewContext.currentText = sampleText
     }
 }

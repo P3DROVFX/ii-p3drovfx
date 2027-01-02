@@ -13,7 +13,11 @@ Singleton {
     id: root
     property string filePath: Directories.shellConfigPath
     property alias options: configOptionsJsonAdapter
-    readonly property bool neuralLockLayout: root.options.lock.layout === "neural"
+    // Every lock layout but the classic one is a style of its own that LockSurface hosts: no
+    // islands to arrange and no desktop widgets on it. Two of them, `clock` and `cutout`, are
+    // built around the big numerals of `lock.clockFace`.
+    readonly property bool hostedLockLayout: root.options.lock.layout !== "classic"
+    readonly property bool numeralLockLayout: root.options.lock.layout === "clock" || root.options.lock.layout === "cutout"
     readonly property string interfaceLocale: options.language.ui === "auto" ? Qt.locale().name : options.language.ui
     readonly property bool interfaceRtl: Direction.resolve(options.language.direction, Direction.isArabic(interfaceLocale))
     readonly property bool barRtl: Direction.resolve(options.bar.direction, interfaceRtl)
@@ -2274,7 +2278,8 @@ Singleton {
             "bar.mediaPlayer.popupStyle": ["default", "expressive", "android"],
             "cheatsheet.aminoAcidScheme": ["five", "seven", "four"],
             "userProfile.imageStyle": ["initial", "expressive", "custom"],
-            "lock.layout": ["classic", "neural"],
+            "lock.layout": ["classic", "neural", "clock", "cutout"],
+            "lock.clockFace": ["bloco", "trilho", "esticado", "redondo", "serifa"],
             "lock.centerAlignment": ["vertical", "horizontal"],
             "lock.touchKeyboard.show": ["auto", "always", "never"],
             "lock.zoomAnimation.style": ["default", "gnome", "material-shape"],
@@ -7628,7 +7633,11 @@ Singleton {
             }
 
             property JsonObject lock: JsonObject {
-                property string layout: "classic" // classic | neural, independent of wallpaper effects and AOD
+                property string layout: "classic" // classic | neural | clock | cutout
+                // The numerals of `clock` and `cutout` (lock_faces.js), shared by both and by their AOD.
+                property string clockFace: "bloco" // bloco | trilho | esticado | redondo | serifa
+                // `clock` only: the wallpaper's subject (background.depthEffect) in front of the numerals.
+                property bool clockDepth: false
                 property bool useHyprlock: false
                 property bool launchOnStartup: false
                 property JsonObject blur: JsonObject {
@@ -7761,7 +7770,7 @@ Singleton {
                 property bool antiBurnIn: false // periodically shift widgets to prevent OLED burn-in
                 property int cursorHideDelay: 5 // seconds of no mouse movement before the cursor hides again
                 property int lockTimeout: 10 // minutes without input on the lock screen before it turns into the Always On Display; 0 = never
-                property string clockStyle: "widgets" // "widgets" (the lock's widgets in grey) | "flip" | "dial" | "expressive" | "dots" | "analog" | "info" | "almanac" | "petal" (AodClockFace)
+                property string clockStyle: "widgets" // "widgets" (what the lock shows, in grey: its widgets, or its numerals with `clock` and `cutout`) | "flip" | "dial" | "expressive" | "dots" | "analog" | "info" | "almanac" | "petal" (AodClockFace)
             }
 
             property JsonObject osd: JsonObject {

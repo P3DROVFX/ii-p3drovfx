@@ -149,6 +149,21 @@ class OllamaSidebarCatalogueTests(unittest.TestCase):
         self.assertIn("id: ollamaModelsComponent", CONTROL_BAR)
         self.assertIn('root.openView("ollamaModels", "more")', CONTROL_BAR)
 
+    def test_picker_and_ollama_page_refresh_local_models_on_open_and_header_action(self):
+        self.assertIn("readonly property bool modelCatalogueCanRefresh: true", PICKER)
+        self.assertIn("Component.onCompleted:", PICKER)
+        self.assertIn("Ai.refreshOllamaModels();", PICKER)
+        self.assertIn("readonly property bool modelCatalogueCanRefresh: true", PAGE)
+        self.assertIn("function refreshModelCatalogue()", PAGE)
+        on_active = PAGE.split("onActiveChanged: {", 1)[1].split("onQueryChanged:", 1)[0]
+        self.assertIn("Ai.refreshOllamaModels();", on_active)
+
+    def test_single_word_model_names_are_not_wrapped_in_parentheses(self):
+        catalog = (ROOT / "services/ai/ModelCatalog.qml").read_text(encoding="utf-8")
+        llamacpp = (ROOT / "services/ai/LlamaCppCatalog.qml").read_text(encoding="utf-8")
+        self.assertIn("else if (words.length > 1)", catalog)
+        self.assertIn("else if (words.length > 1)", llamacpp)
+
 
 if __name__ == "__main__":
     unittest.main()
