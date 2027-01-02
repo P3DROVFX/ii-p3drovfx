@@ -15,8 +15,12 @@ Item {
     readonly property bool launcher: root.game?.source === "launcher"
     /// Under a launcher the art of before stays, for when it goes.
     property var art: null
-    onGameChanged: if (!root.launcher)
-        root.art = root.game?.art ?? null
+    onGameChanged: root.keep()
+    // Not by `launcher`: at this moment it may still be of the game of before.
+    function keep(): void {
+        if (root.game?.source !== "launcher")
+            root.art = root.game?.art ?? null;
+    }
     readonly property string wanted: root.art?.hero ?? root.art?.header ?? root.art?.cover ?? root.art?.snap ?? ""
     /// It is not a banner, and as large as the screen it would be seen that it is not. Read in
     /// the size of a stamp it is only its colours, which also weighs nothing.
@@ -26,8 +30,7 @@ Item {
 
     onWantedChanged: wait.restart()
     Component.onCompleted: {
-        if (!root.launcher)
-            root.art = root.game?.art ?? null;
+        root.keep();
         root.turn();
     }
 
