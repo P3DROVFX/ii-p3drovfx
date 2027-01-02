@@ -22,9 +22,12 @@ Singleton {
     /// The last one that closed, for the summary after a game.
     readonly property var last: root.newest(true)
     readonly property bool playing: root.current?.state === "running" && !root.current.paused
-    readonly property bool launching: launcher.running
+    readonly property bool launching: launcher.running && launcher.command[2] === "launch"
+    readonly property string launchingId: launcher.wanted
 
     signal opened(session: var)
+    /// The game's own launcher is asking where to install it.
+    signal installing(id: string)
     signal ended(session: var)
     /// `code` is for choosing what to say: notInstalled, offline, missing, noLauncher, noEmulator,
     /// noWine, notExecutable, closed, launcher, timeout. `error` is the program's own last words.
@@ -44,9 +47,19 @@ Singleton {
     }
 
     function launch(id: string): void {
+        root.ask("launch", id);
+    }
+
+    /// Opens the launcher where the game is installed from. It is the one that asks where.
+    function install(id: string): void {
+        root.ask("install", id);
+    }
+
+    function ask(what: string, id: string): void {
         if (launcher.running)
             return;
         launcher.wanted = id;
+        launcher.command = ["python3", GamesConfig.script, what, id];
         launcher.running = true;
     }
 
@@ -116,7 +129,7 @@ Singleton {
     Process {
         id: launcher
         property string wanted: ""
-        command: ["python3", GamesConfig.script, "launch", launcher.wanted]
+        command: []
         stdout: StdioCollector {
             onStreamFinished: {
                 let answer = null;
@@ -128,6 +141,8 @@ Singleton {
                 // One that started and then failed is told by sessions.json.
                 if (!answer.ok && !answer.session)
                     root.failed(launcher.wanted, answer.code, answer.error);
+                else if (answer.ok && launcher.command[2] === "install")
+                    root.installing(launcher.wanted);
                 file.reload();
             }
         }

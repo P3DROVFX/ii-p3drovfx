@@ -17,7 +17,7 @@ INTERNAL = re.compile(r"^\s*//@\s+pragma\s+Internal\s*$", re.M)
 MODULE = re.compile(r"^\s*module\s+(\S+)", re.M)
 MODULE_TREES = {"modules", "panelFamilies", "services"}
 RUNTIME_DOTFILES = {".env", ".active-remote", ".active-branch", ".active-fork", ".active-commit", ".active-local"}
-LOCAL_ENTRIES = {"shell.qml", "gameMode.qml", "gamesHub.qml", "killDialog.qml", "memoryShell.qml"}
+LOCAL_ENTRIES = {"shell.qml", "gameMode.qml", "killDialog.qml", "memoryShell.qml"}
 
 
 def qml_descriptor(source, uri):
@@ -100,7 +100,7 @@ def project_apps(source, target, inherited, relocatable):
             text = entry.read_text(encoding="utf-8")
             # The standalone apps have their own qs module and GlobalStates.
             dest.write_text(f"//@ pragma Env QML2_IMPORT_PATH={inherited}\n{text}", encoding="utf-8")
-        elif entry.name == "settingsApp" and entry.is_dir():
+        elif entry.name in ("settingsApp", "gamesHub") and entry.is_dir():
             project_apps(entry, dest, inherited, relocatable)
         else:
             link_entry(dest, entry, relocatable)

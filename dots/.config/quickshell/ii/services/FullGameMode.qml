@@ -22,7 +22,7 @@ import "modes/ModeSchema.js" as ModeSchema
  * session marker (recover()), so leaving through the overlay and a plain shell restart
  * end up the same way.
  *
- * The gaming mode (gamesHub.qml, a library of games as the whole desktop) is entered the
+ * The gaming mode (apps/gamesHub, a library of games as the whole desktop) is entered the
  * same way and restored by the same marker. It can also be entered from game mode.
  */
 Singleton {

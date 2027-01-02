@@ -249,7 +249,7 @@ Rectangle {
         }
     }
 
-    // Restarts the shell into the gaming mode (gamesHub.qml). Armed first, as the one below.
+    // Restarts the shell into the gaming mode (apps/gamesHub). Armed first, as the one below.
     component GamingModeButton: RippleButton {
         id: gamingModeButton
 

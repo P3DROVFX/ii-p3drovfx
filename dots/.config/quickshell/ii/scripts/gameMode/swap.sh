@@ -4,7 +4,7 @@
 #   swap.sh enter <restoreHyprland 0|1|keep> [gameMode|gamesHub]
 #   swap.sh exit
 #   swap.sh recover   (run by the full shell when it boots after one of them)
-# gameMode.qml is only the game overlay, over a game that is already open. gamesHub.qml is
+# gameMode.qml is only the game overlay, over a game that is already open. apps/gamesHub is
 # the gaming mode: the library of games in place of the desktop.
 #
 # Started with `setsid -f` from the shell it is about to kill, so it survives `qs kill`.
@@ -15,6 +15,14 @@
 set -u
 
 dir="$(cd "$(dirname "$0")/../.." && pwd)"
+# The file each light shell starts from.
+entry() {
+    case "$1" in
+    gamesHub) echo "$dir/apps/gamesHub/shell.qml" ;;
+    *) echo "$dir/$1.qml" ;;
+    esac
+}
+
 state="${XDG_RUNTIME_DIR:-/tmp}/ii-game-mode"
 mkdir -p "$state"
 
@@ -28,7 +36,7 @@ wallpaper_pids() {
 # `qs kill` returns once the instance is gone and takes its helper daemons with it.
 stop_light_shells() {
     for name in gameMode gamesHub; do
-        qs kill -p "$dir/$name.qml" >/dev/null 2>&1
+        qs kill -p "$(entry "$name")" >/dev/null 2>&1
     done
 }
 
@@ -42,7 +50,7 @@ start_full_shell() {
 start_light_shell() {
     local name="$1" token="$$-$1" pid
     echo "$token" > "$state/light"
-    MALLOC_CONF=narenas:1 setsid qs -p "$dir/$name.qml" >"$state/$name.log" 2>&1 9>&- </dev/null &
+    MALLOC_CONF=narenas:1 setsid qs -p "$(entry "$name")" >"$state/$name.log" 2>&1 9>&- </dev/null &
     pid=$!
     # From here on another swap may run: leaving right away is allowed.
     exec 9>&-
@@ -51,7 +59,7 @@ start_light_shell() {
         [ "$(cat "$state/light" 2>/dev/null)" = "$token" ] || return 0
         kill -0 "$pid" 2>/dev/null && continue
         # Quickshell starts itself again after a crash, as another process.
-        qs list -p "$dir/$name.qml" >/dev/null 2>&1 && return 0
+        qs list -p "$(entry "$name")" >/dev/null 2>&1 && return 0
         rm -f "$state/light"
         start_full_shell
         sleep 4
@@ -73,7 +81,7 @@ case "${1:-}" in
 enter)
     restore="${2:-0}"
     name="${3:-gameMode}"
-    [ -f "$dir/$name.qml" ] || { echo "no $name.qml" >&2; exit 2; }
+    [ -f "$(entry "$name")" ] || { echo "no $name.qml" >&2; exit 2; }
     if [ "$restore" != keep ] || [ ! -s "$state/active" ]; then
         rm -f "$state"/wallpaper.*
         [ "$restore" = 1 ] && echo 1 > "$state/active" || echo 0 > "$state/active"

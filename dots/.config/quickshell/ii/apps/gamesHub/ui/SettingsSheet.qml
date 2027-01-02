@@ -1,0 +1,46 @@
+import QtQuick
+import qs.services
+
+HubSheet {
+    id: root
+
+    readonly property var options: GamesConfig.options
+    readonly property var layouts: ["banner", "lists", "hero"]
+    readonly property var everyList: ["continue", "favorites", "new", "steam", "stores", "emulators", "available"]
+
+    title: HubText.tr("Settings")
+    subtitle: HubText.fill("%1 games", GameLibrary.games.length)
+
+    function toggleList(name: string): void {
+        const now = Array.from(root.options.lists);
+        if (!now.includes(name)) {
+            // Back to its usual place among the others.
+            const order = root.everyList;
+            const at = now.findIndex(n => order.indexOf(n) > order.indexOf(name));
+            now.splice(at < 0 ? now.length : at, 0, name);
+            root.options.lists = now;
+        } else if (now.length > 1) {
+            root.options.lists = now.filter(n => n !== name);
+        }
+    }
+
+    rows: [
+        {
+            icon: "view_quilt",
+            text: HubText.tr("Home"),
+            value: HubText.tr({ banner: "Banner and lists", lists: "Lists first", hero: "Large banner" }[root.options.layout] ?? ""),
+            act: () => root.options.layout = root.layouts[(root.layouts.indexOf(root.options.layout) + 1) % 3]
+        },
+        { icon: "toolbar", text: HubText.tr("Show the bar"), on: root.options.showBar, act: () => root.options.showBar = !root.options.showBar }
+    ].concat(root.everyList.map(name => ({
+                icon: "view_list",
+                text: HubText.fill("List: %1", HubText.listName(name)),
+                on: root.options.lists.includes(name),
+                act: () => root.toggleList(name)
+            })), [
+        { icon: "speed", text: "GameMode", on: root.options.gamemode, act: () => root.options.gamemode = !root.options.gamemode },
+        { icon: "monitoring", text: "MangoHud", on: root.options.mangohud, act: () => root.options.mangohud = !root.options.mangohud },
+        { icon: "image", text: HubText.tr("Download missing covers"), on: root.options.downloadArt, act: () => root.options.downloadArt = !root.options.downloadArt },
+        { icon: "refresh", text: HubText.tr("Look for games again"), value: GameLibrary.scanning ? HubText.tr("Looking…") : "", act: () => GameLibrary.scan() }
+    ])
+}

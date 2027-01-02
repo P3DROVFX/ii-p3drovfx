@@ -31,7 +31,7 @@ Scope {
         }
     }
 
-    // Gaming mode. gamesHub.qml registers the same names, so the same key and command close it.
+    // Gaming mode. apps/gamesHub registers the same names, so the same key and command close it.
     IpcHandler {
         target: "gamesHub"
 

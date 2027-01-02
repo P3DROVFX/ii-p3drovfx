@@ -1,27 +1,29 @@
 """What keeps the gaming mode small, and its two ends under the same names."""
 
+import json
 from pathlib import Path
 import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = ROOT / "services/games"
-MODULES = ROOT / "modules/ii/gamesHub"
-ENTRY = ROOT / "gamesHub.qml"
+HUB = ROOT / "apps/gamesHub"
+ENTRY = HUB / "shell.qml"
 
 
 class GamingModeContract(unittest.TestCase):
     def files(self):
-        return [ENTRY, *SERVICES.rglob("*.qml"), *MODULES.rglob("*.qml")]
+        return sorted(HUB.rglob("*.qml"))
 
-    def test_nothing_of_the_full_shell_is_imported(self):
-        allowed = {"qs.services.games", "qs.modules.ii.gamesHub"}
+    def test_it_is_a_root_of_its_own(self):
+        """One import from outside, or a link to it, would bring the code of most of the shell."""
+        self.assertEqual([p.name for p in HUB.rglob("*") if p.is_symlink()], ["scripts"])
         for file in self.files():
             for name in re.findall(r"^import\s+(\S+)", file.read_text(), re.M):
                 with self.subTest(file=file.name, name=name):
-                    self.assertNotIn(".." , name)
-                    if name == "qs" or name.startswith("qs."):
-                        self.assertTrue(name in allowed or name.startswith("qs.modules.ii.gamesHub."), name)
+                    self.assertFalse(name.startswith(('"', "'")), name)
+                    if name.startswith("qs"):
+                        self.assertIn(name, ("qs.services", "qs.ui"))
+        self.assertIn('"gamesHub"', (ROOT / "scripts/startup/build-local-qml.py").read_text())
 
     def test_shortcut_and_command_are_the_same_in_both_shells(self):
         overlay = (ROOT / "modules/ii/overlay/Overlay.qml").read_text()
@@ -36,6 +38,23 @@ class GamingModeContract(unittest.TestCase):
         for file in self.files():
             code = re.sub(r"//.*", "", file.read_text())
             self.assertIsNone(re.search(r"\.(findLast|findLastIndex|toSorted|toReversed|structuredClone|replaceAll|flatMap|flat|at)\(", code), file.name)
+
+    def test_every_text_is_in_every_language(self):
+        used = set()
+        for file in self.files():
+            code = file.read_text()
+            # tr("…"), fill("…", and the texts of a table or a choice given to them.
+            for call in re.finditer(r"HubText\.(?:tr|fill)\(|root\.(?:tr|fill)\(", code):
+                depth, end = 1, call.end()
+                while depth and end < len(code):
+                    depth += {"(": 1, ")": -1}.get(code[end], 0)
+                    end += 1
+                used.update(t for t in re.findall(r'"((?:[^"\\]|\\.)*)"', code[call.end():end]) if re.match(r"[A-Z%]|[a-z]+ .* ", t) or t in ("today", "yesterday"))
+        used -= {"GameMode", "MangoHud"}
+        for file in (HUB / "ui/translations").glob("*.json"):
+            words = json.loads(file.read_text())
+            self.assertEqual(sorted(used - set(words)), [], file.name)
+            self.assertEqual([k for k, v in words.items() if k.count("%1") != v.count("%1")], [], file.name)
 
 
 if __name__ == "__main__":

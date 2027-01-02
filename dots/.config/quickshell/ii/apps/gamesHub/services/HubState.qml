@@ -1,0 +1,132 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+
+/**
+ * Where the person is in the hub. The interface is destroyed while a game or a window covers
+ * it, and this is what it is built again from.
+ */
+Singleton {
+    id: root
+
+    /// "home" or "library".
+    property string page: "home"
+    /// What has the focus: "nav", "hero" or "rows" at home, "nav", "filters" or "grid" in the library.
+    property string zone: "rows"
+    property int nav: 0
+    property int action: 0
+    property int row: 0
+    /// The last game focused in each list, by the list's name.
+    property var places: ({})
+
+    property string filter: "all"
+    property string query: ""
+
+    /// "", "game", "settings" or "power".
+    property string sheet: ""
+    property string sheetGame: ""
+
+    /// { id, code, error, log } of a game that did not open.
+    property var failure: null
+    /// The session that has just ended, until the person goes on to something else.
+    property var summary: null
+    /// The game goes on, and the person wants to see the hub.
+    property bool browsing: false
+    property var notice: null
+
+    readonly property string view: {
+        if (root.failure)
+            return "failed";
+        if (root.browsing)
+            return "hub";
+        if (GameSession.launching)
+            return "launching";
+        const open = GameSession.current;
+        return !open ? "hub" : open.state === "running" ? "playing" : "launching";
+    }
+    /// The game the status screen is about.
+    readonly property string subject: root.failure?.id ?? GameSession.current?.id ?? GameSession.launchingId
+
+    function remember(list: string, id: string): void {
+        if (root.places[list] === id)
+            return;
+        root.places = Object.assign({}, root.places, { [list]: id });
+    }
+
+    function go(page: string, zone: string): void {
+        root.summary = null;
+        root.page = page;
+        root.nav = page === "home" ? 0 : 1;
+        root.zone = zone;
+    }
+
+    /// Opens a game, or whatever can be done about one that does not open.
+    function play(game: var): void {
+        root.summary = null;
+        root.failure = null;
+        root.sheet = "";
+        // A second game over the first would be two games fighting for the same memory.
+        const open = GameSession.current;
+        if (open && open.id !== game.id) {
+            root.failure = { id: open.id, code: "busy", error: "", log: "" };
+            return;
+        }
+        root.browsing = false;
+        if (open)
+            return;
+        if (game.state === "available")
+            GameSession.install(game.id);
+        else if (game.state === "downloading")
+            root.openSheet("game", game.id);
+        else
+            GameSession.launch(game.id);
+    }
+
+    function openSheet(name: string, id = ""): void {
+        root.sheetGame = id;
+        root.sheet = name;
+        if (id)
+            GameLibrary.open(id);
+    }
+
+    function say(text: string, undo = null): void {
+        root.notice = { text: text, undo: undo };
+        forget.restart();
+    }
+
+    function undo(): void {
+        const back = root.notice?.undo;
+        root.notice = null;
+        if (back)
+            back();
+    }
+
+    Timer {
+        id: forget
+        interval: 8000
+        onTriggered: root.notice = null
+    }
+
+    Connections {
+        target: GameSession
+        function onEnded(session: var): void {
+            root.browsing = false;
+            root.failure = null;
+            root.summary = session;
+            root.page = "home";
+            root.zone = "hero";
+            root.action = 0;
+            root.row = 0;
+            root.remember("continue", session.id);
+        }
+        function onFailed(id: string, code: string, error: string): void {
+            root.failure = { id: id, code: code, error: error, log: GameSession.last?.id === id ? GameSession.last.log : "" };
+            root.action = 0;
+        }
+        function onInstalling(id: string): void {
+            root.say(HubText.fill("%1 opens its own window to install", HubText.source(GameLibrary.find(id))));
+        }
+    }
+}

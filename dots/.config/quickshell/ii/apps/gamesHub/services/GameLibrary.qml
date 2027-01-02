@@ -30,7 +30,10 @@ Singleton {
     property var current: null
 
     function scan(): void {
-        if (!scanner.running)
+        // One that is half way may have read what has just changed before it did.
+        if (scanner.running)
+            scanner.again = true;
+        else
             scanner.running = true;
     }
 
@@ -61,6 +64,10 @@ Singleton {
     function list(name: string): var {
         const here = root.shown.filter(g => g.state !== "available");
         switch (name) {
+        case "all":
+            return root.shown;
+        case "hidden":
+            return root.games.filter(g => g.hidden);
         case "continue":
             return here.filter(g => g.last > 0);
         case "favorites":
@@ -121,13 +128,19 @@ Singleton {
 
     Process {
         id: scanner
+        property bool again: false
         command: ["python3", GamesConfig.script, "scan"]
         onExited: code => {
             if (code !== 0)
                 console.warn("[GameLibrary] scan ended with", code);
             // A file that did not exist when this started is not being watched.
             index.reload();
-            root.fetchArt();
+            if (scanner.again) {
+                scanner.again = false;
+                Qt.callLater(root.scan);
+            } else {
+                root.fetchArt();
+            }
         }
     }
 

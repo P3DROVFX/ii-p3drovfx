@@ -8,10 +8,9 @@ import Quickshell.Io
 /**
  * The gaming mode's own settings, in gaming-mode.json beside config.json.
  *
- * Nothing in services/games imports qs.modules.common or qs.services: one reference to
- * Config or Appearance brings the whole shell's settings and the services behind them, and
- * the gaming mode exists to not have them in memory. scripts/tests/test_gaming_mode_contract.py
- * checks it. scripts/games reads the same file.
+ * Config and Appearance are the full shell's, and bring all its settings and the services
+ * behind them. The gaming mode exists to not have them in memory. scripts/games reads the
+ * same file.
  */
 Singleton {
     id: root
@@ -36,6 +35,12 @@ Singleton {
 
         JsonAdapter {
             id: adapter
+
+            /// The screen the hub is on. Empty is the one with the focus when it starts.
+            property string monitor: ""
+            /// As pt_BR. Empty is the system's.
+            property string language: ""
+            property bool showBar: true
 
             /// "banner" (the game and two lists), "lists" or "hero".
             property string layout: "banner"
