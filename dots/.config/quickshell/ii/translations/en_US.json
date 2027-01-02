@@ -21289,5 +21289,14 @@
     "Files not found": "Files not found",
     "No emulator installed": "No emulator installed",
     "Bring back removed games": "Bring back removed games",
-    "Removed from library": "Removed from library"
+    "Removed from library": "Removed from library",
+    "Keep for later": "Keep for later",
+    "On this network": "On this network",
+    "Release to keep": "Release to keep",
+    "Release to read": "Release to read",
+    "On its way": "On its way",
+    "Not sent": "Not sent",
+    "The device did not answer": "The device did not answer",
+    "1 file to send": "1 file to send",
+    "%1 files to send": "%1 files to send"
 }

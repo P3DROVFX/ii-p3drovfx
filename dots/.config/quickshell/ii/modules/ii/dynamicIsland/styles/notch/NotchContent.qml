@@ -80,8 +80,7 @@ Item {
      * property rebind the way it is for the legacy widgets - and reloading the one
      * loader would rebuild the contracted face and cut to the card in a single frame.
      * So the card is loaded beside it and the two crossfade on the island's own growth:
-     * `expandReveal` is that blend, and every activity without a card (LocalSend's drop
-     * flow included, which the legacy widget draws from `isExpanded`) keeps the old
+     * `expandReveal` is that blend, and every activity without a card keeps the old
      * one-loader path with the blend pinned at 0.
      */
     readonly property bool hasOwnExpandedFace: IslandRegistry.hasPresentation(content.displayedId, "expanded")
@@ -150,14 +149,21 @@ Item {
      * An incoming transfer, as opposed to files being sent.
      *
      * Receiving is a question - accept or reject - and the popup already asks it in a
-     * tall, narrow card. The island's own LocalSend face is the wide drop target for
-     * sending, which is a different job; this draws the popup's card instead.
+     * tall, narrow card. The island's own faces are about sending, which is a different
+     * job; this draws the popup's card instead.
      */
     readonly property bool isLocalSendRequest: content.displayedId === "localSend"
         && GlobalStates.islandOwnsLocalSendRequest
         && LocalSend.currentTransfer !== null
         // A drag still wants the drop target, even mid-transfer.
         && !content.controller.sources.localSend.dragHovering
+    /** Files (or text) held over the island: what can take them, over whatever face it had. */
+    readonly property bool isDropTargets: content.displayedId === "localSend"
+        && content.controller.sources.localSend.dragHovering
+    property real dropReveal: content.isDropTargets ? 1 : 0
+    Behavior on dropReveal {
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(content)
+    }
     /** The dashboard is on, or on its way: it crossfades over the faces, see below. */
     readonly property bool isDashboard: content.activityId === "dashboard"
 
@@ -611,49 +617,6 @@ Item {
                 value: 1
             }
 
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("isDragOverNotch") ? widgetLoader.item : null
-                property: "isDragOverNotch"
-                value: content.controller.sources.localSend.dragHovering
-            }
-
-            // LocalSend's drop state lives in its source; the widget is handed it.
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("serviceChoice") ? widgetLoader.item : null
-                property: "serviceChoice"
-                value: content.controller.sources.localSend.serviceChoice
-            }
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("queueFiles") ? widgetLoader.item : null
-                property: "queueFiles"
-                value: content.controller.sources.localSend.queueFiles
-            }
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("leftHover") ? widgetLoader.item : null
-                property: "leftHover"
-                value: content.controller.sources.localSend.dragHovering && content.controller.sources.localSend.dragColumn === 0
-            }
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("middleHover") ? widgetLoader.item : null
-                property: "middleHover"
-                value: content.controller.sources.localSend.dragHovering && content.controller.sources.localSend.dragColumn === 1
-            }
-            Binding {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("rightHover") ? widgetLoader.item : null
-                property: "rightHover"
-                value: content.controller.sources.localSend.dragHovering && content.controller.sources.localSend.dragColumn === 2
-            }
-            // ...and when the widget ends a choice itself (KDE Connect's send completing),
-            // the source hears of it.
-            Connections {
-                target: widgetLoader.item && widgetLoader.item.hasOwnProperty("serviceChoice") ? widgetLoader.item : null
-                ignoreUnknownSignals: true
-                function onServiceChoiceChanged() {
-                    if (widgetLoader.item.serviceChoice === 0)
-                        content.controller.sources.localSend.serviceChoice = 0;
-                }
-            }
-
             /**
              * In on load, out as the expanded card takes its place.
              *
@@ -664,7 +627,7 @@ Item {
              */
             readonly property real shown: (widgetLoader.status === Loader.Ready
                 || widgetLoader.status === Loader.Loading) ? 1 : 0
-            opacity: widgetLoader.shown * (1 - content.expandReveal)
+            opacity: widgetLoader.shown * (1 - content.expandReveal) * (1 - content.dropReveal)
             scale: 0.96 + 0.04 * widgetLoader.shown
             Behavior on opacity {
                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(widgetLoader)
@@ -697,9 +660,20 @@ Item {
                     ? Math.min(IslandRegistry.heightFor(content.displayedId, "expanded"), content.expandedFaceHeight)
                     : IslandRegistry.heightFor(content.displayedId, "expanded")
             active: content.hasOwnExpandedFace && (content.expanded || content.expandReveal > 0.01)
-            visible: content.expandReveal > 0.001
+            visible: expandedFace.opacity > 0.001
             source: content.expandedSourcePath
-            opacity: content.expandReveal
+            opacity: content.expandReveal * (1 - content.dropReveal)
+        }
+
+        // ── Where a drag can land ────────────────────────────────────────────────
+        // It fills the live surface, unlike a card: the targets are aimed at while it grows.
+        Loader {
+            id: dropTargets
+            anchors.fill: parent
+            active: content.isDropTargets || content.dropReveal > 0.001
+            visible: content.dropReveal > 0.001
+            opacity: content.dropReveal
+            source: active ? Quickshell.shellPath("modules/ii/dynamicIsland/activities/send/SendTargets.qml") : ""
         }
 
         // ── Search ───────────────────────────────────────────────────────────────

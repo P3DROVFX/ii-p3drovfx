@@ -283,8 +283,8 @@ Singleton {
     readonly property bool ownsPhoneCall: root.enabled && root.widgetEnabled("phoneCall")
     readonly property bool ownsKeyboardPopup: root.enabled && root.widgetEnabled("keyboard")
     readonly property bool ownsLocalSendPopup: root.enabled && root.widgetEnabled("localSend")
-    /** Whether the drag panel offers a KDE Connect column beside LocalSend. */
-    readonly property bool kdeConnectColumnEnabled: {
+    /** Whether the drag panel may offer the phone (ii tools or KDE Connect) beside LocalSend. */
+    readonly property bool phoneTargetEnabled: {
         if (root.modern) {
             const widgets = root.modern.widgets;
             const entry = widgets ? widgets.localSend : null;
