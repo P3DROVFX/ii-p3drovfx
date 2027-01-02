@@ -25,7 +25,7 @@ FocusScope {
     /// Where the focus is, for the hints.
     readonly property string place: {
         if (HubState.zone === "bar")
-            return HubState.bar === HubState.barCount - 1 ? "volume" : "bar";
+            return HubState.barPlace === "workspace" ? "bar" : HubState.barPlace;
         if (HubState.view !== "hub")
             return "status";
         if (HubState.sheet !== "" || !page.item)
@@ -108,11 +108,12 @@ FocusScope {
             HubState.bar = Math.min(HubState.barCount - 1, HubState.bar + 1);
             break;
         case "accept":
-            HubState.barPressed();
+        case "menu":
+            HubState.barPressed(name);
             break;
         case "previous":
         case "next":
-            if (HubState.bar === HubState.barCount - 1)
+            if (HubState.barPlace === "volume")
                 HubAudio.change(name === "next" ? 0.05 : -0.05);
             break;
         case "down":

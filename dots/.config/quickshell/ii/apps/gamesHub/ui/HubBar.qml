@@ -3,20 +3,21 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import Quickshell.Wayland
+import Quickshell.Widgets
 import qs.modules.common
 import qs.services
 
 /**
- * The gaming mode's bar: workspaces, time, volume and battery. It opens no panel and starts
- * no service, and a game in full screen covers it.
+ * The gaming mode's bar: workspaces, time, the programs of the tray, volume and battery. It
+ * opens no panel, and a game in full screen covers it.
  */
 PanelWindow {
     id: root
 
     readonly property var monitor: Hyprland.monitorFor(root.screen)
     readonly property var workspaces: Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor === root.monitor)
-    /// The workspaces and then the volume, or -1 while the focus is in the hub.
-    readonly property int focused: HubState.zone === "bar" ? HubState.bar : -1
+    /// The workspaces, the tray and then the volume, or -1 while the focus is in the hub.
+    readonly property int focused: HubState.zone === "bar" && !root.monitor?.activeWorkspace?.toplevels?.values?.length ? HubState.bar : -1
     readonly property var controllerBattery: UPower.devices.values.find(d => d.type === UPowerDeviceType.GamingInput) ?? null
     readonly property var battery: UPower.displayDevice
 
@@ -34,7 +35,19 @@ PanelWindow {
     Binding {
         target: HubState
         property: "barCount"
-        value: root.workspaces.length + 1
+        value: root.workspaces.length + HubTray.items.length + 1
+    }
+    Binding {
+        target: HubState
+        property: "barPlace"
+        value: HubState.bar < root.workspaces.length ? "workspace" : HubState.bar < HubState.barCount - 1 ? "tray" : "volume"
+    }
+    // A program that closed takes its place with it.
+    Connections {
+        target: HubTray
+        function onItemsChanged(): void {
+            HubState.bar = Math.max(0, Math.min(HubState.bar, HubState.barCount - 1));
+        }
     }
     Component.onDestruction: {
         HubState.barCount = 0;
@@ -44,9 +57,13 @@ PanelWindow {
 
     Connections {
         target: HubState
-        function onBarPressed(): void {
-            const workspace = root.workspaces[HubState.bar];
-            if (workspace)
+        function onBarPressed(name: string): void {
+            const workspace = root.workspaces[HubState.bar], item = HubTray.items[HubState.bar - root.workspaces.length];
+            if (!workspace && item)
+                name === "menu" ? HubTray.openMenu(item) : HubTray.press(item);
+            else if (name === "menu")
+                return;
+            else if (workspace)
                 root.visit(workspace);
             else
                 HubAudio.toggleMute();
@@ -169,6 +186,63 @@ PanelWindow {
     }
 
     Pill {
+        visible: HubTray.items.length > 0
+        anchors {
+            right: state.left
+            rightMargin: Math.round(8 * HubTheme.u)
+        }
+
+        Repeater {
+            model: HubTray.items
+
+            Item {
+                id: program
+                required property var modelData
+                required property int index
+                readonly property bool focused: root.focused === root.workspaces.length + program.index
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(22 * HubTheme.u)
+                height: width
+
+                Rectangle {
+                    opacity: program.focused ? 1 : over.containsMouse ? 0.3 : 0
+                    visible: opacity > 0
+                    scale: 0.6 + 0.4 * opacity
+                    Behavior on opacity {
+                        HubMove {}
+                    }
+                    anchors.fill: parent
+                    anchors.margins: Math.round(-5 * HubTheme.u)
+                    radius: height / 2
+                    color: HubTheme.m3primary
+                }
+                IconImage {
+                    anchors.fill: parent
+                    source: program.modelData.icon
+                }
+                MouseArea {
+                    id: over
+                    anchors.fill: parent
+                    anchors.margins: Math.round(-5 * HubTheme.u)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: event => {
+                        if (event.button === Qt.RightButton)
+                            HubTray.openMenu(program.modelData);
+                        else if (event.button === Qt.MiddleButton)
+                            program.modelData.secondaryActivate();
+                        else
+                            HubTray.press(program.modelData);
+                    }
+                    onWheel: event => program.modelData.scroll(event.angleDelta.y, false)
+                }
+            }
+        }
+    }
+
+    Pill {
+        id: state
         anchors {
             right: parent.right
             rightMargin: Math.round(16 * HubTheme.u)
@@ -176,7 +250,7 @@ PanelWindow {
 
         Rectangle {
             id: sound
-            readonly property bool focused: root.focused === root.workspaces.length
+            readonly property bool focused: root.focused === HubState.barCount - 1
             anchors.verticalCenter: parent.verticalCenter
             width: soundRow.width + Math.round(16 * HubTheme.u)
             height: Math.round(30 * HubTheme.u)

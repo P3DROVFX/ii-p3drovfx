@@ -23,6 +23,8 @@ Singleton {
     /// The bar is another window: it says how many things it has, and hears when one is pressed.
     property int bar: 0
     property int barCount: 0
+    /// What is focused there: "workspace", "tray" or "volume".
+    property string barPlace: "workspace"
     property int action: 0
     property int row: 0
     /// The last game focused in each list, by the list's name.
@@ -54,7 +56,8 @@ Singleton {
     /// Closing a game takes two presses, and a third one when it does not go: "", "armed", "asked" or "stuck".
     property string closing: ""
 
-    signal barPressed
+    /// "accept" or "menu".
+    signal barPressed(name: string)
 
     readonly property string view: {
         if (root.failure)

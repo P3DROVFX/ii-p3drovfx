@@ -13,7 +13,7 @@ Rectangle {
     property string title: ""
     property var game: null
     property string subtitle: ""
-    /// { icon, text, value, on, act, step, close }: `on` makes it a switch, `step` is what left (-1)
+    /// { icon, text, value, on, act, step, close, off }: `off` cannot be pressed, `on` makes it a switch, `step` is what left (-1)
     /// and right (1) do, and `close` closes the sheet after it.
     property var rows: []
     property var facts: []
@@ -71,7 +71,7 @@ Rectangle {
     function press(index: int): void {
         const row = root.rows[index];
         root.index = index;
-        if (!row)
+        if (!row || row.off)
             return;
         HubSound.play("accept");
         row.act();
@@ -155,6 +155,7 @@ Rectangle {
 
             width: ListView.view.width
             height: root.line
+            opacity: line.row.off ? 0.45 : 1
             radius: Math.round(20 * HubTheme.u)
             color: !focused && hover.containsMouse ? HubTheme.m3surfaceContainerHigh : "transparent"
 

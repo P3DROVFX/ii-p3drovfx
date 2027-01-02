@@ -26,6 +26,8 @@ Rectangle {
             return [t("accept", "Choose"), t("back", "See the library")];
         case "volume":
             return [t("accept", "Mute"), t("next", "Volume"), t("back", "Back")];
+        case "tray":
+            return [t("accept", "Open"), t("menu", "Options"), t("back", "Back")];
         case "bar":
         case "nav":
             return [t("accept", "Choose"), t("back", "Back"), t("search", "Search")];

@@ -7,8 +7,8 @@
 // of the shell it would still load the code of GlobalStates, and with it of most services:
 // QML loads every singleton that a file could use, used or not.
 //
-// Differences from shell.qml's pragmas: no UseQApplication, since QtWidgets is only for the
-// tray's menus. The reasons for the others are in shell.qml.
+// Differences from shell.qml's pragmas: no UseQApplication, since QtWidgets would only be
+// for the menus of the tray, which ui/TrayMenu.qml draws by itself. The reasons for the others are in shell.qml.
 //@ pragma Env QS_NO_RELOAD_POPUP=1
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
@@ -96,6 +96,28 @@ ShellRoot {
         }
     }
 
+    /// The menu of a program of the tray.
+    LazyLoader {
+        id: tray
+        property bool wanted: false
+        active: tray.wanted
+        onActiveChanged: if (!tray.active)
+            Qt.callLater(gc)
+
+        TrayWindow {
+            screen: root.screen
+            onGone: tray.wanted = false
+        }
+    }
+
+    Connections {
+        target: HubTray
+        function onChosenChanged(): void {
+            if (HubTray.chosen)
+                tray.wanted = true;
+        }
+    }
+
     /// An empty workspace, where the hub is what there is.
     function show(): void {
         const from = Hyprland.focusedMonitor ?? surface.monitor;
@@ -114,7 +136,9 @@ ShellRoot {
     function command(name: string): void {
         if (surface.locked)
             return;
-        if (HubState.menu)
+        if (HubTray.chosen)
+            name === "home" ? HubTray.chosen = null : tray.item?.command(name);
+        else if (HubState.menu)
             name === "home" ? HubState.closeMenu() : menu.item?.command(name);
         else if (name !== "home")
             surface.command(name);

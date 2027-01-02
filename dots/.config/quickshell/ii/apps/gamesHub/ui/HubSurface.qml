@@ -93,7 +93,7 @@ PanelWindow {
     Binding {
         target: HubPad
         property: "mode"
-        value: root.locked || !(root.inFront || HubState.menu) ? "game" : GameSession.current ? "alone" : "hub"
+        value: root.locked || !(root.inFront || HubState.menu || HubTray.chosen) ? "game" : GameSession.current ? "alone" : "hub"
     }
 
     property bool locked: false
