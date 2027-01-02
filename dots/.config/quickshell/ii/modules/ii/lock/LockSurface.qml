@@ -902,6 +902,10 @@ MouseArea {
             readOnly: !root.interactive
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhSensitiveData
+            // Unseen, a blinking cursor would redraw the whole screen twice a second.
+            readonly property bool cursorless: root.drawsField
+            onCursorlessChanged: passwordBox.cursorVisible = passwordBox.activeFocus && !passwordBox.cursorless
+            onCursorVisibleChanged: if (passwordBox.cursorVisible && passwordBox.cursorless) passwordBox.cursorVisible = false
 
             // Synchronizing (across monitors) and unlocking
             onTextChanged: root.context.currentText = this.text
