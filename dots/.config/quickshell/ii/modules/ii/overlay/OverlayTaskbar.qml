@@ -46,6 +46,9 @@ Rectangle {
         y: root.padding
         spacing: 6
 
+        FullGameModeButton {}
+        GamingModeButton {}
+        Separator {}
         GearButton {}
         Separator {}
         ListView {
@@ -110,9 +113,6 @@ Rectangle {
         BatteryWidget {
             visible: Battery.available
         }
-        Separator {}
-        GamingModeButton {}
-        FullGameModeButton {}
     }
 
     Rectangle {
@@ -249,22 +249,26 @@ Rectangle {
         }
     }
 
-    // Restarts the shell into the gaming mode (apps/gamesHub). Armed first, as the one below.
-    component GamingModeButton: RippleButton {
+    // Restarts the shell into the gaming mode (apps/gamesHub). Armed first, as the one beside it.
+    component GamingModeButton: NeuralButton {
         id: gamingModeButton
 
         property bool armed: false
 
         Layout.alignment: Qt.AlignVCenter
+        Layout.rightMargin: 4
         implicitHeight: 40
-        implicitWidth: gamingModeRow.implicitWidth + 16
+        minimumWidth: 0
         buttonRadius: Appearance.rounding.small
-        toggled: armed
+        buttonRadiusPressed: Appearance.rounding.verysmall
+        textWidth: 120
+        textSize: Appearance.font.pixelSize.normal
+        tone: NeuralButton.Tone.Primary
+        emphasized: armed
+        materialIcon: "stadia_controller"
+        mainText: armed ? Translation.tr("Restart into gaming mode?") : Translation.tr("Gaming mode")
+        busy: armed && FullGameMode.switching
         enabled: !FullGameMode.switching
-
-        colBackgroundToggled: Appearance.colors.colSecondaryContainer
-        colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
-        colRippleToggled: Appearance.colors.colSecondaryContainerActive
 
         Behavior on implicitWidth { FastAnimation {} }
 
@@ -275,6 +279,7 @@ Rectangle {
             } else {
                 armed = true;
                 gamingArmTimeout.restart();
+                glow();
             }
         }
 
@@ -288,32 +293,6 @@ Rectangle {
             function onOverlayOpenChanged() {
                 if (!GlobalStates.overlayOpen)
                     gamingModeButton.armed = false;
-            }
-        }
-
-        contentItem: Item {
-            implicitWidth: gamingModeRow.implicitWidth
-            implicitHeight: 32
-
-            Row {
-                id: gamingModeRow
-                anchors.centerIn: parent
-                spacing: 6
-
-                MaterialSymbol {
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconSize: 24
-                    text: "stadia_controller"
-                    fill: gamingModeButton.armed ? 1 : 0
-                    color: gamingModeButton.armed ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                }
-                StyledText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: gamingModeButton.armed
-                    text: Translation.tr("Restart into gaming mode?")
-                    color: Appearance.colors.colOnSecondaryContainer
-                    font.pixelSize: Appearance.font.pixelSize.small
-                }
             }
         }
 
@@ -380,7 +359,7 @@ Rectangle {
                 MaterialSymbol {
                     anchors.verticalCenter: parent.verticalCenter
                     iconSize: 24
-                    text: FullGameMode.running ? "logout" : "sports_esports"
+                    text: FullGameMode.running ? "logout" : "close"
                     fill: gameModeButton.toggled ? 1 : 0
                     color: gameModeButton.armed ? Appearance.colors.colOnErrorContainer
                         : gameModeButton.toggled ? Appearance.colors.colOnSecondaryContainer
