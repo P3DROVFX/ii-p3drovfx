@@ -387,7 +387,10 @@ Singleton {
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                root.maxAvailableCpuString = (parseFloat(outputCollector.text) / 1000).toFixed(0) + " GHz"
+                const mhz = parseFloat(outputCollector.text);
+                // A virtual machine does not say.
+                if (mhz > 0)
+                    root.maxAvailableCpuString = (mhz / 1000).toFixed(0) + " GHz";
             }
         }
     }
