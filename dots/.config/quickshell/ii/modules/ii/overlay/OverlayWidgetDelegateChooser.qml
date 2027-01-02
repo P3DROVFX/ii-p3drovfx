@@ -16,6 +16,8 @@ import qs.modules.ii.overlay.notes
 import qs.modules.ii.overlay.media
 import qs.modules.ii.overlay.discordVoice
 import qs.modules.ii.overlay.perfMonitor
+import qs.modules.ii.overlay.notifications
+import qs.modules.ii.overlay.quickToggles
 
 DelegateChooser {
     id: root
@@ -31,4 +33,6 @@ DelegateChooser {
     DelegateChoice { roleValue: "media"; MediaContent {} }
     DelegateChoice { roleValue: "discordVoice"; DiscordVoiceOverlay {} }
     DelegateChoice { roleValue: "perfMonitor"; PerfMonitor {} }
+    DelegateChoice { roleValue: "notifications"; NotificationsOverlay {} }
+    DelegateChoice { roleValue: "quickToggles"; QuickTogglesOverlay {} }
 }
