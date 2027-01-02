@@ -80,6 +80,10 @@ Item {
             else if (root.game)
                 HubState.zone = "grid";
             return true;
+        case "details":
+            if (root.game)
+                HubState.openDetails(root.game.id);
+            return true;
         case "menu":
             if (root.game)
                 HubState.openSheet("game", root.game.id);

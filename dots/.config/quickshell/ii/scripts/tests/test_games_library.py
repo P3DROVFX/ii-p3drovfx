@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "games"))
 
-from ii_games import apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, roms, shops, steam, transfers, vdf, watch  # noqa: E402
+from ii_games import about, apps, art, emulators, heroic, launch, launchers, library, lutris, model, owned, paths, roms, shops, steam, transfers, vdf, watch  # noqa: E402
 
 
 def write(path, text="", run=False):
@@ -763,6 +763,84 @@ class FormatTests(unittest.TestCase):
         self.assertTrue(art.same_game("Hades", "Hades"))
         self.assertFalse(art.same_game("Hades", "Hades II Soundtrack"))
         self.assertFalse(art.same_game("Dark Souls", "Dark Souls 3"))
+
+
+class AboutTests(Home):
+    """The page of a game, with what the shops answer written here."""
+
+    def shops(self, **answers):
+        def ask(url, **values):
+            self.asked.append((url, values))
+            for part, answer in answers.items():
+                if part in url:
+                    if answer is None:
+                        raise art.Unreachable
+                    return answer
+            return {}
+        self.asked = []
+        for patch in (mock.patch.object(art, "ask", ask), mock.patch.object(art, "_get", lambda url, timeout=6.0: b"\xff\xd8" + url.encode() + b"x" * 2000)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def show(self, gid, locale="pt_BR"):
+        said = []
+        out = about.show(gid, locale, said.append)
+        return [s["about"] for s in said if "about" in s], said, out
+
+    DATA = {"10": {"data": {"name": "Farol", "short_description": "Um <b>farol</b> &amp; o mar", "about_the_game": "<h2>A ilha</h2>Linha um.<br>Linha dois.<ul class='x'><li>Um</li><li>Dois</li></ul><img src='https://x/y.gif'>",
+            "supported_languages": "Inglês<strong>*</strong>, Português<br><strong>*</strong>idiomas com áudio", "developers": ["Nove"], "genres": [{"id": "1", "description": "Aventura"}],
+            "metacritic": {"score": 81}, "achievements": {"total": 25}, "release_date": {"date": "3/mar./2026"}, "linux_requirements": [], "pc_requirements": {"minimum": "<strong>Mínimos:</strong><br>8 GB"},
+            "screenshots": [{"path_thumbnail": "https://s/1.jpg", "path_full": "https://s/1-full.jpg"}], "movies": [{"name": "Trailer", "thumbnail": "https://s/m.jpg", "hls_h264": "https://s/m.m3u8"}]}}}
+    REVIEWS = {"response": {"query_summary": {"review_score_desc": "Muito positivas", "total_positive": 90, "total_reviews": 100}, "reviews": [{"review": "[h1]Bom[/h1] [url=https://a.b/c]veja[/url]", "voted_up": True, "author": {"playtime_forever": 185}}]}}
+    NEWS = {"appnews": {"newsitems": [{"title": "Nova versão", "contents": "{STEAM_CLAN_IMAGE}/1/a.png [b]Mudou[/b] tudo", "date": 5}]}}
+
+    def test_a_game_of_steam(self):
+        root = self.steam({"10": {"name": "Farol"}})
+        write(root / "userdata/1/config/librarycache/achievement_progress.json", json.dumps({"nVersion": 2, "mapCache": [[10, {"appid": 10, "unlocked": 7, "total": 25}]]}))
+        self.shops(appdetails=self.DATA, GetAppReviews=self.REVIEWS, GetNewsForApp=self.NEWS, GetNumberOfCurrentPlayers={"response": {"player_count": 321}})
+        pages, said, out = self.show("steam:10")
+        page = pages[-1]
+        self.assertTrue(out["ok"] and pages[0]["more"])
+        self.assertEqual(self.asked[0][1]["l"], "brazilian")
+        self.assertEqual((page["short"], page["text"]), ("Um farol & o mar", "A ilha\n\nLinha um.\nLinha dois.\n• Um\n• Dois"))
+        self.assertEqual((page["languages"], page["needs"], page["critics"]), ("Inglês*, Português", "Mínimos:\n8 GB", 81))
+        self.assertEqual((page["rating"]["good"], page["reviews"]), (90, [{"text": "Bom veja", "up": True, "hours": 3}]))
+        self.assertEqual(page["news"], [{"title": "Nova versão", "text": "Mudou tudo", "date": 5000}])
+        self.assertEqual(said[-1], {"players": 321, "unlocked": {"have": 7, "total": 25}})
+        self.assertTrue(all(os.path.isfile(m["file"]) for m in page["pictures"] + page["trailers"]))
+        self.assertIn(b"1-full", Path(about.picture("steam:10", 0)["file"]).read_bytes())
+        self.assertFalse(about.picture("steam:10", 9)["ok"])
+        # The second time nothing is asked but who is playing.
+        self.asked.clear()
+        self.assertEqual(self.show("steam:10")[0], [page])
+        self.assertEqual(len(self.asked), 1)
+
+    def test_with_no_network_what_was_kept_is_shown(self):
+        self.steam({"10": {"name": "Farol"}})
+        self.shops(appdetails=self.DATA)
+        self.show("steam:10")
+        self.shops(appdetails=None)
+        with mock.patch.object(about.time, "time", lambda: time.monotonic() + 2e9):
+            pages, _, out = self.show("steam:10")
+        self.assertEqual((pages[0]["name"], out["code"], out["ok"]), ("Farol", "offline", True))
+
+    def test_one_that_steam_does_not_have(self):
+        write(self.home / "ROMs/switch/Ilha Azul.nsp", "x")
+        write(self.home / "ROMs/snes/Nada Disso.sfc", "x")
+        ids = {g["title"]: g["id"] for g in library.scan()["games"].values()}
+        self.shops(nintendo={"response": {"docs": [{"title": "Ilha Azul", "excerpt": "No mar", "developer": "Nove", "players_to": 4, "image_url_h2x1_s": "https://n/a_image500w.jpg"}]}})
+        page = self.show(ids["Ilha Azul"])[0][-1]
+        self.assertEqual((page["from"], page["short"], page["developers"], page["features"]), ("nintendo", "No mar", ["Nove"], ["1-4"]))
+        self.assertIn("image1600w", page["pictures"][0]["large"])
+        self.assertEqual(self.show(ids["Nada Disso"])[0][-1].get("from"), None)
+
+    def test_only_the_last_ones_are_kept(self):
+        for i in range(about.GAMES + 5):
+            (about.folder() / str(i)).mkdir(parents=True)
+            os.utime(about.folder() / str(i), (i, i))
+        about._forget_old()
+        self.assertEqual(len(list(about.folder().iterdir())), about.GAMES)
+        self.assertFalse((about.folder() / "0").exists())
 
 
 class ArtTests(Home):

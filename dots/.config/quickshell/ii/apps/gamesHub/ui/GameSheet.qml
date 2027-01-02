@@ -48,6 +48,7 @@ HubSheet {
             return [];
         const out = [
             { icon: HubText.action(game).icon, text: HubText.action(game).text, act: () => HubState.play(game) },
+            { icon: "info", text: HubText.tr("Details"), act: () => HubState.openDetails(game.id) },
             { icon: "favorite", text: HubText.tr("Favorite"), on: game.fav ?? false, act: () => GameLibrary.setFavorite(game.id, !game.fav) },
             {
                 icon: game.hidden ? "visibility" : "visibility_off",
@@ -61,6 +62,8 @@ HubSheet {
                 }
             }
         ];
+        if (HubState.details === game.id)
+            out.splice(1, 1);
         // What is done with an update is done there: when it begins, stopping it, and which goes first.
         if (game.source === "steam" && (game.needsUpdate || HubDownloads.of(game.id)) && !HubText.downloading(game))
             out.splice(1, 0, { icon: "download", text: HubText.tr("See the update in Steam"), close: true, act: () => HubState.seeDownload(game) });

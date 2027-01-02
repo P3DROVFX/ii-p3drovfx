@@ -9,6 +9,9 @@ python3 games.py list            the library
 python3 games.py explain ID      the command, folder and environment launch would use
 python3 games.py launch ID       opens the game and follows it
 python3 games.py install ID      opens the launcher that installs a game of the account
+python3 games.py downloads       how the downloads of Steam and Heroic go, until they end
+python3 games.py about ID        what the shops say of a game
+python3 games.py open steam      opens a launcher or an emulator by itself
 python3 games.py --help          the rest
 ```
 
@@ -18,15 +21,27 @@ When a game does not open, `explain` shows what would run and `status` shows the
 
 | Source | From |
 | --- | --- |
-| Steam | `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`, `shortcuts.vdf`, native and Flatpak apart |
+| Steam | `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`, `shortcuts.vdf`, native and Flatpak apart. What is on the account and not installed, from `packageinfo.vdf` and `appinfo` |
 | Heroic | Epic, GOG, Amazon and added games, installed or only in the account |
-| Lutris | `pga.db`, read only |
+| Lutris | `pga.db`, read only, with the games of the accounts that were connected in it |
 | Bottles, itch, Prism Launcher, MultiMC, Omikuji | their own files |
 | Desktop entries | the ones in the Game category that are not a launcher |
 | Emulators | folders of ROMs, by the names ES-DE, RetroDECK, EmuDeck and Batocera use |
 | Added by hand | `games.py add` |
 
 A game that two sources have is one game, and the one that can open it wins. A drive that is not connected leaves its games in the library as `offline`.
+
+## The account of Steam
+
+`ii_games/owned.py` reads the files where the client keeps what the account has and what each thing is called. No key, password or session is asked for or read. Steam changes the form of these files now and then: the ones known are the ones of 2022 to 2024 (one `appinfo.vdf`) and the one of December 2026 (256 files), whose exact widths were not published, so the reader checks each part by its length and its SHA-1 and does not guess. With a form it does not know, `doctor` says so, and the names come from Steam's shop by their numbers, if downloading art is allowed.
+
+## Downloads
+
+`ii_games/transfers.py` reads them from the disk. `BytesDownloaded` in Steam's manifest does not move until the end, so what counts is the space that `steamapps/downloading/ID` takes, over `BytesToStage`. Of Heroic, its queue and its log. Steam writes the same when a download is paused and when it waits for another.
+
+## The page of a game
+
+`ii_games/about.py` asks Steam's shop and public API, with no key: texts, pictures, trailers, reviews, news and how many are playing. A game of another launcher is looked for there by its name, a game of a Nintendo console in Nintendo's European store, and of the rest there is what the launcher wrote. It is asked when the page is opened, and kept for three days, of the last forty games. The achievements that the person has are the ones the client wrote on the disk.
 
 ## How a game is opened
 

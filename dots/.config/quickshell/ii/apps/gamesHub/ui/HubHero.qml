@@ -109,6 +109,7 @@ Item {
                     readonly property bool main: modelData === "play"
                     face: main ? HubText.action(root.game).icon : ({
                             favorite: "favorite",
+                            details: "info",
                             more: "more_horiz"
                         })[modelData]
                     label: main ? HubText.action(root.game).text : ""

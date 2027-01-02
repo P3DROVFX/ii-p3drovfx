@@ -75,8 +75,11 @@ def scan(games: list[dict]) -> list[dict]:
 
 
 def command(key: str, page: str = "") -> list[str]:
-    """`page` is "downloads", which only Steam has a link for. The others open where they were."""
+    """`page` is "downloads" or "store/NUMBER", which only Steam has a link for. The others open where they were."""
     found = program(key)
+    if page.startswith("store/"):
+        number = page.removeprefix("store/")
+        return found.command([f"steam://store/{number}"]) if found else ["xdg-open", f"https://store.steampowered.com/app/{number}/"] if shutil.which("xdg-open") else []
     if key == "steam":
         # Without the link, one that was opened with no window says nothing.
         url = f"steam://open/{page or 'main'}"

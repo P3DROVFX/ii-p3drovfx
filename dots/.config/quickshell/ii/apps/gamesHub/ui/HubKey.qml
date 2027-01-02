@@ -23,6 +23,7 @@ Item {
                     favorite: { text: "F" },
                     search: { text: "/" },
                     menu: { text: "M" },
+                    details: { text: "I" },
                     undo: { text: "Ctrl Z" },
                     tabNext: { text: "Q E" },
                     next: { text: "PgUp PgDn" }
@@ -36,6 +37,7 @@ Item {
         return sides[root.name] ?? ({
                 move: { icon: "gamepad" },
                 menu: { icon: "menu" },
+                details: { text: "R3" },
                 undo: { icon: "filter_none" },
                 tabNext: { text: sony ? "L1 R1" : HubPad.kind === "nintendo" ? "L R" : "LB RB" },
                 next: { text: sony ? "L2 R2" : HubPad.kind === "nintendo" ? "ZL ZR" : "LT RT" }

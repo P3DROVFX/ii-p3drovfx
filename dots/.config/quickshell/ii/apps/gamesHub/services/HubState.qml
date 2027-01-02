@@ -45,6 +45,9 @@ Singleton {
     property string sheet: ""
     property string sheetGame: ""
 
+    /// The game whose page is open, or "".
+    property string details: ""
+
     /// { id, code, error, log } of a game that did not open.
     property var failure: null
     /// The session that has just ended, until the person goes on to something else.
@@ -83,6 +86,7 @@ Singleton {
     function go(page: string, zone: string): void {
         root.summary = null;
         root.searching = false;
+        root.closeDetails();
         if (root.page !== page)
             root.query = "";
         root.page = page;
@@ -115,7 +119,7 @@ Singleton {
 
     /// What the buttons of the chosen game do, in order.
     function actions(game: var): var {
-        return game?.state === "launcher" ? ["play"] : ["play", "favorite", "more"];
+        return game?.state === "launcher" ? ["play"] : ["play", "favorite", "details", "more"];
     }
 
     /// Opens a game, or whatever can be done about one that does not open.
@@ -150,6 +154,21 @@ Singleton {
     function seeDownload(game: var): void {
         root.say(HubText.fill("Opening %1", HubText.source(game)));
         GameLibrary.openLauncher(game.source, "downloads");
+    }
+
+    function openDetails(id: string): void {
+        if (GameLibrary.find(id)?.source === "launcher")
+            return;
+        root.summary = null;
+        root.sheet = "";
+        root.details = id;
+        GameLibrary.open(id);
+        HubAbout.open(id);
+    }
+
+    function closeDetails(): void {
+        root.details = "";
+        HubAbout.close();
     }
 
     function openMenu(): void {
@@ -241,6 +260,7 @@ Singleton {
         function onEnded(session: var): void {
             root.browsing = false;
             root.failure = null;
+            root.closeDetails();
             root.summary = session;
             root.page = "home";
             root.zone = "hero";

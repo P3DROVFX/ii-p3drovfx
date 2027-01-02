@@ -28,7 +28,11 @@ FocusScope {
             return HubState.barPlace === "workspace" ? "bar" : HubState.barPlace;
         if (HubState.view !== "hub")
             return "status";
-        if (HubState.sheet !== "" || !page.item)
+        if (HubState.sheet !== "")
+            return "";
+        if (HubState.details !== "")
+            return "details";
+        if (!page.item)
             return "";
         if (HubState.page === "programs" && !HubState.searching && HubState.zone !== "nav")
             return "programs";
@@ -38,7 +42,7 @@ FocusScope {
     }
 
     /// Everything that can be asked, by a key or by a controller (scripts/games/gamepad.py):
-    /// up, down, left, right, accept, back, menu, favorite, search, undo, previous, next,
+    /// up, down, left, right, accept, back, menu, details, favorite, search, undo, previous, next,
     /// tabPrevious, tabNext. "home" is in shell.qml, since it also has to work from a game.
     /// The keys are in services/HubKeys.qml.
     function command(name: string): void {
@@ -51,6 +55,8 @@ FocusScope {
                 root.toBar();
         } else if (HubState.sheet !== "" && sheet.item) {
             sheet.item.act(name);
+        } else if (details.item) {
+            details.item.act(name);
         } else if (name === "tabNext" || name === "tabPrevious") {
             HubState.turnPage(name === "tabNext" ? 1 : -1);
         } else if (name === "search" && !HubState.searching) {
@@ -170,15 +176,15 @@ FocusScope {
     HubBackdrop {
         anchors.fill: parent
         // The programs have no art: what was behind stays.
-        game: status.item ? status.item.game : HubState.page === "programs" ? root.behind : page.item?.game ?? null
+        game: status.item ? status.item.game : details.item ? details.item.game : HubState.page === "programs" ? root.behind : page.item?.game ?? null
         onGameChanged: root.behind = game
-        dim: status.item || root.atHome ? 0 : 0.45
+        dim: status.item ? 0 : details.item ? 0.55 : root.atHome ? 0 : 0.45
     }
 
     Loader {
         id: page
         anchors.fill: parent
-        active: HubState.view === "hub" && (GameLibrary.games.length > 0 || HubState.page === "programs")
+        active: HubState.view === "hub" && HubState.details === "" && (GameLibrary.games.length > 0 || HubState.page === "programs")
         sourceComponent: root.atHome ? home : HubState.page === "library" ? library : programs
         // The new page comes from the side it is on in the navigation. The old one is gone by
         // then: two at a time would be the covers of both in memory.
@@ -232,7 +238,7 @@ FocusScope {
 
     // No games: still being read for the first time, or none was found.
     Column {
-        visible: HubState.view === "hub" && GameLibrary.games.length === 0 && HubState.page !== "programs"
+        visible: HubState.view === "hub" && HubState.details === "" && GameLibrary.games.length === 0 && HubState.page !== "programs"
         anchors.centerIn: parent
         spacing: Math.round(20 * HubTheme.u)
 
@@ -281,8 +287,40 @@ FocusScope {
         }
     }
 
+    Loader {
+        id: details
+        anchors.fill: parent
+        active: HubState.view === "hub" && HubState.details !== ""
+        sourceComponent: HubDetails {
+            pageTop: root.pageTop
+        }
+        onLoaded: appear.restart()
+        onActiveChanged: if (!details.active)
+            Qt.callLater(gc)
+        transform: Translate {
+            id: below
+        }
+        ParallelAnimation {
+            id: appear
+            HubMove {
+                target: below
+                property: "y"
+                from: Math.round(60 * HubTheme.u)
+                to: 0
+                motion: Appearance.animation.elementMoveEnter
+            }
+            HubMove {
+                target: details
+                property: "opacity"
+                from: 0
+                to: 1
+                motion: Appearance.animation.elementMoveEnter
+            }
+        }
+    }
+
     HubNav {
-        visible: HubState.view === "hub"
+        visible: HubState.view === "hub" && HubState.details === ""
         x: Math.round(56 * HubTheme.u)
         y: root.navTop
         focused: HubState.zone === "nav" && HubState.sheet === "" ? HubState.nav : -1

@@ -4,6 +4,8 @@
     scan                    reads every launcher and folder again
     list                    the library, as lists need it
     show ID                 all that is known of one game
+    about ID [--language L] what the shops say of it: texts, pictures, trailers, reviews and news
+    picture ID N            one of those pictures, in the size of the screen
     launch ID               opens a game and follows it until it ends
     install ID              opens the launcher that installs a game of the account
     open LAUNCHER [PAGE]    opens a launcher or an emulator by itself: steam, heroic, retroarch…
@@ -21,12 +23,13 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ii_games import art, emulators, launch, launchers, library, paths, transfers  # noqa: E402
+from ii_games import about, art, emulators, launch, launchers, library, paths, transfers  # noqa: E402
 
 KEYS = {"fav": bool, "hidden": bool, "title": str, "options": str, "emulator": str, "gamemode": bool, "mangohud": bool}
 
@@ -45,6 +48,12 @@ def _setting(text: str) -> tuple[str, object]:
         raise argparse.ArgumentTypeError(f"{key} is true, false or nothing")
     # "gamemode=false" is a decision, and "gamemode=" goes back to the general one.
     return key, {"true": "on" if key in ("gamemode", "mangohud") else True, "false": "off" if key in ("gamemode", "mangohud") else False, "": None}[value]
+
+
+def _page(text: str) -> str:
+    if text not in ("", "downloads") and not re.fullmatch(r"store/\d+", text):
+        raise argparse.ArgumentTypeError("the page is downloads or store/NUMBER")
+    return text
 
 
 def _summary(read: dict) -> dict:
@@ -82,7 +91,13 @@ def main(argv: list[str]) -> int:
         commands.add_parser(name).add_argument("id")
     one = commands.add_parser("open")
     one.add_argument("id")
-    one.add_argument("page", nargs="?", default="", choices=("", "downloads"))
+    one.add_argument("page", nargs="?", default="", type=_page)
+    one = commands.add_parser("about")
+    one.add_argument("id")
+    one.add_argument("--language", default="en")
+    one = commands.add_parser("picture")
+    one.add_argument("id")
+    one.add_argument("index", type=int)
     commands.add_parser("downloads").add_argument("--wait", type=float, default=0.0)
     for name in ("stop", "kill", "pause", "resume"):
         commands.add_parser(name).add_argument("id", nargs="?", default="")
@@ -114,6 +129,10 @@ def main(argv: list[str]) -> int:
         out = launch.install(args.id)
     elif args.command == "open":
         out = launchers.open_it(args.id.removeprefix("launcher:"), args.page)
+    elif args.command == "about":
+        out = about.show(args.id, args.language, say)
+    elif args.command == "picture":
+        out = about.picture(args.id, args.index)
     elif args.command == "downloads":
         out = transfers.follow(say, args.wait)
     elif args.command == "explain":

@@ -10,6 +10,8 @@ The pieces of the shell are used one by one. `modules/common/widgets/` has a lin
 
 They are not free: `RippleButton` and `StyledSwitch` bring Qt Quick Controls, and the hub took about 15 MB more with them than with plain rectangles.
 
+The hub is only on the workspaces that are empty. On the ones with windows there is the wallpaper of the shell, still and by itself: some windows are transparent and others float, and the hub would be seen through them.
+
 What is drawn is only in memory while it can be seen. It goes as soon as a game covers the hub, and half a minute after any other window does. Lists and covers out of sight are not kept, and art is read at the size it is shown.
 
 ## What is where
@@ -17,7 +19,7 @@ What is drawn is only in memory while it can be seen. It goes as soon as a game 
 | Folder | What |
 | --- | --- |
 | `services/` | The library, the programs, the game that is open, settings, where the person is, sounds, colours and texts. No interface |
-| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome`, `HubLibrary` and `HubProgramsPage` are the pages, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar, `MenuWindow` and `GameMenu` are the menu over the game |
+| `ui/` | `HubSurface` is the window, `Hub` chooses the page and hands out the commands, `HubHome`, `HubLibrary` and `HubProgramsPage` are the pages, `HubDetails` is the page of one game, `HubStatus` is a game that opens, runs or failed, `HubSheet` is the sheet on the right, `HubBar` is the bar, `TrayWindow` and `TrayMenu` are the menus of the tray, `MenuWindow` and `GameMenu` are the menu over the game |
 | `modules/` | The pieces of the shell, by link, and the `Appearance` they ask for |
 | `sounds/` | The sounds, and `make.py`, which makes them |
 | `ui/translations/` | One file for each language. English is in the code |
@@ -35,6 +37,7 @@ Everything can be reached with the keyboard alone and with a controller alone, a
 | `favorite` | F | X | □ | Y |
 | `search` | / or Ctrl + F | Y | △ | X |
 | `menu`, the game's options | M, Menu, F10 | Menu | Options | + |
+| `details`, the page of a game | I | right stick, pressed | R3 | the same |
 | `tabPrevious`, `tabNext`, home, library and programs | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
 | `previous`, `next`, a page of covers or a filter | Page Up and Down | LT and RT | L2 and R2 | ZL and ZR |
 | `undo` | Ctrl + Z | View | Create | − |
@@ -44,9 +47,25 @@ Letters move and do things, so a search is opened first. Inside it every letter 
 
 The keys are in `services/HubKeys.qml`, and the buttons in `scripts/games/gamepad.py`.
 
-Above the navigation there is the bar, with the workspaces and the volume. In a sheet, left and right change the value of a row.
+Above the navigation there is the bar, with the workspaces, the programs of the tray and the volume. On a program of the tray `accept` is a click and `menu` opens its menu. In a sheet, left and right change the value of a row.
 
 The search is the page's own: of games, or of programs in the programs page.
+
+## Launchers
+
+The list of launchers and emulators opens them by themselves. Their banners are drawn by `LauncherArt`: shapes in a colour for each one, and the icon it has in the menus. Nobody's artwork is in the repository, so a new one needs nothing but its line in `scripts/games/ii_games/launchers.py`, and a hue if the one that comes from its name does not suit it.
+
+## The system tray
+
+This process shows the tray while the full shell is not here (`HubTray`). The menus are read with `QsMenuOpener` and drawn as rows of a sheet, so that QtWidgets is not loaded and a controller can use them.
+
+## The page of a game
+
+`HubDetails` shows what `games.py about` says, and `HubAbout` forgets it when the page closes. Trailers are opened with `mpv`, or in the page of the shop without it.
+
+## Games that are not installed
+
+They are in a list of their own. Installing always goes through the launcher, which asks where to and starts it: Steam has no way for another program to do that, or to pause a download, so the hub shows no button for it. What it shows is how the download goes (`HubDownloads`), and "See the download" opens the launcher where it can be paused or cancelled.
 
 ## Motion
 

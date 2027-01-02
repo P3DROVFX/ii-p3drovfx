@@ -36,6 +36,7 @@ Singleton {
             [Qt.Key_E]: "tabNext",
             [Qt.Key_F]: "favorite",
             [Qt.Key_M]: "menu",
+            [Qt.Key_I]: "details",
             [Qt.Key_Slash]: "search"
         })
     readonly property var withControl: ({

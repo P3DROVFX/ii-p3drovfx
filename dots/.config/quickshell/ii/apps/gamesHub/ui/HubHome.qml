@@ -58,6 +58,9 @@ Item {
         case "favorite":
             HubState.toggleFavorite(root.game);
             break;
+        case "details":
+            HubState.openDetails(root.game.id);
+            break;
         case "more":
             HubState.openSheet("game", root.game.id);
             break;
@@ -110,6 +113,9 @@ Item {
             return true;
         case "favorite":
             HubState.toggleFavorite(root.game);
+            return true;
+        case "details":
+            HubState.openDetails(root.game.id);
             return true;
         case "accept":
             if (inRows)

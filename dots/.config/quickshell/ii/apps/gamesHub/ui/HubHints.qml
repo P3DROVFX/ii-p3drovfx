@@ -35,10 +35,12 @@ Rectangle {
             return [t("tabNext", "Pages"), t("search", "Search")];
         case "programs":
             return [t("accept", "Open"), t("search", "Search"), t("tabNext", "Pages")];
+        case "details":
+            return [t("accept", "Choose"), t("favorite", "Favorite"), t("menu", "Options"), t("back", "Back")];
         case "grid":
-            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("next", "Filters"), t("tabNext", "Pages")];
+            return [t("details", "Details"), t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("next", "Filters"), t("tabNext", "Pages")];
         case "home":
-            return [t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("tabNext", "Pages")];
+            return [t("details", "Details"), t("menu", "Options"), t("favorite", "Favorite"), t("search", "Search"), t("tabNext", "Pages")];
         }
         return [];
     }

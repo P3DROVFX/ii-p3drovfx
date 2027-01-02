@@ -5,7 +5,7 @@ Started by apps/gamesHub/services/HubPad.qml as `python3 -I -S gamepad.py`. It i
 what is built into Python, since it stays for as long as the gaming mode does.
 
 Writes a line for each thing that happens:
-    press NAME       up, down, left, right, accept, back, favorite, search, menu, undo,
+    press NAME       up, down, left, right, accept, back, favorite, search, menu, details, undo,
                      previous, next, tabPrevious, tabNext, home
     repeat NAME      a direction that is being held
     pads [KIND ...]  the controllers that are connected: xbox, playstation or nintendo
@@ -35,7 +35,7 @@ import _socket
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 SYN_DROPPED = 3
 SOUTH, EAST, NORTH, WEST = 0x130, 0x131, 0x133, 0x134
-TL, TR, TL2, TR2, SELECT, START, MODE = 0x136, 0x137, 0x138, 0x139, 0x13A, 0x13B, 0x13C
+TL, TR, TL2, TR2, SELECT, START, MODE, THUMBR = 0x136, 0x137, 0x138, 0x139, 0x13A, 0x13B, 0x13C, 0x13E
 DPAD = {0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
 STICK_X, STICK_Y, ABS_Z, RIGHT_X, RIGHT_Y, ABS_RZ, ABS_GAS, ABS_BRAKE, HAT_X, HAT_Y = 0, 1, 2, 3, 4, 5, 9, 10, 0x10, 0x11
 
@@ -71,7 +71,7 @@ class Pad:
         self.kind = {SONY: "playstation", NINTENDO: "nintendo"}.get(vendor, "xbox")
         self.axes = axes
         self.buttons = {SOUTH: "accept", EAST: "back", TL: "tabPrevious", TR: "tabNext", TL2: "previous", TR2: "next",
-                        SELECT: "undo", START: "menu", MODE: "home", **DPAD}
+                        SELECT: "undo", START: "menu", THUMBR: "details", MODE: "home", **DPAD}
         # The kernel calls them by the place they are in, and most drivers by the letter on them:
         # on an Xbox controller, NORTH is the X, which is on the left.
         if self.kind == "xbox":
