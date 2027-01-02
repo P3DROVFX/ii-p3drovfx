@@ -28,7 +28,7 @@ Row {
             icon: modelData.icon
             text: modelData.text
             focused: root.focused === index
-            selected: HubState.page === modelData.name
+            selected: modelData.name === "search" ? HubState.searching : HubState.page === modelData.name && !HubState.searching
             onPressed: root.act(index)
         }
     }

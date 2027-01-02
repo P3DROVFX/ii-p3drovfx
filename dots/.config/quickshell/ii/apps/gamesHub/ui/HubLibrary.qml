@@ -4,7 +4,7 @@ import QtQuick
 import qs.services
 
 /**
- * Every game, by where it comes from and by what is typed. Typing anywhere in the hub ends here.
+ * Every game, by where it comes from and by what is typed.
  */
 Item {
     id: root
@@ -31,7 +31,34 @@ Item {
         grid.positionViewAtBeginning();
     }
 
+    /// While something is typed. With a controller the letters are on the screen.
+    function searchAct(name: string): bool {
+        if (HubState.device === "pad" && keyboard.item) {
+            if (name === "back" || name === "menu")
+                HubState.searching = false;
+            else
+                keyboard.item.act(name);
+            return true;
+        }
+        switch (name) {
+        case "back":
+            HubState.query = "";
+            HubState.searching = false;
+            return true;
+        case "accept":
+        case "down":
+            HubState.searching = false;
+            return true;
+        case "up":
+            HubState.searching = false;
+            return false;
+        }
+        return true;
+    }
+
     function act(name: string): bool {
+        if (HubState.searching)
+            return root.searchAct(name);
         const inGrid = HubState.zone === "grid" && root.game !== null;
         const at = root.filters.indexOf(root.filter);
         switch (name) {
@@ -62,6 +89,10 @@ Item {
             }
             return true;
         }
+        case "favorite":
+            if (inGrid)
+                HubState.toggleFavorite(root.game);
+            return true;
         case "previous":
         case "next": {
             const to = at + (name === "next" ? 1 : -1);
@@ -103,37 +134,45 @@ Item {
         spacing: Math.round(8 * HubTheme.u)
 
         Rectangle {
-            visible: HubState.query !== ""
+            visible: HubState.query !== "" || HubState.searching
             width: Math.max(Math.round(360 * HubTheme.u), typed.width + Math.round(90 * HubTheme.u))
             height: parent.height
             radius: height / 2
-            color: HubTheme.m3secondaryContainer
+            color: HubState.searching ? HubTheme.m3primary : HubTheme.m3secondaryContainer
+            readonly property color content: HubState.searching ? HubTheme.m3onPrimary : HubTheme.m3onSecondaryContainer
 
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onClicked: HubState.search()
+            }
             HubIcon {
                 x: Math.round(16 * HubTheme.u)
                 anchors.verticalCenter: parent.verticalCenter
                 text: "search"
-                color: HubTheme.m3onSecondaryContainer
+                color: parent.content
             }
             HubLabel {
                 id: typed
                 x: Math.round(52 * HubTheme.u)
                 anchors.verticalCenter: parent.verticalCenter
-                text: HubState.query
-                color: HubTheme.m3onSecondaryContainer
+                text: HubState.query || HubText.tr("Name of the game")
+                opacity: HubState.query === "" ? 0.7 : 1
+                color: parent.content
                 font.pixelSize: Math.round(20 * HubTheme.u)
                 font.weight: Font.DemiBold
             }
             Rectangle {
-                x: typed.x + typed.width + Math.round(3 * HubTheme.u)
+                visible: HubState.searching
+                x: HubState.query === "" ? typed.x - Math.round(5 * HubTheme.u) : typed.x + typed.width + Math.round(3 * HubTheme.u)
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(2 * HubTheme.u)
                 height: Math.round(24 * HubTheme.u)
-                color: HubTheme.m3onSecondaryContainer
+                color: parent.content
             }
         }
         Repeater {
-            model: HubState.query === "" ? root.filters : []
+            model: HubState.query === "" && !HubState.searching ? root.filters : []
 
             HubButton {
                 required property string modelData
@@ -196,7 +235,7 @@ Item {
             id: cell
             required property var modelData
             required property int index
-            readonly property bool focused: HubState.zone === "grid" && cell.index === root.index
+            readonly property bool focused: HubState.zone === "grid" && !HubState.searching && cell.index === root.index
             width: grid.cellWidth
             height: grid.cellHeight
 
@@ -209,6 +248,7 @@ Item {
                 current: cell.index === root.index
                 onClicked: {
                     const again = cell.focused;
+                    HubState.searching = false;
                     root.choose(cell.index);
                     if (again)
                         HubState.play(root.game);
@@ -227,5 +267,16 @@ Item {
                 font.pixelSize: Math.round(17 * HubTheme.u)
             }
         }
+    }
+
+    Loader {
+        id: keyboard
+        active: HubState.searching && HubState.device === "pad"
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            bottom: parent.bottom
+            bottomMargin: Math.round(40 * HubTheme.u)
+        }
+        sourceComponent: HubKeyboard {}
     }
 }

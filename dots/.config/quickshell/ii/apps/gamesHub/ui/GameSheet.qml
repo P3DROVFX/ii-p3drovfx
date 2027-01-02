@@ -25,9 +25,9 @@ HubSheet {
         GameLibrary.change(root.row.id, key, on ? "true" : "false");
     }
 
-    function nextEmulator(): void {
+    function nextEmulator(way: int): void {
         const all = root.details.emulators;
-        const next = all[(all.findIndex(e => root.emulatorKey(e) === root.emulator) + 1) % all.length];
+        const next = all[(all.findIndex(e => root.emulatorKey(e) === root.emulator) + way + all.length) % all.length];
         root.changed = Object.assign({}, root.changed, { emulator: root.emulatorKey(next) });
         GameLibrary.change(root.row.id, "emulator", root.emulatorKey(next));
     }
@@ -64,7 +64,7 @@ HubSheet {
         const emulators = root.details?.emulators ?? [];
         if (emulators.length > 1) {
             const now = emulators.find(e => root.emulatorKey(e) === root.emulator);
-            out.push({ icon: "memory", text: HubText.tr("Emulator"), value: now ? now.label : root.emulator, act: () => root.nextEmulator() });
+            out.push({ icon: "memory", text: HubText.tr("Emulator"), value: now ? now.label : root.emulator, act: () => root.nextEmulator(1), step: way => root.nextEmulator(way) });
         }
         if (root.ownRun) {
             out.push({ icon: "speed", text: "GameMode", on: root.option("gamemode"), act: () => root.setOption("gamemode", !root.option("gamemode")) });

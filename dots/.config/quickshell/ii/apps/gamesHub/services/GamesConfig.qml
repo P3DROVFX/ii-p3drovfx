@@ -41,6 +41,8 @@ Singleton {
             /// As pt_BR. Empty is the system's.
             property string language: ""
             property bool showBar: true
+            /// Reads the controllers. Off, only the keyboard and the mouse move in the hub.
+            property bool controller: true
 
             /// "banner" (the game and two lists), "lists" or "hero".
             property string layout: "banner"

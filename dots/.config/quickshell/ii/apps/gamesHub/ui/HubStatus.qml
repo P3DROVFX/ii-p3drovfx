@@ -52,8 +52,9 @@ Item {
         const see = { icon: "grid_view", text: HubText.tr("See the library"), act: () => root.leave() };
         if (root.view !== "playing")
             return [see];
+        const back = { icon: "sports_esports", text: HubText.tr("Back to the game"), act: () => HubState.returnToGame() };
         return [
-            see,
+            back,
             root.session?.paused ? { icon: "play_arrow", text: HubText.tr("Resume"), act: () => GameSession.resume() } : { icon: "pause", text: HubText.tr("Pause"), act: () => GameSession.pause() },
             {
                 icon: "close",
@@ -63,7 +64,8 @@ Item {
                         GameSession.stop();
                     root.armed = !root.armed;
                 }
-            }
+            },
+            see
         ];
     }
 
@@ -74,8 +76,11 @@ Item {
 
     function act(name: string): bool {
         switch (name) {
+        // The bar is above.
+        case "up":
+            return false;
         case "left":
-            HubState.action = Math.max(0, HubState.action - 1);
+            HubState.action = Math.max(0, Math.min(HubState.action, root.actions.length - 1) - 1);
             root.armed = false;
             break;
         case "right":
@@ -182,7 +187,7 @@ Item {
                     required property int index
                     icon: modelData.icon
                     text: modelData.text
-                    focused: index === Math.min(HubState.action, root.actions.length - 1)
+                    focused: HubState.zone !== "bar" && index === Math.min(HubState.action, root.actions.length - 1)
                     onPressed: {
                         HubState.action = index;
                         modelData.act();

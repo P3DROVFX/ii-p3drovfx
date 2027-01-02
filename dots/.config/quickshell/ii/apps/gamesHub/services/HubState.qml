@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 
 /**
  * Where the person is in the hub. The interface is destroyed while a game or a window covers
@@ -13,9 +14,12 @@ Singleton {
 
     /// "home" or "library".
     property string page: "home"
-    /// What has the focus: "nav", "hero" or "rows" at home, "nav", "filters" or "grid" in the library.
+    /// What has the focus: "bar" or "nav" anywhere, "hero" or "rows" at home, "filters" or "grid" in the library.
     property string zone: "rows"
     property int nav: 0
+    /// The bar is another window: it says how many things it has, and hears when one is pressed.
+    property int bar: 0
+    property int barCount: 0
     property int action: 0
     property int row: 0
     /// The last game focused in each list, by the list's name.
@@ -23,6 +27,12 @@ Singleton {
 
     property string filter: "all"
     property string query: ""
+    /// Letters are written in the search, instead of moving.
+    property bool searching: false
+    /// What was last used: "mouse", "keys" or "pad". The hints and the keyboard on the screen go by it.
+    property string device: "mouse"
+    /// The workspace the hub was called from, to go back to the game in it.
+    property int cameFrom: 0
 
     /// "", "game", "settings" or "power".
     property string sheet: ""
@@ -35,6 +45,8 @@ Singleton {
     /// The game goes on, and the person wants to see the hub.
     property bool browsing: false
     property var notice: null
+
+    signal barPressed
 
     readonly property string view: {
         if (root.failure)
@@ -57,9 +69,26 @@ Singleton {
 
     function go(page: string, zone: string): void {
         root.summary = null;
+        root.searching = false;
         root.page = page;
         root.nav = page === "home" ? 0 : 1;
         root.zone = zone;
+    }
+
+    function search(): void {
+        root.sheet = "";
+        if (root.page !== "library")
+            root.go("library", "grid");
+        root.nav = 2;
+        root.zone = "grid";
+        root.searching = true;
+    }
+
+    function toggleFavorite(game: var): void {
+        if (!game)
+            return;
+        GameLibrary.setFavorite(game.id, !game.fav);
+        root.say(HubText.fill(game.fav ? "%1 is not a favorite any more" : "%1 is a favorite now", game.title));
     }
 
     /// Opens a game, or whatever can be done about one that does not open.
@@ -82,6 +111,12 @@ Singleton {
             root.openSheet("game", game.id);
         else
             GameSession.launch(game.id);
+    }
+
+    function returnToGame(): void {
+        if (GameSession.current?.paused)
+            GameSession.resume();
+        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${root.cameFrom > 0 ? root.cameFrom : "'previous'"} })`);
     }
 
     function openSheet(name: string, id = ""): void {

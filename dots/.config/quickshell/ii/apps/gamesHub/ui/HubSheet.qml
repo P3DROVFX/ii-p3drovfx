@@ -11,7 +11,8 @@ Rectangle {
     property string title: ""
     property var game: null
     property string subtitle: ""
-    /// { icon, text, value, on, act, close }: `on` makes it a switch, and `close` closes the sheet after it.
+    /// { icon, text, value, on, act, step, close }: `on` makes it a switch, `step` is what left (-1)
+    /// and right (1) do, and `close` closes the sheet after it.
     property var rows: []
     property var facts: []
     property int index: 0
@@ -27,6 +28,15 @@ Rectangle {
         case "down":
             root.index = Math.min(root.rows.length - 1, root.index + 1);
             break;
+        case "left":
+        case "right": {
+            const row = root.rows[root.index], way = name === "left" ? -1 : 1;
+            if (row?.step)
+                row.step(way);
+            else if (row?.on !== undefined && row.on !== (way > 0))
+                row.act();
+            break;
+        }
         case "accept":
             root.press(root.index);
             break;
@@ -136,7 +146,8 @@ Rectangle {
                     rightMargin: Math.round(20 * HubTheme.u)
                     verticalCenter: parent.verticalCenter
                 }
-                text: line.row.on === undefined ? line.row.value ?? "" : ""
+                // The arrows say that left and right do something here.
+                text: line.row.on !== undefined ? "" : line.row.step ? `‹  ${line.row.value}  ›` : line.row.value ?? ""
                 color: line.content
                 opacity: 0.8
             }
@@ -167,7 +178,14 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.press(line.index)
+                onClicked: event => {
+                    if (!line.row.step) {
+                        root.press(line.index);
+                        return;
+                    }
+                    root.index = line.index;
+                    line.row.step(event.x > value.x + value.width / 2 ? 1 : -1);
+                }
             }
         }
 

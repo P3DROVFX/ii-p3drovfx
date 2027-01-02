@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.services
@@ -14,9 +13,10 @@ PanelWindow {
     id: root
 
     readonly property var monitor: Hyprland.monitorFor(root.screen)
-    readonly property var sink: Pipewire.defaultAudioSink
-    readonly property real volume: root.sink?.audio?.volume ?? 0
-    readonly property bool muted: root.sink?.audio?.muted ?? false
+    readonly property var workspaces: Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor === root.monitor)
+    /// The workspaces and then the volume, or -1 while the focus is in the hub.
+    readonly property int focused: HubState.zone === "bar" ? HubState.bar : -1
+    readonly property var controllerBattery: UPower.devices.values.find(d => d.type === UPowerDeviceType.GamingInput) ?? null
     readonly property var battery: UPower.displayDevice
 
     signal home
@@ -32,8 +32,30 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell:gamesHubBar"
 
-    PwObjectTracker {
-        objects: [root.sink]
+    Binding {
+        target: HubState
+        property: "barCount"
+        value: root.workspaces.length + 1
+    }
+    Component.onDestruction: {
+        HubState.barCount = 0;
+        if (HubState.zone === "bar")
+            HubState.zone = "nav";
+    }
+
+    Connections {
+        target: HubState
+        function onBarPressed(): void {
+            const workspace = root.workspaces[HubState.bar];
+            if (workspace)
+                root.visit(workspace);
+            else
+                HubAudio.toggleMute();
+        }
+    }
+
+    function visit(workspace: var): void {
+        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${workspace.id} })`);
     }
 
     SystemClock {
@@ -80,24 +102,35 @@ PanelWindow {
             }
         }
         Repeater {
-            model: Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor === root.monitor)
+            model: root.workspaces
 
             Rectangle {
                 id: dot
                 required property var modelData
+                required property int index
                 readonly property bool active: root.monitor?.activeWorkspace?.id === dot.modelData.id
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round((dot.active ? 32 : 12) * HubTheme.u)
                 height: Math.round(12 * HubTheme.u)
                 radius: height / 2
                 color: dot.active ? HubTheme.m3onSurface : HubTheme.m3onSurfaceVariant
+
+                // Around it, since what is inside says whether there is something there.
+                Rectangle {
+                    z: -1
+                    visible: root.focused === dot.index
+                    anchors.fill: parent
+                    anchors.margins: Math.round(-7 * HubTheme.u)
+                    radius: height / 2
+                    color: HubTheme.m3primary
+                }
                 opacity: dot.active || dot.modelData.toplevels.values.length > 0 ? 1 : 0.5
 
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: Math.round(-6 * HubTheme.u)
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${dot.modelData.id} })`)
+                    onClicked: root.visit(dot.modelData)
                 }
             }
         }
@@ -116,21 +149,44 @@ PanelWindow {
             rightMargin: Math.round(16 * HubTheme.u)
         }
 
-        Icon {
-            text: root.muted || root.volume === 0 ? "volume_off" : root.volume < 0.5 ? "volume_down" : "volume_up"
+        Rectangle {
+            id: sound
+            readonly property bool focused: root.focused === root.workspaces.length
+            anchors.verticalCenter: parent.verticalCenter
+            width: soundRow.width + Math.round(16 * HubTheme.u)
+            height: Math.round(30 * HubTheme.u)
+            radius: height / 2
+            color: sound.focused ? HubTheme.m3primary : "transparent"
+
+            Row {
+                id: soundRow
+                anchors.centerIn: parent
+                height: parent.height
+                spacing: Math.round(8 * HubTheme.u)
+
+                Icon {
+                    text: HubAudio.icon
+                    color: sound.focused ? HubTheme.m3onPrimary : HubTheme.m3onSurface
+                }
+                Text {
+                    text: `${Math.round(HubAudio.volume * 100)}%`
+                    color: sound.focused ? HubTheme.m3onPrimary : HubTheme.m3onSurface
+                }
+            }
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: if (root.sink?.audio)
-                    root.sink.audio.muted = !root.muted
-                onWheel: event => {
-                    if (root.sink?.audio)
-                        root.sink.audio.volume = Math.max(0, Math.min(1, root.volume + (event.angleDelta.y > 0 ? 0.05 : -0.05)));
-                }
+                onClicked: HubAudio.toggleMute()
+                onWheel: event => HubAudio.change(event.angleDelta.y > 0 ? 0.05 : -0.05)
             }
         }
+        Icon {
+            visible: HubPad.connected
+            text: "sports_esports"
+        }
         Text {
-            text: `${Math.round(root.volume * 100)}%`
+            visible: root.controllerBattery !== null
+            text: `${Math.round((root.controllerBattery?.percentage ?? 0) * 100)}%`
         }
         Icon {
             visible: root.battery?.isLaptopBattery ?? false

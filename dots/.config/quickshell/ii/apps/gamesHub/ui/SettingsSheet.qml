@@ -11,6 +11,10 @@ HubSheet {
     title: HubText.tr("Settings")
     subtitle: HubText.fill("%1 games", GameLibrary.games.length)
 
+    function nextLayout(way: int): void {
+        root.options.layout = root.layouts[(root.layouts.indexOf(root.options.layout) + way + 3) % 3];
+    }
+
     function toggleList(name: string): void {
         const now = Array.from(root.options.lists);
         if (!now.includes(name)) {
@@ -29,9 +33,11 @@ HubSheet {
             icon: "view_quilt",
             text: HubText.tr("Home"),
             value: HubText.tr({ banner: "Banner and lists", lists: "Lists first", hero: "Large banner" }[root.options.layout] ?? ""),
-            act: () => root.options.layout = root.layouts[(root.layouts.indexOf(root.options.layout) + 1) % 3]
+            act: () => root.nextLayout(1),
+            step: way => root.nextLayout(way)
         },
-        { icon: "toolbar", text: HubText.tr("Show the bar"), on: root.options.showBar, act: () => root.options.showBar = !root.options.showBar }
+        { icon: "toolbar", text: HubText.tr("Show the bar"), on: root.options.showBar, act: () => root.options.showBar = !root.options.showBar },
+        { icon: "stadia_controller", text: HubText.tr("Use controllers"), on: root.options.controller, act: () => root.options.controller = !root.options.controller }
     ].concat(root.everyList.map(name => ({
                 icon: "view_list",
                 text: HubText.fill("List: %1", HubText.listName(name)),

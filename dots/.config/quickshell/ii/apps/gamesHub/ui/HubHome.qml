@@ -52,7 +52,7 @@ Item {
         if (index === 0)
             HubState.play(root.game);
         else if (index === 1)
-            GameLibrary.setFavorite(root.game.id, !root.game.fav);
+            HubState.toggleFavorite(root.game);
         else
             HubState.openSheet("game", root.game.id);
     }
@@ -92,8 +92,18 @@ Item {
                 HubState.action = Math.max(0, Math.min(HubState.action + step, 2));
             else if (root.lists[root.row].games[root.column + step])
                 root.choose(root.row, root.column + step);
+            // Also after the wheel took the page somewhere else.
+            root.follow();
             return true;
         }
+        case "previous":
+        case "next":
+            HubState.zone = "rows";
+            root.choose(root.row, Math.max(0, Math.min(root.column + (name === "next" ? 6 : -6), root.lists[root.row].games.length - 1)));
+            return true;
+        case "favorite":
+            HubState.toggleFavorite(root.game);
+            return true;
         case "accept":
             if (inRows)
                 HubState.play(root.game);

@@ -19,16 +19,27 @@ What is drawn is only in memory while it can be seen. It goes as soon as a game 
 
 ## Commands
 
-Keys become names, and each page knows what they mean for it: `up`, `down`, `left`, `right`, `accept`, `back`, `menu`, `previous`, `next`, `undo`. There is no Qt focus between the items, so a controller only has to send the same names:
+Everything can be reached with the keyboard alone and with a controller alone, and it has to stay so: what can be clicked also needs a command that gets to it. Keys and buttons become the same names, and each page knows what they mean for it. There is no Qt focus between the items.
+
+| Command | Keyboard | Xbox | PlayStation | Nintendo |
+| --- | --- | --- | --- | --- |
+| move | WASD or arrows | cross, left stick | the same | the same |
+| `accept` | Enter, Space | A | ✕ | A |
+| `back` | Escape, Backspace | B | ○ | B |
+| `favorite` | F | X | □ | Y |
+| `search` | / or Ctrl + F | Y | △ | X |
+| `menu`, the game's options | M, Menu, F10 | Menu | Options | + |
+| `tabPrevious`, `tabNext`, home and library | Q and E, Tab, Ctrl + arrows | LB and RB | L1 and R1 | L and R |
+| `previous`, `next`, a page of covers or a filter | Page Up and Down | LT and RT | L2 and R2 | ZL and ZR |
+| `undo` | Ctrl + Z | View | Create | − |
+| `home`, from a game to the hub and back | | middle button | the same | the same |
+
+Letters move and do things, so a search is opened first. Inside it every letter is written, and Enter goes to the results, where they move again. With a controller the letters are on the screen.
+
+Above the navigation there is the bar, with the workspaces and the volume. In a sheet, left and right change the value of a row.
+
+`scripts/games/gamepad.py` reads the controllers, from `/dev/input`, and only while the hub is in front. With a game in front the kernel passes on nothing but the middle button. To try the commands without a controller:
 
 ```
 qs -p ~/.config/quickshell/ii/apps/gamesHub/shell.qml ipc call gamesHub command down
 ```
-
-| Key | What |
-| --- | --- |
-| Arrows, Enter, Escape | move, open, go back |
-| Menu or F10 | the game's options |
-| Any letter | search |
-| Ctrl + Left and Right, Page Up and Down | the other page, or the next filter |
-| Ctrl + Z | undo hiding a game |

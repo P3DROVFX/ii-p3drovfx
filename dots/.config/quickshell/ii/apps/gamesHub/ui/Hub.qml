@@ -6,8 +6,8 @@ import qs.services
 /**
  * The hub: what is on the screen now, and who gets each command.
  *
- * There is no Qt focus inside: keys become the commands below, and each page knows which of
- * its things they are for. A controller only has to call command() with the same names.
+ * There is no Qt focus inside: keys and buttons become the commands below, and each page knows
+ * which of its things they are for. Everything that can be clicked has to be reached by them.
  */
 FocusScope {
     id: root
@@ -20,24 +20,81 @@ FocusScope {
 
     focus: true
 
-    /// up, down, left, right, accept, back, menu, previous, next, home.
+    /// Where the focus is, for the hints.
+    readonly property string place: {
+        if (HubState.zone === "bar")
+            return HubState.bar === HubState.barCount - 1 ? "volume" : "bar";
+        if (HubState.view !== "hub")
+            return "status";
+        if (HubState.sheet !== "" || !page.item)
+            return "";
+        if (HubState.searching)
+            return HubState.device === "pad" ? "letters" : "typing";
+        return HubState.zone === "nav" || HubState.zone === "filters" ? HubState.zone : root.atHome ? "home" : "grid";
+    }
+
+    /// Everything that can be asked, by a key or by a controller (scripts/games/gamepad.py):
+    /// up, down, left, right, accept, back, menu, favorite, search, undo, previous, next,
+    /// tabPrevious, tabNext. "home" is in shell.qml, since it also has to work from a game.
     function command(name: string): void {
         if (name === "undo") {
             HubState.undo();
+        } else if (HubState.zone === "bar") {
+            root.barCommand(name);
         } else if (status.item) {
-            status.item.act(name);
+            if (!status.item.act(name))
+                root.toBar();
         } else if (sheet.item) {
             sheet.item.act(name);
+        } else if (name === "tabNext" || name === "tabPrevious") {
+            HubState.go(root.atHome ? "library" : "home", root.atHome ? "grid" : "rows");
+        } else if (name === "search" && !HubState.searching) {
+            HubState.search();
         } else if (HubState.zone === "nav") {
             root.navCommand(name);
-        } else if (!page.item?.act(name)) {
+        } else if (!page.item) {
+            if (name === "up")
+                HubState.zone = "nav";
+            else if (name === "accept")
+                GameLibrary.scan();
+            else if (name === "back")
+                HubState.openSheet("power");
+        } else if (!page.item.act(name)) {
             // The page had nowhere to go in that direction.
             if (name === "up")
                 HubState.zone = "nav";
             else if (name === "back")
                 HubState.openSheet("power");
-            else if (name === "next" || name === "previous")
-                HubState.go(root.atHome ? "library" : "home", root.atHome ? "grid" : "rows");
+        }
+    }
+
+    function toBar(): void {
+        if (HubState.barCount > 0) {
+            HubState.bar = Math.min(HubState.bar, HubState.barCount - 1);
+            HubState.zone = "bar";
+        }
+    }
+
+    function barCommand(name: string): void {
+        switch (name) {
+        case "left":
+            HubState.bar = Math.max(0, HubState.bar - 1);
+            break;
+        case "right":
+            HubState.bar = Math.min(HubState.barCount - 1, HubState.bar + 1);
+            break;
+        case "accept":
+            HubState.barPressed();
+            break;
+        case "previous":
+        case "next":
+            if (HubState.bar === HubState.barCount - 1)
+                HubAudio.change(name === "next" ? 0.05 : -0.05);
+            break;
+        case "down":
+        case "back":
+            HubState.zone = "nav";
+            break;
         }
     }
 
@@ -48,6 +105,8 @@ FocusScope {
             HubState.nav = Math.min(4, HubState.nav + 1);
         else if (name === "accept")
             root.navAct(HubState.nav);
+        else if (name === "up")
+            root.toBar();
         else if (name === "down" || name === "back")
             HubState.zone = !root.atHome ? "filters" : GamesConfig.options.layout === "lists" ? "rows" : "hero";
     }
@@ -61,8 +120,7 @@ FocusScope {
             HubState.go("library", "grid");
             break;
         case 2:
-            HubState.go("library", "grid");
-            HubState.say(HubText.tr("Type the name of the game"));
+            HubState.search();
             break;
         case 3:
             HubState.openSheet("settings");
@@ -73,42 +131,59 @@ FocusScope {
         }
     }
 
-    function type(text: string): void {
-        if (status.item || sheet.item)
-            return;
-        if (root.atHome)
-            HubState.go("library", "grid");
-        HubState.query += text;
-        HubState.zone = "grid";
-    }
-
-    Keys.onPressed: event => {
-        const ctrl = event.modifiers & Qt.ControlModifier;
-        const names = {
+    readonly property var keys: ({
             [Qt.Key_Up]: "up",
             [Qt.Key_Down]: "down",
-            [Qt.Key_Left]: ctrl ? "previous" : "left",
-            [Qt.Key_Right]: ctrl ? "next" : "right",
+            [Qt.Key_Left]: "left",
+            [Qt.Key_Right]: "right",
             [Qt.Key_Return]: "accept",
             [Qt.Key_Enter]: "accept",
             [Qt.Key_Escape]: "back",
             [Qt.Key_Menu]: "menu",
             [Qt.Key_F10]: "menu",
             [Qt.Key_PageUp]: "previous",
-            [Qt.Key_PageDown]: "next"
-        };
-        event.accepted = true;
-        if (names[event.key])
-            root.command(names[event.key]);
-        else if (ctrl && event.key === Qt.Key_Z)
-            root.command("undo");
-        else if (event.key === Qt.Key_Backspace)
-            HubState.query = HubState.query.slice(0, -1);
-        // A space by itself is not a search.
-        else if (!ctrl && event.text >= " " && event.text !== "\u007f" && (event.text !== " " || HubState.query !== ""))
-            root.type(event.text);
+            [Qt.Key_PageDown]: "next",
+            [Qt.Key_Tab]: "tabNext",
+            [Qt.Key_Backtab]: "tabPrevious"
+        })
+    /// The ones that are letters while something is typed.
+    readonly property var letters: ({
+            [Qt.Key_W]: "up",
+            [Qt.Key_S]: "down",
+            [Qt.Key_A]: "left",
+            [Qt.Key_D]: "right",
+            [Qt.Key_Space]: "accept",
+            [Qt.Key_Backspace]: "back",
+            [Qt.Key_Q]: "tabPrevious",
+            [Qt.Key_E]: "tabNext",
+            [Qt.Key_F]: "favorite",
+            [Qt.Key_M]: "menu",
+            [Qt.Key_Slash]: "search"
+        })
+
+    Keys.onPressed: event => {
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        const typing = HubState.searching && HubState.view === "hub" && HubState.sheet === "" && HubState.zone !== "bar";
+        let name = "";
+        if (ctrl)
+            name = ({ [Qt.Key_F]: "search", [Qt.Key_Z]: "undo", [Qt.Key_Left]: "tabPrevious", [Qt.Key_Right]: "tabNext" })[event.key] ?? "";
         else
+            name = root.keys[event.key] ?? (typing ? "" : root.letters[event.key] ?? "");
+        HubState.device = "keys";
+        event.accepted = true;
+        if (name !== "") {
+            // Holding Enter is not pressing it again: it would turn the computer off.
+            if (!event.isAutoRepeat || ["up", "down", "left", "right"].includes(name))
+                root.command(name);
+        } else if (typing && event.key === Qt.Key_Backspace) {
+            HubState.query = HubState.query.slice(0, -1);
+        } else if (typing && !ctrl && event.text >= " " && event.text !== "\u007f") {
+            // A space by itself is not a search.
+            if (event.text !== " " || HubState.query !== "")
+                HubState.query += event.text;
+        } else {
             event.accepted = false;
+        }
     }
 
     Rectangle {
@@ -163,6 +238,7 @@ FocusScope {
         HubButton {
             visible: !GameLibrary.scanning
             anchors.horizontalCenter: parent.horizontalCenter
+            focused: !["nav", "bar"].includes(HubState.zone)
             icon: "refresh"
             text: HubText.tr("Look for games again")
             onPressed: GameLibrary.scan()
@@ -175,6 +251,15 @@ FocusScope {
         y: root.navTop
         focused: HubState.zone === "nav" && HubState.sheet === "" ? HubState.nav : -1
         onAct: index => root.navAct(index)
+    }
+
+    HubHints {
+        anchors {
+            right: parent.right
+            rightMargin: Math.round(56 * HubTheme.u)
+        }
+        y: root.navTop + Math.round(6 * HubTheme.u)
+        place: root.place
     }
 
     Loader {
@@ -259,10 +344,34 @@ FocusScope {
             HubButton {
                 visible: (HubState.notice?.undo ?? null) !== null
                 size: 44
-                text: HubText.tr("Undo (Ctrl+Z)")
+                text: HubText.tr("Undo")
                 selected: true
                 onPressed: HubState.undo()
             }
+            HubKey {
+                visible: (HubState.notice?.undo ?? null) !== null
+                anchors.verticalCenter: parent.verticalCenter
+                name: "undo"
+            }
+        }
+    }
+
+    // While the keyboard or a controller is used the pointer is not there, nor what it would
+    // light up. Clicks go through, and moving it brings it back.
+    MouseArea {
+        property point last: Qt.point(-1, -1)
+        anchors.fill: parent
+        visible: HubState.device !== "mouse"
+        acceptedButtons: Qt.NoButton
+        hoverEnabled: true
+        cursorShape: Qt.BlankCursor
+        onVisibleChanged: last = Qt.point(-1, -1)
+        onPositionChanged: event => {
+            // Things that move under a pointer that is still say so here too.
+            if (last.x >= 0 && Math.abs(event.x - last.x) + Math.abs(event.y - last.y) > 4)
+                HubState.device = "mouse";
+            else if (last.x < 0)
+                last = Qt.point(event.x, event.y);
         }
     }
 }

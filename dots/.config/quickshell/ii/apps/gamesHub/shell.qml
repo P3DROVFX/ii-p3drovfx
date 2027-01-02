@@ -67,10 +67,43 @@ ShellRoot {
 
     /// An empty workspace, where the hub is what there is.
     function show(): void {
-        if (surface.covered)
+        if (surface.covered) {
+            HubState.cameFrom = surface.monitor?.activeWorkspace?.id ?? 0;
             Hyprland.dispatch("hl.dsp.focus({ workspace = 'empty' })");
-        else
+        } else {
             surface.takeKeyboard();
+        }
+    }
+
+    /// Hub.qml's commands, and "home": from a game to the hub, and from there back to the game.
+    function command(name: string): void {
+        if (surface.locked)
+            return;
+        if (name !== "home")
+            surface.command(name);
+        else if (!surface.inFront)
+            root.show();
+        else if (HubState.view === "playing" && !HubState.browsing)
+            HubState.returnToGame();
+        else if (HubState.sheet !== "")
+            HubState.sheet = "";
+        else
+            HubState.go("home", "rows");
+    }
+
+    Connections {
+        target: HubPad
+        function onPressed(name: string): void {
+            HubState.device = "pad";
+            root.command(name);
+        }
+    }
+
+    // With the screen locked the controller would go on opening games behind it.
+    Process {
+        id: lockWatch
+        command: ["sh", "-c", "sleep 2; while pidof hyprlock >/dev/null; do sleep 2; done"]
+        onRunningChanged: surface.locked = running
     }
 
     // The same names as in modules/ii/overlay/Overlay.qml, where they enter.
@@ -97,7 +130,7 @@ ShellRoot {
                 HubState.play(game);
         }
 
-        /// The commands of Hub.qml, for a remote or a controller: up, down, accept, back…
+        /// The commands of Hub.qml, for a remote or a test: up, down, accept, back…
         function command(name: string): void {
             surface.command(name);
         }
@@ -112,6 +145,9 @@ ShellRoot {
     GlobalShortcut {
         name: "lock"
         description: "Locks the screen with hyprlock while in gaming mode"
-        onPressed: Quickshell.execDetached(["sh", "-c", "pidof hyprlock || hyprlock"])
+        onPressed: {
+            Quickshell.execDetached(["sh", "-c", "pidof hyprlock || hyprlock"]);
+            lockWatch.running = true;
+        }
     }
 }

@@ -81,6 +81,17 @@ PanelWindow {
         onTriggered: root.needed = false
     }
 
+    /// The game goes on in another screen, and the controller is its.
+    readonly property bool inFront: !root.covered && !(GameSession.playing && Hyprland.focusedMonitor !== root.monitor)
+
+    Binding {
+        target: HubPad
+        property: "forHub"
+        value: root.inFront && !root.locked
+    }
+
+    property bool locked: false
+
     function command(name: string): void {
         hub.item?.command(name);
     }

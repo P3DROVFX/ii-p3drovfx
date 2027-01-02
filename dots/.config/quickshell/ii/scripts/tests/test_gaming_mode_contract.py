@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,17 @@ class GamingModeContract(unittest.TestCase):
             code = re.sub(r"//.*", "", file.read_text())
             self.assertIsNone(re.search(r"\.(findLast|findLastIndex|toSorted|toReversed|structuredClone|replaceAll|flatMap|flat|at)\(", code), file.name)
 
+    def test_a_controller_and_the_keyboard_ask_for_the_same_things(self):
+        """A name that one of them sends and nobody answers would be a dead button."""
+        hub = (HUB / "ui/Hub.qml").read_text()
+        sys.path.insert(0, str(ROOT / "scripts/games"))
+        import gamepad
+        pads = {name for vendor in (0, gamepad.SONY, gamepad.NINTENDO) for name in gamepad.Pad(vendor, {}).buttons.values()}
+        keys = set(re.findall(r'\[Qt\.Key_\w+\]: "(\w+)"', hub))
+        self.assertEqual(pads - {"home"}, keys)
+        for name in ("w", "a", "s", "d"):
+            self.assertIn(f"[Qt.Key_{name.upper()}]", hub)
+
     def test_every_text_is_in_every_language(self):
         used = set()
         for file in self.files():
@@ -50,6 +62,8 @@ class GamingModeContract(unittest.TestCase):
                     depth += {"(": 1, ")": -1}.get(code[end], 0)
                     end += 1
                 used.update(t for t in re.findall(r'"((?:[^"\\]|\\.)*)"', code[call.end():end]) if re.match(r"[A-Z%]|[a-z]+ .* ", t) or t in ("today", "yesterday"))
+            # And the hints, which are only a list of names and texts.
+            used.update(re.findall(r'\bt\("\w+", "([^"]+)"\)', code))
         used -= {"GameMode", "MangoHud"}
         for file in (HUB / "ui/translations").glob("*.json"):
             words = json.loads(file.read_text())
