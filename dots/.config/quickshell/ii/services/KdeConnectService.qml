@@ -821,7 +821,8 @@ Singleton {
     }
 
     function startMonitor() {
-        if (monitorProc.running) return
+        // Also reached by timers and probes that outlive the phone being switched off.
+        if (!root._enabled || monitorProc.running) return
         cleanupProc.running = true
     }
 
